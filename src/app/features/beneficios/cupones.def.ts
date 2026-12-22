@@ -4,7 +4,7 @@ const ESTADOS = [{ value: 'disponible', label: 'Disponible' }, { value: 'canjead
 
 export const REUTILIZABLES: ResourceDef = {
   module: 'reutilizables', titulo: 'Cupones reutilizables', singular: 'cupón', plural: 'cupones', icon: 's:refresh', view: 'table', sort: { id: 'id', desc: true },
-  search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'] },
+  search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'], global: ['codigo'] },
   card: { title: 'codigo', subtitle: 'beneficio', fields: ['usos', 'limite'], footer: { field: 'vence', label: 'Vence', empty: 'Sin vencimiento' } },
   columns: [
     { id: 'codigo', header: 'Código', sortable: true }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true }, { id: 'beneficio', header: 'Beneficio' },
@@ -24,7 +24,7 @@ export const REUTILIZABLES: ResourceDef = {
 
 export const PRECARGA: ResourceDef = {
   module: 'precarga', titulo: 'Precarga de cupones', singular: 'cupón', plural: 'cupones', icon: 's:ticket', view: 'table', sort: { id: 'id', desc: true },
-  search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'] },
+  search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'], global: ['codigo'] },
   card: { title: 'codigo', subtitle: 'beneficio', fields: ['situacionTexto', 'vence'] },
   columns: [
     { id: 'codigo', header: 'Código', sortable: true }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true }, { id: 'beneficio', header: 'Beneficio' },

@@ -35,6 +35,13 @@
     </ng-template>
   </zc-filter-bar>
   <p role="status" class="text-body-sm text-muted empty:hidden">{{ error() ? '' : comparison() }}</p>
+  @if (!error() && totals().length) {
+    <dl class="m-0 grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border border-border bg-surface p-4 transition-opacity md:auto-cols-fr md:grid-flow-col md:grid-cols-none" aria-label="Totales del resultado" [class.opacity-60]="res.isLoading()">
+      @for (t of totals(); track t.id) {
+        <div class="min-w-0"><dt class="text-body-sm text-muted">{{ t.label }}</dt><dd class="num m-0 text-title font-semibold">{{ t.value }}@if (t.before) { <span class="block text-caption font-normal text-muted">{{ t.before }}</span> }</dd></div>
+      }
+    </dl>
+  }
 
   @if (error()) {
     <zc-state kind="error" icon="s:danger-circle" [title]="'No se pudo cargar: ' + def().titulo" [text]="error()!.message + ' Tus filtros se conservaron.'" [reference]="error()!.reference">
@@ -51,9 +58,7 @@
   } @else {
     <zc-data-view [view]="view()" (viewChange)="setView($event)">
       <ng-container zcDataViewBar>
-        <span class="inline-flex min-w-0 items-center gap-2 text-body-sm text-muted">Ordenar:
-          <zc-menu [label]="'Ordenar por: ' + sortLabel()" [triggerText]="sortLabel()" [items]="sortItems()" (select)="onSort($event)" />
-        </span>
+        @if (!tableMode()) { <ng-container [ngTemplateOutlet]="sorting" /> }
       </ng-container>
 
       <ng-template zcCardsView>
@@ -73,6 +78,7 @@
       <ng-template zcTableView>
         <zc-data-table [caption]="def().titulo" [data]="items()" [columns]="columns()" [rowId]="rowId" [rowLabel]="rowLabel" [manualSort]="true"
           [loading]="res.isLoading() && !items().length" [sort]="tableSort()" (sortChange)="onTableSort($event)">
+          <ng-container zcTableTools><ng-container [ngTemplateOutlet]="sorting" /></ng-container>
           @for (c of def().columns; track c.id) {
             <ng-template [zcCell]="c.id" [zcCellOf]="items()" let-r>
               @if (c.id === def().card.title) {
@@ -89,6 +95,12 @@
     </zc-data-view>
   }
 </div>
+
+<ng-template #sorting>
+  <span class="inline-flex min-w-0 items-center gap-2 text-body-sm text-muted">Ordenar:
+    <zc-menu [label]="'Ordenar por: ' + sortLabel()" [triggerText]="sortLabel()" [items]="sortItems()" (select)="onSort($event)" />
+  </span>
+</ng-template>
 
 <ng-template #noResults>
   <zc-state icon="s:magnifier" title="Sin resultados" text="Nada coincide con la búsqueda o los filtros. Prueba quitar alguno.">
@@ -130,23 +142,11 @@
   </zc-card>
 </ng-template>
 
-<zc-drawer [title]="detail() ? titleOf(detail()!) : ''" [subtitle]="'Detalle de ' + def().singular" [(open)]="detailOpen">
-  @if (detail(); as r) {
-    <div class="grid grid-cols-[minmax(0,1fr)] gap-4">
-      @if (def().card.image; as img) { @if (str(r[img])) { <app-image class="aspect-video w-full rounded-md" [src]="str(r[img])" /> } }
-      <dl class="m-0 grid grid-cols-[minmax(0,1fr)]">
-        @if (def().toggle) { <div class="flex items-center justify-between gap-4 border-b border-border py-2.5"><dt class="text-body-sm text-muted">Estado</dt><dd class="m-0"><app-status [active]="!!r['estado']" /></dd></div> }
-        @for (c of def().columns; track c.id) {
-          @if (c.type !== 'image') {
-            <div class="flex items-start justify-between gap-4 border-b border-border py-2.5"><dt class="shrink-0 text-body-sm text-muted">{{ c.header }}</dt><dd class="m-0 min-w-0 text-right text-body-sm font-medium"><app-value [column]="c" [value]="r[c.id]" /></dd></div>
-          }
-        }
-      </dl>
-    </div>
-  }
+<zc-drawer [title]="detail() ? fullName(detail()!) : ''" [subtitle]="'Detalle de ' + def().singular" [open]="detailOpen()" (openChange)="$event ? detailOpen.set(true) : closeDetail()">
+  @if (detail(); as r) { <app-resource-detail [def]="def()" [row]="r" /> }
   <div zcOverlayFooter>
-    @if (editable() && detail()) { <a zcButton [routerLink]="nameLink(detail()!)" queryParamsHandling="preserve" (click)="detailOpen.set(false)"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
-    @else { <button zcButton variant="outline" (click)="detailOpen.set(false)">Cerrar detalle</button> }
+    @if (editable() && detail()) { <a zcButton [routerLink]="nameLink(detail()!)" [queryParams]="{ ficha: null }" queryParamsHandling="merge" (click)="detailOpen.set(false)"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
+    @else { <button zcButton variant="outline" (click)="closeDetail()">Cerrar detalle</button> }
   </div>
 </zc-drawer>
 

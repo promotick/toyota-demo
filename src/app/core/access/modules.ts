@@ -19,14 +19,16 @@ export interface AppModule {
 
 /** Ícono y etiqueta corta (riel) de cada grupo del menú. */
 export const GROUP_LOOK: Record<string, { icon: IconName; activeIcon?: IconName; short: string }> = {
-  'Administración': { icon: 's:settings', activeIcon: 's:settings-bold', short: 'Administración' },
-  'Gestión de beneficios': { icon: 's:gift', activeIcon: 's:gift-bold', short: 'Beneficios' },
-  'Gestión de participantes': { icon: 's:users-group-rounded', short: 'Participantes' },
+  Beneficios: { icon: 's:gift', activeIcon: 's:gift-bold', short: 'Beneficios' },
+  Cupones: { icon: 's:ticket', short: 'Cupones' },
+  Contenidos: { icon: 's:gallery', short: 'Contenidos' },
+  Participantes: { icon: 's:users-group-rounded', short: 'Participantes' },
   Reportes: { icon: 's:chart-2', short: 'Reportes' },
   Seguridad: { icon: 's:shield-keyhole', short: 'Seguridad' },
 };
 
-const G = { admin: 'Administración', ben: 'Gestión de beneficios', par: 'Gestión de participantes', rep: 'Reportes', seg: 'Seguridad' };
+/** Los grupos siguen la tarea de quien usa el panel; las URLs conservan las del Admin anterior y no tienen que coincidir. */
+const G = { ben: 'Beneficios', cup: 'Cupones', con: 'Contenidos', par: 'Participantes', rep: 'Reportes', seg: 'Seguridad' };
 const CRUD: readonly Action[] = ['ver', 'crear', 'editar'];
 const ALL = ACTIONS;
 const REPORT: readonly Action[] = ['ver', 'exportar'];
@@ -36,21 +38,22 @@ const REPORT: readonly Action[] = ['ver', 'exportar'];
  * El menú que ve cada persona lo entrega el servidor según su rol. Dashboard no está: entra cualquier persona con sesión.
  */
 export const MODULES: readonly AppModule[] = [
-  { id: 'banners', path: '/administracion/banners', grupo: G.admin, nombre: 'Banners', icon: 's:gallery', acciones: CRUD },
-  { id: 'catalogos', path: '/administracion/catalogos', grupo: G.admin, nombre: 'Catálogos', icon: 's:layers', acciones: CRUD },
-
   { id: 'beneficios', path: '/beneficios', ruta: '/beneficios/lista', grupo: G.ben, nombre: 'Beneficios', icon: 's:gift', activeIcon: 's:gift-bold', acciones: ALL },
-  { id: 'reutilizables', path: '/beneficios/beneficios-reutilizables', grupo: G.ben, nombre: 'Cupones reutilizables', icon: 's:refresh', acciones: ['ver', 'importar', 'exportar'] },
-  { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.ben, nombre: 'Precarga de cupones', icon: 's:ticket', acciones: ['ver', 'importar', 'exportar'] },
-  { id: 'imagenes', path: '/beneficios/carga-imagenes', grupo: G.ben, nombre: 'Carga de imágenes', icon: 's:cloud-upload', acciones: ['ver', 'importar'] },
   { id: 'categorias', path: '/beneficios/categorias', grupo: G.ben, nombre: 'Categorías', icon: 's:tag', acciones: ALL },
   { id: 'marcas', path: '/beneficios/marcas', grupo: G.ben, nombre: 'Marcas', icon: 's:shop-2', acciones: ALL },
   { id: 'locales', path: '/beneficios/locales', grupo: G.ben, nombre: 'Locales', icon: 's:map-point', acciones: ALL },
-  { id: 'eventos', path: '/beneficios/eventos', grupo: G.ben, nombre: 'Eventos', icon: 's:calendar', acciones: ALL },
-  { id: 'vin', path: '/administracion/vin', grupo: G.ben, nombre: 'VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
+  { id: 'catalogos', path: '/administracion/catalogos', grupo: G.ben, nombre: 'Catálogos', icon: 's:layers', acciones: CRUD },
+  { id: 'imagenes', path: '/beneficios/carga-imagenes', grupo: G.ben, nombre: 'Carga de imágenes', icon: 's:cloud-upload', acciones: ['ver', 'importar'] },
+
+  { id: 'reutilizables', path: '/beneficios/beneficios-reutilizables', grupo: G.cup, nombre: 'Cupones reutilizables', icon: 's:refresh', acciones: ['ver', 'importar', 'exportar'] },
+  { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.cup, nombre: 'Precarga de cupones', icon: 's:ticket', acciones: ['ver', 'importar', 'exportar'] },
+
+  { id: 'banners', path: '/administracion/banners', grupo: G.con, nombre: 'Banners', icon: 's:gallery', acciones: CRUD },
+  { id: 'eventos', path: '/beneficios/eventos', grupo: G.con, nombre: 'Eventos', icon: 's:calendar', acciones: ALL },
 
   { id: 'participantes', path: '/participantes', ruta: '/participantes/lista', grupo: G.par, nombre: 'Participantes', icon: 's:users-group-rounded', acciones: ['ver', 'editar'] },
   { id: 'participantes-carga', path: '/participantes/importar', grupo: G.par, nombre: 'Carga de participantes', icon: 's:upload-minimalistic', acciones: ['ver', 'importar'] },
+  { id: 'vin', path: '/administracion/vin', grupo: G.par, nombre: 'VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
 
   { id: 'reporte-participantes', path: '/reportes/participantes', grupo: G.rep, nombre: 'Participantes', icon: 's:user-check', acciones: REPORT },
   { id: 'reporte-consumos', path: '/reportes/consumos', grupo: G.rep, nombre: 'Consumos', icon: 's:bill-list', acciones: REPORT },

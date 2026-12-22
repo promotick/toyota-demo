@@ -42,7 +42,7 @@ export class AccountPage {
   readonly failure = signal('');
   private readonly serverCurrent = signal('');
   readonly ok = computed(() => Object.values(passwordChecks(this.nueva())).every(Boolean));
-  readonly currentError = computed(() => (this.tried() && !this.actual() ? 'Este dato es obligatorio.' : this.serverCurrent() || null));
+  readonly currentError = computed(() => (this.tried() && !this.actual() ? 'Escribe tu contraseña actual.' : this.serverCurrent() || null));
   async submit(e: Event) {
     e.preventDefault();
     this.tried.set(true); this.serverCurrent.set(''); this.failure.set('');
@@ -51,7 +51,7 @@ export class AccountPage {
     try {
       await this.session.changePassword(this.actual(), this.nueva());
       this.actual.set(''); this.nueva.set(''); this.tried.set(false);
-      this.toast.success('Contraseña cambiada');
+      this.toast.success('Contraseña cambiada', { text: 'Úsala la próxima vez que ingreses.' });
     } catch (err) {
       const field = err instanceof AppError ? err.fieldErrors['actual'] : '';
       if (field) this.serverCurrent.set(field); else this.failure.set(errorMessage(err));

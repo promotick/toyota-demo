@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, afterNextRender, computed, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { applyServerErrors } from '@zonacards/ui/core';
-import { FormSummaryComponent, ZcFormError } from '@zonacards/ui/stepper';
-import { ResourceForm, buildForm } from './form-builder';
+import { FormSummaryComponent, StepperComponent, ZcFormError } from '@zonacards/ui/stepper';
+import { ResourceForm, buildForm, summaryLine } from './form-builder';
 import { ResourceFieldComponent } from './resource-field.component';
 import { FieldDef, FormSection, ResourceDef, Row } from './resource.model';
 import { formFields } from './resource.util';
@@ -12,19 +12,20 @@ export interface FormSubmit { body: Record<string, unknown>; files: Record<strin
 
 let seq = 0;
 
-/** Formulario dibujado desde la definición: secciones, campos condicionales, reglas entre campos y resumen de errores. */
+/** Formulario dibujado desde la definición: secciones, campos condicionales, reglas entre campos, pasos (solo al registrar) y resumen de errores. */
 @Component({
   selector: 'app-resource-form',
-  imports: [ReactiveFormsModule, ButtonDirective, FormSummaryComponent, ResourceFieldComponent],
+  imports: [ReactiveFormsModule, ButtonDirective, FormSummaryComponent, ResourceFieldComponent, StepperComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0' },
   template: `
     <form [id]="formId" [formGroup]="form" novalidate class="grid grid-cols-[minmax(0,1fr)] gap-6" (ngSubmit)="submit()">
+      @if (steps().length) { <zc-stepper [steps]="steps()" [current]="step()" [label]="'Pasos para registrar ' + def().singular" /> }
       <zc-form-summary [errors]="errors()" />
       <ng-content />
       @for (s of sections(); track s.title) {
-        <section class="@container grid grid-cols-[minmax(0,1fr)] gap-4" [class]="panel() ? '' : 'rounded-lg border border-border bg-surface p-4 md:p-6'" [attr.aria-label]="s.title">
-          @if (!panel() || sections().length > 1) { <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div> }
+        <section class="@container grid grid-cols-[minmax(0,1fr)] gap-4" [class]="panel() ? '' : 'rounded-lg border border-border bg-surface p-4 md:p-6'" [attr.aria-label]="s.title" [hidden]="!inStep(s)">
+          @if (!panel() || sections().length > 1) { <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold outline-none" tabindex="-1">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div> }
           @else if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }
           <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-x-5 gap-y-5 @lg:grid-cols-2">
             @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [beside]="besideField(s, f)" /> }
@@ -32,8 +33,9 @@ let seq = 0;
         </section>
       }
       @if (!panel()) { <div class="sticky bottom-0 z-(--z-sticky) -mx-(--margin-page) flex flex-wrap items-center justify-end gap-3 border-t border-border bg-bg px-(--margin-page) py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
-        <button type="button" zcButton variant="outline" [disabled]="busy()" (click)="cancel.emit()">Cancelar</button>
-        <button type="submit" zcButton [disabled]="busy()" [attr.aria-busy]="busy() || null">{{ busy() ? 'Guardando…' : submitLabel() }}</button>
+        @if (step() > 0) { <button type="button" zcButton variant="outline" [disabled]="busy()" (click)="goTo(step() - 1)">Atrás</button> }
+        @else { <button type="button" zcButton variant="outline" [disabled]="busy()" (click)="cancel.emit()">Cancelar</button> }
+        <button type="submit" zcButton [disabled]="busy()" [attr.aria-busy]="busy() || null">{{ busy() ? 'Guardando…' : lastStep() ? submitLabel() : 'Siguiente' }}</button>
       </div> }
     </form>`,
 })
@@ -51,11 +53,25 @@ export class ResourceFormComponent implements OnInit {
 
   form!: ResourceForm;
   readonly sections = signal<FormSection[]>([]);
+  /** Los pasos ocultos siguen dibujados: conservan archivos elegidos y se validan al final. */
+  readonly steps = computed(() => (this.row() || this.panel() ? [] : [...new Set(this.sections().flatMap(s => (s.step ? [s.step] : [])))]));
+  readonly step = signal(0);
+  readonly lastStep = computed(() => this.step() >= this.steps().length - 1);
   readonly errors = signal<ZcFormError[]>([]);
   private readonly summary = viewChild.required(FormSummaryComponent, { read: ElementRef });
   private readonly fields = viewChildren(ResourceFieldComponent);
   private saved = '';
 
+  constructor() {
+    // Al editar, el panel abre antes de tener los datos y el foco cae en «Cerrar». Cuando llegan, pasa al primer campo, como al registrar,
+    // salvo que la persona ya se haya movido a otro lugar.
+    afterNextRender(() => {
+      if (!this.panel() || !this.row()) return;
+      const el = this.host.nativeElement; const now = document.activeElement; const dialog = el.closest('[role="dialog"]');
+      const idle = !now || now === document.body || now === dialog || (dialog?.contains(now) && !!now.closest('button')?.getAttribute('aria-label')?.startsWith('Cerrar'));
+      if (idle) el.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), [role="combobox"]:not([disabled])')?.focus({ preventScroll: true });
+    });
+  }
   ngOnInit() {
     this.form = buildForm(this.def(), this.row());
     this.refresh();
@@ -92,8 +108,22 @@ export class ResourceFormComponent implements OnInit {
   /** Lo guardado pasa a ser el punto de partida: salir ya no pide confirmación. */
   markSaved() { this.saved = this.snapshot(); }
 
+  inStep(s: FormSection) { return !this.steps().length || s.step === this.steps()[this.step()]; }
+  private invalidIn(sections: readonly FormSection[]) { return sections.flatMap(s => s.fields).filter(f => this.form.controls[f.id].invalid); }
+  goTo(i: number) {
+    this.step.set(i); this.errors.set([]);
+    setTimeout(() => { const h = this.host.nativeElement.querySelector<HTMLElement>('section:not([hidden]) h2'); h?.focus({ preventScroll: true }); scrollTo({ top: 0 }); });
+  }
+
+  /** El botón principal y la tecla Enter: avanza de paso y, en el último, guarda. */
   submit() {
     if (this.busy()) return;
+    if (!this.lastStep()) {
+      const now = this.sections().filter(s => this.inStep(s));
+      for (const f of now.flatMap(s => s.fields)) this.form.controls[f.id].markAsTouched();
+      if (this.invalidIn(now).length) this.showErrors(); else this.goTo(this.step() + 1);
+      return;
+    }
     this.form.markAllAsTouched();
     if (this.form.invalid) { this.showErrors(); return; }
     this.errors.set([]);
@@ -111,9 +141,12 @@ export class ResourceFormComponent implements OnInit {
     this.showErrors();
     return left.map(k => fields[k]);
   }
+  /** Con pasos, muestra los errores del paso actual o abre el primero que los tenga: un enlace a un campo oculto no llevaría a nada. */
   private showErrors() {
-    this.errors.set(this.sections().flatMap(s => s.fields).filter(f => this.form.controls[f.id].invalid).map(f => ({
-      id: this.fields().find(x => x.field().id === f.id)?.controlId ?? '', message: `${f.label}: ${this.messageOf(f.id)}`,
+    const at = (i: number) => this.invalidIn(this.sections().filter(s => s.step === this.steps()[i]));
+    if (this.steps().length && !at(this.step()).length) { const i = this.steps().findIndex((_, n) => at(n).length); if (i >= 0) this.step.set(i); }
+    this.errors.set(this.invalidIn(this.sections().filter(s => this.inStep(s))).map(f => ({
+      id: this.fields().find(x => x.field().id === f.id)?.controlId ?? '', message: summaryLine(f, this.messageOf(f.id)),
     })));
     if (!this.errors().length) return;
     setTimeout(() => {

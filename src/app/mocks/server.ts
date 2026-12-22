@@ -5,8 +5,8 @@ import { ProgramConfig } from '../core/config/program-config';
 import { RESOURCES } from '../features/registry';
 import { bodyProblems } from '../shared/resource/form-builder';
 import { imageKind } from '../shared/resource/image-kind';
-import { ColumnDef, FilterDef, ImportColumn, ImportRowError, ResourceDef } from '../shared/resource/resource.model';
-import { applyProgram, formFields, parseRange } from '../shared/resource/resource.util';
+import { ColumnDef, FieldChange, FieldDef, FilterDef, ImportColumn, ImportRowError, ResourceDef, TotalDef } from '../shared/resource/resource.model';
+import { applyProgram, formFields, hasHistory, isEmpty, parseRange } from '../shared/resource/resource.util';
 import { listArchive } from './archive';
 import { DemoDb } from './db';
 import { Rec, Tables } from './seed';
@@ -19,10 +19,12 @@ const strip = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-
 /** Módulo → campos que no se pueden repetir. */
 const UNIQUE: Record<string, string> = { catalogos: 'nombre', categorias: 'nombre', marcas: 'nombre', vin: 'vin', usuarios: 'correo', roles: 'nombre', reutilizables: 'codigo', precarga: 'codigo', 'participantes-carga': 'nroDocumento' };
 
+const SAME_STORE = 'Esta marca ya tiene un local con ese nombre.';
+
 /** Acción que exige un endpoint según su nombre. Un endpoint que no se reconoce se rechaza. */
 export function requiredAction(method: string, tail: string, hasId: boolean): Action | null {
   if (method === 'POST' && /^listar/.test(tail)) return 'ver';
-  if (method === 'GET' && /^\d+$/.test(tail)) return 'ver';
+  if (method === 'GET' && /^\d+(\/(historial|actividad))?$/.test(tail)) return 'ver';
   if (method === 'GET' && tail === 'descargar-excel-error') return 'importar';
   if (method === 'GET' && /^descargar-/.test(tail)) return 'exportar';
   if (method === 'POST' && (tail === 'subir-excel' || /^cargar-archivo-/.test(tail))) return 'importar';
@@ -61,6 +63,10 @@ export class DemoServer {
     if (path === '/obtenerAvisosDashboard' && req.method === 'GET') {
       const can = this.permissions(user); const off = this.program.modulos.desactivados;
       return json(this.db.alerts(id => !off.includes(id) && !!can[id]?.includes('ver')));
+    }
+    if (path === '/buscar' && req.method === 'POST') {
+      const { texto } = (await req.json().catch(() => ({}))) as { texto?: unknown };
+      return json(s === 'vacio' ? [] : this.search(String(texto ?? '').slice(0, 80), this.permissions(user)));
     }
     m = /^\/opciones\/([a-z]+)$/.exec(path);
     if (m && req.method === 'GET') { const l = this.db.lookup(m[1]); return l ? json(l) : fail(404, 'La lista no existe.'); }
@@ -118,7 +124,7 @@ export class DemoServer {
     // Las imágenes de un registro recién creado se suben con el permiso de crear.
     if (!can.includes(action) && !(tail === 'cargar-imagenes' && can.includes('crear'))) return fail(403, 'Tu rol no permite esta acción.');
 
-    if (/^cargar-archivo-/.test(tail)) return this.bulkImages(await req.formData(), tail.endsWith('rar'));
+    if (/^cargar-archivo-/.test(tail)) return this.bulkImages(await req.formData(), tail.endsWith('rar'), user);
     const def = this.defs.get(mod.id);
     if (!def) return fail(404, 'La dirección no existe.');
     const table = this.db.tableOf(mod.id);
@@ -128,7 +134,7 @@ export class DemoServer {
       const b = body as { start?: number; length?: number; busqueda?: string; filtros?: Record<string, string>; orden?: { campo: string; desc: boolean } };
       const found = this.query(def, rows, b.busqueda ?? '', b.filtros ?? {}, b.orden ?? { campo: def.sort.id, desc: def.sort.desc });
       const start = Math.max(0, Number(b.start) || 0); const length = Math.min(100, Math.max(1, Number(b.length) || 25));
-      return json({ data: found.slice(start, start + length), recordsTotal: rows.length, recordsFiltered: found.length });
+      return json({ data: found.slice(start, start + length), recordsTotal: rows.length, recordsFiltered: found.length, ...(def.totals ? { totales: this.totals(def.totals, found) } : {}) });
     }
     if (tail === 'descargar-excel-error') return this.xlsx([['Fila', 'Columna', 'Qué corregir'], ...(this.lastErrors.get(mod.id) ?? []).map(e => [e.fila, e.columna, e.mensaje])]);
     if (tail === 'descargar-excel') {
@@ -143,13 +149,35 @@ export class DemoServer {
       const key = dl[1] === 'precargado' ? 'precarga' : 'reutilizables';
       return this.xlsx([['ID beneficio', 'Código', 'Vence'], ...this.db.tables[key].filter(c => c['beneficioId'] === Number(dl[2])).map(c => [Number(dl[2]), String(c['codigo']), String(c['vence'])])]);
     }
-    if (tail === 'subir-excel') return this.importXlsx(mod.id, def, await req.formData());
+    if (tail === 'subir-excel') return this.importXlsx(mod.id, def, await req.formData(), user);
     if (/^\d+$/.test(tail)) { const r = this.db.rows(mod.id).find(x => x.id === Number(tail)); return r ? json(r) : fail(404, 'El registro no existe o fue retirado.'); }
     if (!table) return fail(404, 'La dirección no existe.');
+    const sub = /^(\d+)\/(historial|actividad)$/.exec(tail);
+    if (sub) {
+      const r = this.db.find(table, sub[1]);
+      if (!r) return fail(404, 'El registro no existe o fue retirado.');
+      if (sub[2] === 'historial') return hasHistory(def) ? json(this.db.history(table, r)) : fail(404, 'La dirección no existe.');
+      return def.detail?.activity && (table === 'beneficios' || table === 'participantes') ? json(this.db.activity(table, r.id)) : fail(404, 'La dirección no existe.');
+    }
     if (tail === 'actualizar-estado') return this.toggle(def, table, body, user);
-    if (tail === 'cargar-imagenes') return this.images(def, table, await req.formData());
+    if (tail === 'cargar-imagenes') return this.images(def, table, await req.formData(), user);
     return this.save(def, table, body, user);
   }
+
+  /** Hasta 5 registros por módulo que la persona puede ver; primero los que empiezan con lo escrito. */
+  private search(text: string, can: Permissions) {
+    const q = strip(text).trim(); if (q.length < 2) return [];
+    const off = this.program.modulos.desactivados;
+    return RESOURCES.map(d => this.defs.get(d.module)!).filter(d => d.columns.length && d.module !== 'menus' && this.db.tableOf(d.module) && !off.includes(d.module) && can[d.module]?.includes('ver')).flatMap(d => {
+      const title = (r: Rec) => [r[d.card.title], d.card.titleExtra ? r[d.card.titleExtra] : ''].filter(Boolean).join(' ');
+      const by = { ...d, search: { ...d.search, fields: d.search.global ?? d.search.fields } };
+      return this.query(by, this.db.rows(d.module), q, {}, { campo: d.sort.id, desc: d.sort.desc }).map(r => ({
+        first: strip(title(r)).startsWith(q), hit: { modulo: d.module, id: r.id, titulo: title(r), detalle: d.card.subtitle ? this.detail(d, r) : '', ...(d.toggle ? { estado: !!r['estado'] } : {}) },
+      })).sort((a, b) => Number(b.first) - Number(a.first)).slice(0, 5);
+    }).sort((a, b) => Number(b.first) - Number(a.first)).map(x => x.hit);
+  }
+  /** Fechas en crudo no: el detalle es un texto para leer. */
+  private detail(d: ResourceDef, r: Rec) { const c = d.columns.find(x => x.id === d.card.subtitle); return c && !['date', 'datetime'].includes(c.type ?? '') ? String(this.cell(c, r[c.id])) : ''; }
 
   private query(def: ResourceDef, rows: Rec[], q: string, filters: Record<string, string>, sort: { campo: string; desc: boolean }): Rec[] {
     const words = strip(q).split(/\s+/).filter(Boolean);
@@ -165,6 +193,10 @@ export class DemoServer {
     const dir = sort.desc ? -1 : 1;
     return out.sort((a, b) => { const x = a[key]; const y = b[key]; const n = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'es'); return n * dir || (b.id - a.id); });
   }
+  private totals(defs: readonly TotalDef[], rows: Rec[]) {
+    const of = (t: TotalDef) => (t.op === 'count' ? rows.length : t.op === 'distinct' ? new Set(rows.map(r => r[t.field!])).size : Math.round(rows.reduce((a, r) => a + Number(r[t.field!] ?? 0), 0) * 100) / 100);
+    return Object.fromEntries(defs.map(t => [t.id, of(t)]));
+  }
   private cell(c: ColumnDef, v: unknown): string | number {
     if (c.id === 'estado') return v ? 'Activo' : 'Inactivo';
     if (v === null || v === undefined) return '';
@@ -178,7 +210,7 @@ export class DemoServer {
     if (!r || !def.toggle) return fail(404, 'El registro no existe o fue retirado.');
     const on = body['estado'] === 1;
     if (table === 'usuarios' && r.id === user.id && !on) return fail(409, 'No puedes desactivar tu propio usuario.');
-    r['estado'] = on; this.db.save();
+    if (r['estado'] !== on) { r['estado'] = on; this.db.log(table, r.id, String(user['nombre']), on ? 'activar' : 'desactivar'); this.db.save(); }
     return new Response(null, { status: 204 });
   }
 
@@ -196,18 +228,36 @@ export class DemoServer {
     }
     const uniq = UNIQUE[def.module];
     if (uniq && !problems[uniq] && this.db.tables[table].some(x => x !== prev && strip(x[uniq]) === strip(data[uniq]))) problems[uniq] = `Ya existe otro registro con ese dato.`;
+    if (table === 'locales' && !problems['nombre'] && this.sameStore(data, prev)) problems['nombre'] = SAME_STORE;
     if (table === 'roles' && prev && prev.id === user['rolId'] && !(data['permisos'] as Permissions | undefined)?.['roles']?.includes('editar')) problems['permisos'] = 'No puedes quitarte el acceso para editar roles.';
     if (table === 'usuarios' && prev && prev.id === user.id && data['rolId'] !== prev['rolId']) problems['rolId'] = 'No puedes cambiar tu propio rol.';
     if (Object.keys(problems).length) return fail(422, 'Revisa los datos marcados.', problems);
     const clean = Object.fromEntries(fields.filter(f => f.type !== 'image').map(f => [f.id, !f.showIf || f.showIf(data) ? data[f.id] ?? null : f.type === 'switch' ? false : null]));
-    if (prev) { Object.assign(prev, clean); this.db.save(); return json({ id: prev.id }); }
+    if (prev) {
+      const changes = this.changes(fields, prev, clean);
+      Object.assign(prev, clean);
+      if (changes.length) this.db.log(table, prev.id, String(user['nombre']), 'editar', changes);
+      this.db.save(); return json({ id: prev.id });
+    }
     const id = this.db.nextId(table);
     this.db.tables[table].push({ id, ...Object.fromEntries(fields.filter(f => f.type === 'image').map(f => [f.id, null])), ...clean, ...(def.toggle ? { estado: true } : {}), ...(table === 'usuarios' ? { clave: '', ultimoIngreso: null } : {}) });
+    this.db.log(table, id, String(user['nombre']), 'crear');
     this.db.save();
     return json({ id }, 201);
   }
+  /** Lo que cambió de verdad. Las relaciones se anotan por su nombre de ese momento: el historial no cambia si luego se renombran. */
+  private changes(fields: readonly FieldDef[], prev: Rec, next: Record<string, unknown>): FieldChange[] {
+    const same = (a: unknown, b: unknown) => (isEmpty(a) && isEmpty(b)) || JSON.stringify(a) === JSON.stringify(b);
+    const text = (f: FieldDef, v: unknown) => {
+      if (f.type === 'permissions') return null;
+      if (!f.lookup || isEmpty(v)) return v ?? null;
+      const l = this.db.lookup(f.lookup) ?? []; const name = (x: unknown) => l.find(o => o.value === x)?.label ?? String(x);
+      return Array.isArray(v) ? v.map(name) : name(v);
+    };
+    return fields.filter(f => f.id in next && !same(prev[f.id], next[f.id])).map(f => ({ campo: f.id, antes: text(f, prev[f.id]), despues: text(f, next[f.id]) }));
+  }
 
-  private async images(def: ResourceDef, table: keyof Tables, form: FormData) {
+  private async images(def: ResourceDef, table: keyof Tables, form: FormData, user: Rec) {
     const r = this.db.find(table, form.get('id'));
     if (!r) return fail(404, 'El registro no existe o fue retirado.');
     const max = this.program.archivos.imagenMaxMb; const next: Record<string, string> = {};
@@ -218,11 +268,13 @@ export class DemoServer {
       if (!(await imageKind(file))) return fail(422, 'Revisa las imágenes.', { [f.id]: 'El archivo no es una imagen JPG, PNG o WebP válida.' });
       next[f.id] = await toDataUrl(file);
     }
-    Object.assign(r, next); this.db.save();
+    Object.assign(r, next);
+    if (Object.keys(next).length) this.db.log(table, r.id, String(user['nombre']), 'editar', Object.keys(next).map(campo => ({ campo, antes: null, despues: null })));
+    this.db.save();
     return new Response(null, { status: 204 });
   }
 
-  private async bulkImages(form: FormData, archive: boolean) {
+  private async bulkImages(form: FormData, archive: boolean, user: Rec) {
     const file = form.get('archivo');
     if (!(file instanceof File)) return fail(400, 'Falta el archivo.');
     const { imagenMaxMb, comprimidoMaxMb, comprimidos } = this.program.archivos;
@@ -238,7 +290,7 @@ export class DemoServer {
     if (!archive) {
       const c = check(file.name, file.size);
       const mensaje = c.mensaje ?? ((await imageKind(file)) ? '' : 'No es una imagen JPG, PNG o WebP válida.');
-      if (!mensaje && c.b && !review) { c.b[c.key] = await toDataUrl(file); this.db.save(); }
+      if (!mensaje && c.b && !review) { c.b[c.key] = await toDataUrl(file); this.db.log('beneficios', c.b.id, String(user['nombre']), 'editar', [{ campo: c.key, antes: null, despues: null }]); this.db.save(); }
       return json({ resultados: [{ archivo: file.name, ok: !mensaje, mensaje: mensaje || okText }], guardado: !review });
     }
     if (!comprimidos.some(x => file.name.toLowerCase().endsWith(x))) return fail(422, `Usa un archivo ${comprimidos.join(' o ')}.`);
@@ -250,7 +302,7 @@ export class DemoServer {
   }
 
   // ---- Importaciones ----
-  private async importXlsx(module: string, def: ResourceDef, form: FormData) {
+  private async importXlsx(module: string, def: ResourceDef, form: FormData, user: Rec) {
     const file = form.get('excelfile'); const i = def.importer; const table = this.db.tableOf(module);
     if (!(file instanceof Blob) || !i || !table) return fail(400, 'Falta el archivo.');
     if (file.size > this.program.archivos.excelMaxMb * 1024 * 1024) return fail(413, `El archivo pesa más de ${this.program.archivos.excelMaxMb} MB.`);
@@ -268,7 +320,7 @@ export class DemoServer {
     if (!res.rows.length) return fail(422, 'El archivo no tiene filas con datos.');
     const review = form.get('validar') === '1';
     let id = this.db.nextId(table);
-    if (!review) for (const v of good) this.db.tables[table].push({ id: id++, ...this.fromImport(module, v) } as Rec);
+    if (!review) for (const v of good) { this.db.tables[table].push({ id, ...this.fromImport(module, v) } as Rec); this.db.log(table, id++, String(user['nombre']), 'importar'); }
     this.lastErrors.set(module, errores); this.db.save();
     return json({ total: res.rows.length, correctos: good.length, conError: errores.length, errores: errores.slice(0, 200), guardado: !review });
   }
@@ -285,12 +337,15 @@ export class DemoServer {
     }
     const u = UNIQUE[module];
     if (u && this.db.tables[table].some(r => strip(r[u]) === strip(v[u]))) return { columna: cols.find(c => c.key === u)?.title ?? '', mensaje: 'Ya está registrado.' };
+    if (module === 'locales' && this.sameStore(v)) return { columna: cols.find(c => c.key === 'nombre')?.title ?? '', mensaje: SAME_STORE };
     if (module === 'eventos' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v['hora']))) return { columna: 'Hora', mensaje: 'Usa hh:mm en 24 horas, ej. 19:30.' };
     // Las mismas reglas del formulario para los datos que ambos comparten.
     const mapped = this.fromImport(module, v); const shared = new Set(cols.map(c => c.key));
     const p = Object.entries(bodyProblems(def, mapped)).find(([k]) => shared.has(k));
     return p ? { columna: cols.find(c => c.key === p[0])?.title ?? p[0], mensaje: p[1] } : null;
   }
+  /** Dos locales pueden llamarse igual solo si son de marcas distintas. */
+  private sameStore(v: Record<string, unknown>, self?: Rec) { return this.db.tables.locales.some(x => x !== self && x['marcaId'] === v['marcaId'] && strip(x['nombre']) === strip(v['nombre'])); }
   private fromImport(module: string, v: Record<string, unknown>): Record<string, unknown> {
     switch (module) {
       case 'categorias': return { nombre: v['nombre'], orden: v['orden'], catalogoIds: [v['catalogoId']], imagen: null, estado: true };

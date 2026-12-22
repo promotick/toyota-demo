@@ -111,6 +111,18 @@ describe('datos', () => {
     expect(sum(d.categorias.map((x: any) => x.canjes))).toBe(t.beneficios); expect(sum(d.catalogos.map((x: any) => x.canjes))).toBe(t.beneficios); expect(sum(d.horas.dias.flat())).toBe(t.visitas);
     expect(d.embudo.visitaron).toBe(t.activos); expect(d.embudo.canjearon).toBeLessThanOrEqual(d.embudo.visitaron); expect(d.embudo.visitaron).toBeLessThanOrEqual(d.embudo.registrados);
   });
+  it('los totales de cada reporte salen de todo el resultado filtrado y cuadran entre reportes', async () => {
+    const m = new DemoDb('America/Lima', store).today.slice(0, 7); const periodo = `${m}-01~${m}-31`;
+    const list = async (path: string, filtros: object = { periodo }, length = 1) => (await call('POST', `/reportes/${path}/listar`, { start: 0, length, filtros })).data;
+    const dash = (await call('GET', `/obtenerDashboard/${m}`)).data;
+    const [canjes, consumos, canjeados, visitados, visitas] = await Promise.all(['canjes', 'consumos', 'beneficios-canjeados', 'beneficios-visitados', 'visitas'].map(p => list(p)));
+    expect(canjes.data.length).toBe(1);
+    expect([canjes, consumos, canjeados].map(x => x.totales.registros)).toEqual(Array(3).fill(dash.beneficios));
+    expect(canjes.totales.montoCupon).toBeCloseTo(dash.descuento, 2); expect(consumos.totales.descuento).toBeCloseTo(dash.descuento, 2);
+    expect(consumos.totales.monto - consumos.totales.descuento).toBeCloseTo(consumos.totales.total, 1);
+    expect([visitados.totales.visitas, visitas.totales.accesos]).toEqual([dash.visitas, dash.visitas]); expect(visitas.totales.participantes).toBe(dash.activos);
+    expect((await call('POST', '/beneficios/lista/listar', { start: 0, length: 1 })).data?.totales).toBeUndefined();
+  });
   it('cada aviso tiene el mismo número que el listado que abre y respeta el rol', async () => {
     const alerts = (await call('GET', '/obtenerAvisosDashboard')).data as { tipo: string; total: number }[];
     expect(alerts.length).toBe(4);
@@ -131,6 +143,53 @@ describe('datos', () => {
     const img = new FormData(); img.append('archivo', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], '1.png')); img.append('validar', '1');
     expect((await call('POST', '/beneficios/carga-imagenes/cargar-archivo-imagen', img)).data).toMatchObject({ resultados: [{ ok: true, mensaje: 'Lista' }], guardado: false });
     expect(await imagen()).toBe(old);
+  });
+  it('un local puede repetir nombre entre marcas, no dentro de la misma', async () => {
+    const l = (await call('GET', '/beneficios/locales/1')).data; const body = { nombre: l.nombre.toUpperCase(), marcaId: l.marcaId, direccion: 'Calle 1', latitud: '-12.1', longitud: '-77.1' };
+    expect((await call('POST', '/beneficios/locales/actualizar', body)).data.campos.nombre).toContain('ya tiene un local');
+    expect((await call('POST', '/beneficios/locales/actualizar', { ...body, nombre: 'Sede nueva' })).status).toBe(201);
+    expect((await call('POST', '/beneficios/locales/actualizar', { ...l, direccion: 'Otra' })).status).toBe(200);
+  });
+  it('la búsqueda global encuentra registros sin tildes y solo de lo que cada rol puede ver', async () => {
+    const find = async (texto: string) => (await call('POST', '/buscar', { texto })).data as any[];
+    expect(await find('latte')).toEqual([{ modulo: 'beneficios', id: 26, titulo: 'Latte de cortesía', detalle: 'Café Mirador', estado: true }]);
+    expect((await find('clinica'))[0]).toMatchObject({ modulo: 'marcas', titulo: 'Clínica Sauce', estado: false });
+    expect(await find('a')).toEqual([]);
+    const many = await find('de'); for (const m of new Set(many.map(h => h.modulo))) expect(many.filter(h => h.modulo === m).length).toBeLessThanOrEqual(5);
+    expect((await find('alex')).some(h => h.modulo === 'usuarios')).toBe(true);
+    await login('Consulta'); expect((await find('alex')).some(h => h.modulo === 'usuarios')).toBe(false);
+  });
+  it('el historial anota quién cambió qué, sin repetir ni anotar lo que no cambió', async () => {
+    const hist = async (p: string) => (await call('GET', p + '/historial')).data as any[];
+    const { data: { id } } = await call('POST', '/administracion/catalogos/guardar', { nombre: 'Aliados' }); const cat = '/administracion/catalogos/' + id;
+    await call('POST', '/administracion/catalogos/guardar', { id, nombre: 'Aliados' });
+    expect((await hist(cat)).map(h => h.accion)).toEqual(['crear']);
+    await call('POST', '/administracion/catalogos/guardar', { id, nombre: 'Socios' });
+    for (const estado of [0, 0]) await call('POST', '/administracion/catalogos/actualizar-estado', { id, estado });
+    const h = await hist(cat);
+    expect(h.map(x => x.accion)).toEqual(['desactivar', 'editar', 'crear']);
+    expect(h[1]).toMatchObject({ usuario: user('Administrador').nombre, cambios: [{ campo: 'nombre', antes: 'Aliados', despues: 'Socios' }] });
+    // Las relaciones quedan con el nombre que tenían.
+    const b = (await call('GET', '/administracion/banners/1')).data;
+    await call('POST', '/administracion/banners/actualizar-banner', { ...b, catalogoId: 2 });
+    await call('POST', '/administracion/catalogos/guardar', { id: 2, nombre: 'Otro nombre' });
+    expect((await hist('/administracion/banners/1'))[0].cambios).toEqual([{ campo: 'catalogoId', antes: 'Clientes', despues: 'Clientes preferentes' }]);
+  });
+  it('todo historial de muestra va del más nuevo al más antiguo, termina en su alta y no pasa de hoy', async () => {
+    const db = new DemoDb('America/Lima', store);
+    for (const t of ['beneficios', 'participantes', 'marcas', 'usuarios'] as const) for (const r of db.tables[t]) {
+      const h = db.history(t, r); const f = h.map(x => x.fecha);
+      expect(h.at(-1)!.accion).toBe('crear'); expect(f).toEqual([...f].sort().reverse()); expect(f[0].slice(0, 10) <= db.today).toBe(true);
+    }
+  });
+  it('la actividad cuadra con el listado, no revela participantes y respeta permisos', async () => {
+    const p = (await call('POST', '/participantes/listar', { start: 0, length: 1, orden: { campo: 'canjes', desc: true } })).data.data[0];
+    const a = (await call('GET', `/participantes/${p.id}/actividad`)).data;
+    expect([a.visitas, a.canjes]).toEqual([p.visitas, p.canjes]); expect(a.recientes.length).toBe(10);
+    expect(JSON.stringify((await call('GET', '/beneficios/1/actividad')).data)).not.toMatch(/participante\d|@example/);
+    expect((await call('GET', '/beneficios/marcas/1/actividad')).status).toBe(404); expect((await call('GET', '/beneficios/9999/historial')).status).toBe(404);
+    await login('Consulta');
+    expect((await call('GET', '/beneficios/1/historial')).status).toBe(200); expect((await call('GET', '/seguridad/usuarios/1/historial')).status).toBe(403);
   });
   it('importa las filas buenas y explica las malas', async () => {
     const file = async (rows: (string | number)[][]) => { const f = new FormData(); f.append('excelfile', new File([toXlsx(rows)], 'a.xlsx')); return f; };

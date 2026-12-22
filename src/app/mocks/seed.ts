@@ -7,6 +7,8 @@ export type Rec = Record<string, unknown> & { id: number };
 export interface Tables {
   catalogos: Rec[]; categorias: Rec[]; marcas: Rec[]; locales: Rec[]; eventos: Rec[]; vin: Rec[]; banners: Rec[]; beneficios: Rec[];
   reutilizables: Rec[]; precarga: Rec[]; participantes: Rec[]; usuarios: Rec[]; roles: Rec[]; menus: Rec[];
+  /** Cambios hechos desde el panel: {tabla, registro, fecha, usuario, accion, cambios}. */
+  historial: Rec[];
 }
 export interface Visit { p: number; b: number; fecha: string; hora: string; dispositivo: string }
 export interface Redemption extends Visit { cupon: string; consumo: number }
@@ -88,7 +90,7 @@ export function seedTables(today: string): Tables {
   beneficios[4]['finCampania'] = addDays(today, 9); beneficios[11]['finCampania'] = addDays(today, 21);
   const eventos: Rec[] = EVENTS.map(([titulo, descripcion, foto, d], i) => ({ id: i + 1, titulo, descripcion, fechaHora: `${addDays(today, d)}T${pad(9 + i * 2)}:30`, enlace: `https://example.com/eventos/${i + 1}`, imagen: img(foto), estado: d > 0 }));
   const banners: Rec[] = ([['Temporada de sabores', 1, 1279330], ['Escápate a la playa', 1, 338504], ['Cuida tu auto', 2, 3807386], ['Noches de cine', 1, 7991579], ['Vive la música', 3, 1190297], ['Bienestar para ti', 2, 3865676]] as const)
-    .map(([nombre, catalogoId, foto], i) => ({ id: i + 1, nombre, catalogoId, imagen: img(foto), orden: i + 1, tieneUrl: i % 2 === 0, urlExterno: i === 2, url: i % 2 === 0 ? `https://example.com/campanias/${i + 1}` : null, estado: i !== 4 }));
+    .map(([nombre, catalogoId, foto], i) => ({ id: i + 1, nombre, catalogoId, imagen: img(foto), orden: i + 1, url: i % 2 === 0 ? `https://example.com/campanias/${i + 1}` : null, estado: i !== 4 }));
   const VCH = 'ABCDEFGHJKLMNPRSTUVWXYZ0123456789';
   const vin: Rec[] = Array.from({ length: 160 }, (_, i) => ({ id: i + 1, vin: 'DEMO' + Array.from({ length: 8 }, () => pick([...VCH])).join('').replace(/O/g, '0') + pad(i + 1, 5), catalogoId: 1 + (i % 3), estado: i % 23 !== 0 }))
     .map(v => ({ ...v, vin: v.vin.replace(/O/g, 'X') }));
@@ -112,7 +114,17 @@ export function seedTables(today: string): Tables {
   const usuarios: Rec[] = DEMO_USERS.map((u, i) => ({ id: i + 1, nombre: u.nombre, correo: u.correo, clave: u.clave, rolId: i + 1, estado: true, ultimoIngreso: `${addDays(today, -i)}T09:${pad(10 + i * 7)}` }));
   usuarios.push({ id: 4, nombre: 'Jael Montes', correo: 'jael.montes@example.com', clave: '', rolId: 2, estado: false, ultimoIngreso: `${addDays(today, -96)}T16:42` });
   const menus: Rec[] = MODULES.map((m, i) => ({ id: i + 1, modulo: m.id, nombre: m.nombre, grupo: m.grupo, orden: (i + 1) * 10, url: m.path, estado: true }));
-  return { catalogos, categorias, marcas, locales, eventos, vin, banners, beneficios, reutilizables, precarga, participantes, usuarios, roles, menus };
+  const data = { catalogos, categorias, marcas, locales, eventos, vin, banners, beneficios, reutilizables, precarga, participantes, usuarios, roles, menus };
+  // Algunos cambios de muestra que cuadran con los datos de arriba. El alta de cada registro la completa `DemoDb.history`.
+  const historial: Rec[] = []; const [admin, marketing] = DEMO_USERS.map(u => u.nombre);
+  const log = (tabla: string, registro: number, fecha: string, usuario: string, accion: string, cambios: object[] = []) => historial.push({ id: historial.length + 1, tabla, registro, fecha, usuario, accion, cambios });
+  for (const b of beneficios.filter(x => x['estado'])) {
+    const fin = b['finCampania'] as string;
+    if (b.id % 3 === 1) log('beneficios', b.id, `${addDays(today, -40 - b.id)}T10:${pad(12 + b.id)}`, marketing, 'editar', [{ campo: 'finCampania', antes: addDays(fin, -30), despues: fin }]);
+    if (b['stock']) log('beneficios', b.id, `${addDays(today, -5 - b.id)}T16:${pad(10 + b.id)}`, b.id % 2 ? marketing : admin, 'editar', [{ campo: 'stock', antes: Number(b['stock']) + 100, despues: b['stock'] }, { campo: 'condiciones', antes: null, despues: null }]);
+  }
+  for (const [tabla, rows] of Object.entries(data)) for (const x of rows) if (x['estado'] === false) log(tabla, x.id, `${today}T07:${pad(x.id % 60)}`, admin, 'desactivar');
+  return { ...data, historial };
 }
 
 /** Beneficio que dejó de canjearse. */

@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink, RouterOutlet } from '@angular/route
 import { BadgeComponent } from '@zonacards/ui/badge';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { CARD } from '@zonacards/ui/card';
-import { DateRangeValue, NARROW_QUERY, injectMedia } from '@zonacards/ui/core';
+import { DateRangeValue, NARROW_QUERY, WIDE_QUERY, injectMedia } from '@zonacards/ui/core';
 import { DateRangeComponent } from '@zonacards/ui/date-range';
 import { FieldComponent } from '@zonacards/ui/field';
 import { IconComponent } from '@zonacards/ui/icon';
@@ -32,6 +32,7 @@ import { AppError, errorMessage } from '../../core/http/app-error';
 import { RemoteImageComponent } from '../ui/remote-image.component';
 import { ResourceApi } from './resource-api.service';
 import { FilterDef, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { ResourceDetailComponent } from './resource-detail.component';
 import { ResourcePanel } from './resource-panel';
 import { PAGE_SIZES, applyProgram, defaultFilters, parseQuery, parseRange, previousQuery, rangeText, toQueryParams, variation } from './resource.util';
 import { StatusBadgeComponent } from './status-badge.component';
@@ -46,7 +47,7 @@ import { ValueComponent, textOf } from './value.component';
   imports: [
     ...CARD, BadgeComponent, NgTemplateOutlet, RouterLink, RouterOutlet, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
     SelectComponent, SkeletonComponent, StateComponent, CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, FilterBarComponent, FilterMainDirective, FilterMoreDirective,
-    RowActionsDirective, TableViewDirective, TooltipDirective, RemoteImageComponent, StatusBadgeComponent, ValueComponent,
+    RowActionsDirective, TableViewDirective, TooltipDirective, RemoteImageComponent, ResourceDetailComponent, StatusBadgeComponent, ValueComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ResourcePanel],
@@ -62,6 +63,7 @@ export class ResourceListPage {
   private readonly confirm = inject(ConfirmService);
   readonly fmt = inject(FormatService);
   readonly narrow = injectMedia(NARROW_QUERY);
+  private readonly wide = injectMedia(WIDE_QUERY);
   readonly pageSizes = PAGE_SIZES;
   readonly timeZone = this.program.region.zonaHoraria;
 
@@ -84,6 +86,8 @@ export class ResourceListPage {
     const v = this.params().get('vista');
     return v === 'tabla' ? 'table' : v === 'tarjetas' ? 'cards' : this.def().view;
   });
+  /** La tabla solo existe desde 1024 px. */
+  readonly tableMode = computed(() => this.view() === 'table' && this.wide());
   readonly search = linkedSignal(() => this.query().q);
   private searchTimer?: ReturnType<typeof setTimeout>;
 
@@ -119,10 +123,23 @@ export class ResourceListPage {
     const range = `${this.fmt.date(p.from)} – ${this.fmt.date(p.to)}`;
     if (this.before.error()) return `No se pudo comparar con el periodo anterior (${range}).`;
     if (!this.before.hasValue() || this.res.isLoading() || !this.res.hasValue()) return 'Comparando con el periodo anterior…';
+    // Con totales, cada cifra ya trae su variación: aquí basta decir con qué se compara.
+    if (this.totals().length) return `Comparado con el periodo anterior (${range}).`;
     const n = this.before.value().recordsFiltered; const v = variation(this.total(), n);
     const { singular, plural } = this.def();
     const change = v === null ? '' : v === 0 ? ' Sin variación.' : ` Ahora hay ${this.fmt.number(Math.abs(v))} % ${v > 0 ? 'más' : 'menos'}.`;
     return `Periodo anterior (${range}): ${this.fmt.number(n)} ${n === 1 ? singular : plural}.${change}`;
+  });
+
+  /** Totales del resultado y, si se compara, su variación. */
+  readonly totals = computed(() => {
+    const now = this.data()?.totales; if (!now || !this.total()) return [];
+    const before = this.previous() && !this.res.isLoading() && this.before.hasValue() ? this.before.value().totales : undefined;
+    const text = (n: number, money: boolean) => (money ? this.fmt.money(n) : this.fmt.number(n));
+    return (this.def().totals ?? []).filter(t => typeof now[t.id] === 'number').map(t => {
+      const money = t.format === 'money'; const b = before?.[t.id]; const v = b === undefined ? null : variation(now[t.id], b);
+      return { id: t.id, label: t.label, value: text(now[t.id], money), before: b === undefined ? '' : `${v === null ? '' : `${v > 0 ? '+' : ''}${this.fmt.number(v)} % `}vs. ${text(b, money)}` };
+    });
   });
 
   constructor() {
@@ -137,6 +154,7 @@ export class ResourceListPage {
       const last = Math.max(1, Math.ceil(this.res.value().recordsFiltered / this.query().size));
       if (this.query().page > last) untracked(() => this.update({ page: last }, true));
     });
+    effect(() => { const id = this.linked(); if (id !== null) untracked(() => void this.openLinked(id)); });
     inject(ResourcePanel).saved.pipe(takeUntilDestroyed()).subscribe(e => void this.onSaved(e));
     inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
   }
@@ -237,7 +255,9 @@ export class ResourceListPage {
   readonly rowId = (r: Row) => String(r.id);
   readonly nameOf = (r: Row) => { const c = this.def().columns.find(x => x.id === this.def().card.title); return c ? textOf(c, r[c.id], this.fmt) : String(r.id); };
   readonly titleOf = (r: Row) => { const extra = this.def().card.titleExtra; return [this.nameOf(r), extra ? this.str(r[extra]) : ''].filter(Boolean).join(' '); };
-  readonly rowLabel = (r: Row) => `${this.def().singular} ${this.titleOf(r)}`;
+  /** El nombre con lo que lo distingue: «Arequipa Centro · Dulce Alba». */
+  readonly fullName = (r: Row) => { const q = this.def().card.qualifier; return [this.titleOf(r), q ? this.str(r[q]) : ''].filter(Boolean).join(' · '); };
+  readonly rowLabel = (r: Row) => `${this.def().singular} ${this.fullName(r)}`;
   readonly str = (v: unknown) => (typeof v === 'string' ? v : '');
   readonly nameLink = (r: Row) => [this.base(), r.id];
 
@@ -254,18 +274,28 @@ export class ResourceListPage {
     if (i.id === 'ver') this.openDetail(r);
     else if (i.id === 'editar') void this.router.navigate(this.nameLink(r), { queryParamsHandling: 'preserve' });
     else if (i.id === 'estado') void this.toggle(r);
-    else { const d = this.def().downloads?.find(x => 'd:' + x.id === i.id); if (d) void this.run(() => this.api.download(d.path(r), `${d.id} ${this.titleOf(r)}`)); }
+    else { const d = this.def().downloads?.find(x => 'd:' + x.id === i.id); if (d) void this.run(() => this.api.download(d.path(r), `${d.id} ${this.titleOf(r)}`), this.fullName(r)); }
   }
 
   readonly detail = signal<Row | null>(null);
   readonly detailOpen = signal(false);
-  openDetail(r: Row) { this.detail.set(r); this.detailOpen.set(true); }
+  /** `?ficha=ID` abre la ficha de ese registro aunque no esté en la página visible: así llega la búsqueda global. */
+  private readonly linked = computed(() => { const v = this.params().get('ficha') ?? ''; return /^\d+$/.test(v) ? Number(v) : null; });
+  private async openLinked(id: number) {
+    try { const r = await this.api.get(this.def(), id); if (this.linked() === id) this.openDetail(r); }
+    catch (e) { if (this.linked() === id) { this.fail('No se pudo abrir el registro', e); this.closeDetail(); } }
+  }
+  closeDetail() {
+    this.detailOpen.set(false);
+    if (this.params().has('ficha')) void this.router.navigate([], { relativeTo: this.here, queryParams: { ficha: null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+  openDetail(r: Row) { this.detail.set({ ...r }); this.detailOpen.set(true); }
 
   async toggle(r: Row) {
-    const on = !r['estado']; const d = this.def(); const name = this.titleOf(r);
+    const on = !r['estado']; const d = this.def(); const name = this.fullName(r);
     const ok = await this.confirm.ask({
-      title: `¿${on ? 'Activar' : 'Desactivar'} «${name}»?`, text: on ? 'Quedará activo de inmediato.' : 'Quedará inactivo de inmediato. Puedes activarlo cuando quieras.',
-      confirmLabel: `${on ? 'Activar' : 'Desactivar'} ${d.singular}`, cancelLabel: 'Cancelar', confirmVariant: on ? 'primary' : 'danger',
+      title: `¿${on ? 'Activar' : 'Desactivar'} «${name}»?`, text: 'El cambio se aplica de inmediato y puedes revertirlo cuando quieras.',
+      confirmLabel: `${on ? 'Activar' : 'Desactivar'} ${d.singular}`, cancelLabel: 'Cancelar', confirmVariant: 'primary', // El rojo queda para lo que no se puede deshacer.
     });
     if (!ok) return;
     try {
@@ -273,16 +303,16 @@ export class ResourceListPage {
       const mark = (x: Row) => (x.id === r.id ? { ...x, estado: on } : x);
       this.accumulated.update(a => a.map(mark));
       this.data.update(v => v && { ...v, data: v.data.map(mark) });
-      this.toast.success('Estado actualizado', { text: `«${name}» está ${on ? 'activo' : 'inactivo'}.` });
+      this.toast.success(`Se ${on ? 'activó' : 'desactivó'} «${name}»`);
       if (!this.narrow()) this.res.reload();
     } catch (e) { this.fail('No se pudo cambiar el estado', e); }
   }
 
   readonly downloading = signal(false);
-  exportAll() { return this.run(() => this.api.exportXlsx(this.def(), this.query())); }
-  private async run(job: () => Promise<void>) {
+  exportAll() { return this.run(() => this.api.exportXlsx(this.def(), this.query()), this.def().titulo); }
+  private async run(job: () => Promise<void>, name: string) {
     this.downloading.set(true);
-    try { await job(); this.toast.success('Descarga lista', { text: 'Revisa la carpeta de descargas.' }); } catch (e) { this.fail('No se pudo descargar', e); } finally { this.downloading.set(false); }
+    try { await job(); this.toast.success(`Se descargó «${name}»`, { text: 'Revisa la carpeta de descargas.' }); } catch (e) { this.fail('No se pudo descargar', e); } finally { this.downloading.set(false); }
   }
   readonly mobileActions = computed<ZcMenuItem[]>(() => [
     ...(this.canImport() ? [{ id: 'importar', label: 'Importar Excel', icon: 's:upload-minimalistic' as const }] : []),

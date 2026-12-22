@@ -7,14 +7,13 @@ export const BANNERS: ResourceDef = {
   card: { title: 'nombre', subtitle: 'catalogo', image: 'imagen', fields: [], meta: 'orden', footer: { field: 'url', empty: 'Sin enlace' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'catalogo', header: 'Catálogo' },
-    { id: 'orden', header: 'Orden', type: 'number', sortable: true }, { id: 'tieneUrl', header: '¿Tiene URL?', type: 'boolean' }, { id: 'url', header: 'URL', type: 'link' }, { id: 'urlExterno', header: '¿URL externo?', type: 'boolean' },
+    { id: 'orden', header: 'Orden', type: 'number', sortable: true }, { id: 'url', header: 'Enlace', type: 'link' },
   ],
   endpoints: { save: '/administracion/banners/actualizar-banner' },
   form: { sections: [{ title: 'Datos del banner', fields: [
     { id: 'nombre', label: 'Nombre', type: 'text', required: true, maxLength: 60, hint: 'Para reconocerlo en el Admin.' }, { id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos', required: true },
-    { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 99, required: true }, { id: 'tieneUrl', label: '¿Tiene URL?', type: 'switch' },
-    { id: 'url', label: 'URL', type: 'url', required: true, maxLength: 300, showIf: v => v['tieneUrl'] === true },
-    { id: 'urlExterno', label: '¿URL externo?', type: 'switch', showIf: v => v['tieneUrl'] === true, hint: 'Actívalo si lleva a un sitio fuera de la plataforma.' },
+    { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 99, required: true },
+    { id: 'url', label: 'Enlace', type: 'url', maxLength: 300, wide: true, hint: 'Opcional. Página que se abre al tocar el banner, con https://.' },
     { id: 'imagen', label: 'Imagen', type: 'image', required: true, wide: true },
   ] }] },
 };

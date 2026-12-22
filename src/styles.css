@@ -12,3 +12,19 @@ html:root { --sidebar-rail-w: 6.5rem; }
   zc-filter-bar > div > button[aria-haspopup="dialog"] > .num { position: absolute; top: -.25rem; right: -.25rem; }
 }
 zc-filter-bar input[type="search"]:placeholder-shown { text-overflow: ellipsis; }
+/* La X para borrar la dibuja el navegador, en su azul: aquí toma el trazo y el color de los demás íconos. */
+zc-filter-bar input[type="search"]::-webkit-search-cancel-button {
+  appearance: none; width: 1.5rem; height: 1.5rem; margin-right: -.25rem; cursor: pointer; color: var(--color-muted);
+  background: linear-gradient(45deg, transparent 45%, currentColor 45% 55%, transparent 55%) center / .625rem .625rem no-repeat, linear-gradient(-45deg, transparent 45%, currentColor 45% 55%, transparent 55%) center / .625rem .625rem no-repeat;
+}
+zc-filter-bar input[type="search"]::-webkit-search-cancel-button:hover { color: var(--color-fg); }
+
+/* Vista tabla: orden, columnas, densidad y cambio de vista en una sola fila, en vez de dos barras apiladas. */
+zc-data-view:has(> zc-data-table) { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; }
+zc-data-view:has(> zc-data-table) > div:first-child { grid-area: 1 / 2; }
+zc-data-view > zc-data-table { display: contents; }
+zc-data-view > zc-data-table > * { grid-column: 1 / -1; }
+zc-data-view > zc-data-table > div:first-child { grid-area: 1 / 1; }
+
+/* Menú «Columnas»: con muchas columnas se desplaza por dentro, sin salirse de la pantalla. */
+zc-panel[role="dialog"] > div:has(> [role="group"] > zc-checkbox) { display: block; overscroll-behavior: contain; max-height: min(22.5rem, 45dvh); overflow-y: auto; }

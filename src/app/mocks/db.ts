@@ -1,9 +1,11 @@
 import { addDays, addMonths, todayIso } from '@zonacards/ui/core';
 import { moduleById } from '../core/access/modules';
 import { TIPOS_BENEFICIO, TIPOS_CANJE } from '../features/beneficios/beneficios.def';
+import { ActivitySummary, ChangeAction, ChangeEntry, FieldChange } from '../shared/resource/resource.model';
+import { DEMO_USERS } from './demo-users';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables } from './seed';
 
-const KEY = 'demo-db-v2';
+const KEY = 'demo-db-v4';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const year = (d?: string) => (d ? Number(d.slice(0, 4)) : null);
 const month = (d?: string) => (d ? MONTHS[Number(d.slice(5, 7)) - 1] : null);
@@ -13,7 +15,7 @@ export class DemoDb {
   readonly today: string;
   tables: Tables;
   readonly events: Events;
-  constructor(zone: string, private readonly storage: Storage | null) {
+  constructor(private readonly zone: string, private readonly storage: Storage | null) {
     this.today = todayIso(zone);
     const saved = this.load();
     const seed = seedTables(this.today);
@@ -24,6 +26,37 @@ export class DemoDb {
     try { const v = JSON.parse(this.storage?.getItem(KEY) ?? 'null') as { today: string; tables: Tables } | null; return v?.today === this.today ? v.tables : null; } catch { return null; }
   }
   save() { try { this.storage?.setItem(KEY, JSON.stringify({ today: this.today, tables: this.tables })); } catch { /* sin espacio: los cambios duran hasta recargar */ } }
+
+  /** Fecha y hora en la zona del programa, sin importar la del equipo. */
+  now() { return `${this.today}T${new Intl.DateTimeFormat('en-GB', { timeZone: this.zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())}`; }
+  /** Anota un cambio. Guardar los datos y subir sus imágenes son dos envíos pero una sola acción de la persona: se juntan. */
+  log(tabla: keyof Tables, registro: number, usuario: string, accion: ChangeAction, cambios: FieldChange[] = []) {
+    const last = this.tables.historial.at(-1); const images = cambios.every(c => c.campo.startsWith('imagen')) && cambios.length > 0;
+    if (images && last?.['tabla'] === tabla && last['registro'] === registro && last['usuario'] === usuario && (last['accion'] === 'crear' || last['accion'] === 'editar') && Date.now() - Number(last['ms']) < 30_000) {
+      if (last['accion'] === 'editar') (last['cambios'] as FieldChange[]).push(...cambios);
+      return;
+    }
+    this.tables.historial.push({ id: this.nextId('historial'), tabla, registro, fecha: this.now(), usuario, accion, cambios, ms: Date.now() });
+  }
+  history(tabla: keyof Tables, r: Rec): ChangeEntry[] {
+    const list = this.tables.historial.filter(h => h['tabla'] === tabla && h['registro'] === r.id).map(h => ({ id: h.id, fecha: String(h['fecha']), usuario: String(h['usuario']), accion: h['accion'] as ChangeAction, cambios: h['cambios'] as FieldChange[] }));
+    // Los registros de muestra no pasaron por el panel: su alta sale de sus propias fechas.
+    if (!list.some(h => h.accion === 'crear' || h.accion === 'importar')) {
+      const from = tabla === 'participantes' ? String(r['fechaRegistro']) : tabla === 'beneficios' ? addDays(String(r['inicioCampania']) < this.today ? String(r['inicioCampania']) : this.today, -7) : addDays(this.today, -280 + (r.id % 40));
+      list.push({ id: 0, fecha: `${from < this.today ? from : this.today}T07:00`, usuario: tabla === 'participantes' ? 'Registro en la plataforma' : tabla === 'menus' ? 'Sistema' : DEMO_USERS[0].nombre, accion: 'crear', cambios: [] });
+    }
+    return list.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id).slice(0, 50);
+  }
+  /** Visitas y canjes de un beneficio (sin decir de quién) o de un participante. */
+  activity(tabla: 'beneficios' | 'participantes', id: number): ActivitySummary {
+    const mine = (v: Visit) => (tabla === 'beneficios' ? v.b : v.p) === id;
+    const v = this.events.visitas.filter(mine); const c = this.events.canjes.filter(mine);
+    const item = (tipo: 'visita' | 'canje', x: Visit, own: string) => ({ tipo, fecha: `${x.fecha}T${x.hora}`, detalle: tabla === 'beneficios' ? own : String(this.find('beneficios', x.b)?.['titulo'] ?? '') });
+    return {
+      desde: this.events.visitas[0]?.fecha ?? this.today, visitas: v.length, canjes: c.length, descuento: this.cents(c.reduce((a, x) => a + this.discount(x), 0)),
+      recientes: [...c.map(x => item('canje', x, x.cupon)), ...v.map(x => item('visita', x, x.dispositivo))].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 10),
+    };
+  }
 
   find(t: keyof Tables, id: unknown) { return this.tables[t].find(x => x.id === Number(id)); }
   private name(t: keyof Tables, id: unknown, k = 'nombre') { return (this.find(t, id)?.[k] as string | undefined) ?? null; }

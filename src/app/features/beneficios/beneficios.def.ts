@@ -36,6 +36,19 @@ export const BENEFICIOS: ResourceDef = {
     { id: 'reutilizable', header: 'Cupones reutilizables', type: 'boolean', hidden: true },
     { id: 'tipoCanjeTexto', header: 'Tipo de canje', hidden: true },
   ],
+  detail: {
+    activity: true,
+    groups: [
+      { title: 'La oferta', fields: ['valor', 'marca', 'categoria', 'catalogo', 'localizacion', 'stock', 'tope'] },
+      { title: 'Vigencia y canje', fields: ['inicioCampania', 'finCampania', 'canjeable', 'tipoCanjeTexto', 'vigenciaCupon', 'precargado', 'reutilizable'] },
+      { title: 'Textos', fields: ['subtitulo', 'beneficios', 'condiciones', 'indicaciones'] },
+      { title: 'Datos internos', fields: ['id', 'tipoBeneficioTexto', 'subvencionado'] },
+    ],
+    extra: [
+      { id: 'stock', header: 'Stock', type: 'number', empty: 'Ilimitado' }, { id: 'tope', header: 'Tope del beneficio', type: 'money', empty: 'Sin tope' }, { id: 'vigenciaCupon', header: 'Vigencia del cupón, en días', type: 'number' },
+      { id: 'beneficios', header: 'Beneficios', type: 'note' }, { id: 'condiciones', header: 'Condiciones', type: 'note' }, { id: 'indicaciones', header: 'Indicaciones', type: 'note' },
+    ],
+  },
   filters: [
     { id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' },
     { id: 'categoriaId', label: 'Categoría', type: 'select', lookup: 'categorias' },
@@ -49,7 +62,7 @@ export const BENEFICIOS: ResourceDef = {
   form: {
     page: true,
     sections: [
-      { title: 'Información general', fields: [
+      { title: 'Información general', step: 'Información', fields: [
         { id: 'titulo', label: 'Título', type: 'text', required: true, maxLength: 80, wide: true },
         { id: 'subtitulo', label: 'Subtítulo', type: 'text', maxLength: 120, wide: true },
         { id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos', required: true },
@@ -57,7 +70,7 @@ export const BENEFICIOS: ResourceDef = {
         { id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas', required: true },
         { id: 'localizacionIds', label: 'Localización', type: 'multiselect', lookup: 'localizaciones', required: true },
       ] },
-      { title: 'Valor y disponibilidad', fields: [
+      { title: 'Valor y disponibilidad', step: 'Valor y canje', fields: [
         { id: 'tipoBeneficio', label: 'Tipo de beneficio', type: 'select', options: TIPOS_BENEFICIO, required: true },
         { id: 'valorBeneficio', label: 'Valor del beneficio', type: 'decimal', min: 0.01, required: true, showIf: conValor, hint: 'Porcentaje o monto, según el tipo.' },
         { id: 'ilimitado', label: 'Stock ilimitado', type: 'switch' },
@@ -65,7 +78,7 @@ export const BENEFICIOS: ResourceDef = {
         { id: 'subvencionado', label: '¿Es subvencionado?', type: 'switch' },
         { id: 'tope', label: 'Tope del beneficio', type: 'money', min: 0, hint: 'Descuento máximo por canje. Vacío: sin tope.' },
       ] },
-      { title: 'Canje', fields: [
+      { title: 'Canje', step: 'Valor y canje', fields: [
         { id: 'canjeable', label: '¿Disponible para canje?', type: 'switch', initial: true },
         { id: 'tipoCanje', label: 'Tipo de canje', type: 'select', options: TIPOS_CANJE, required: true, showIf: v => v['canjeable'] === true },
         { id: 'frecuencia', label: 'Frecuencia', type: 'select', options: FRECUENCIAS, required: true, initial: 'unica', showIf: v => v['canjeable'] === true },
@@ -74,16 +87,16 @@ export const BENEFICIOS: ResourceDef = {
         { id: 'precargado', label: '¿Se precargan cupones?', type: 'switch', showIf: v => v['canjeable'] === true },
         { id: 'reutilizable', label: '¿Se reutilizan cupones?', type: 'switch', showIf: v => v['canjeable'] === true },
       ] },
-      { title: 'Campaña', fields: [
+      { title: 'Campaña', step: 'Campaña y contenido', fields: [
         { id: 'inicioCampania', label: 'Inicio de campaña', type: 'date', required: true },
         { id: 'finCampania', label: 'Fin de campaña', type: 'date', required: true },
       ] },
-      { title: 'Contenido', fields: [
+      { title: 'Contenido', step: 'Campaña y contenido', fields: [
         { id: 'beneficios', label: 'Beneficios', type: 'textarea', required: true, maxLength: 1000, wide: true },
         { id: 'condiciones', label: 'Condiciones', type: 'textarea', required: true, maxLength: 2000, wide: true },
         { id: 'indicaciones', label: 'Indicaciones', type: 'textarea', maxLength: 1000, wide: true },
       ] },
-      { title: 'Imágenes', fields: [
+      { title: 'Imágenes', step: 'Imágenes', fields: [
         { id: 'imagen', label: 'Imagen del beneficio', type: 'image', required: true },
         { id: 'imagenDetalle', label: 'Imagen del detalle', type: 'image' },
         { id: 'imagenApp', label: 'Imagen para la app', type: 'image' },

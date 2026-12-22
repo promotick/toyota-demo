@@ -47,9 +47,9 @@ export const LOCALES: ResourceDef = {
   module: 'locales', titulo: 'Locales', singular: 'local', plural: 'locales', nuevo: 'Nuevo local', icon: 's:map-point', view: 'table', toggle: true, sort: { id: 'nombre', desc: false },
   search: { placeholder: 'Nombre, dirección o marca', fields: ['nombre', 'direccion', 'marca'] },
   filters: [{ id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' }, ESTADO],
-  card: { title: 'nombre', subtitle: 'marca', fields: [], footer: { field: 'direccion', empty: 'Sin dirección' } },
+  card: { title: 'nombre', subtitle: 'marca', qualifier: 'marca', fields: [], footer: { field: 'direccion', empty: 'Sin dirección' } },
   columns: [
-    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'marca', header: 'Marca', sortable: true }, { id: 'marcaId', header: 'ID marca', type: 'number', hidden: true },
+    { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'marca', header: 'Marca', sortable: true }, { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'marcaId', header: 'ID marca', type: 'number', hidden: true },
     { id: 'direccion', header: 'Dirección' }, { id: 'latitud', header: 'Latitud' }, { id: 'longitud', header: 'Longitud' },
   ],
   endpoints: { save: '/beneficios/locales/actualizar' },

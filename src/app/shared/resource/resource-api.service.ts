@@ -4,7 +4,7 @@ import { downloadBlob, exportFileName, MIME } from '@zonacards/ui/core';
 import { firstValueFrom } from 'rxjs';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
-import { ImportSummary, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { ActivitySummary, ChangeEntry, ImportSummary, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
 import { endpointsOf, toExportParams, toListBody } from './resource.util';
 
 /** Única puerta HTTP de los recursos. Si el backend cambia de contrato, se adapta aquí y no en las pantallas. */
@@ -22,6 +22,11 @@ export class ResourceApi {
     return httpResource<LookupOption[]>(() => { const n = name(); return n ? `${this.base}/opciones/${n}` : undefined; }, { defaultValue: [] });
   }
   lookupOnce(name: LookupName) { return firstValueFrom(this.http.get<LookupOption[]>(`${this.base}/opciones/${name}`)); }
+
+  /** Ficha completa, historial y actividad de un registro. Se llaman en un contexto de inyección; sin id no piden nada. */
+  record(def: () => ResourceDef, id: () => number | undefined) { return httpResource<Row>(() => { const i = id(); return i === undefined ? undefined : endpointsOf(def(), this.base).detail(i); }); }
+  history(def: () => ResourceDef, id: () => number) { return httpResource<ChangeEntry[]>(() => endpointsOf(def(), this.base).history(id())); }
+  activity(def: () => ResourceDef, id: () => number) { return httpResource<ActivitySummary>(() => endpointsOf(def(), this.base).activity(id())); }
 
   get(def: ResourceDef, id: number) { return firstValueFrom(this.http.get<Row>(endpointsOf(def, this.base).detail(id))); }
   save(def: ResourceDef, body: Record<string, unknown>) { return firstValueFrom(this.http.post<{ id: number }>(endpointsOf(def, this.base).save, body)); }

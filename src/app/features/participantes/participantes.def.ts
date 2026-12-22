@@ -19,6 +19,12 @@ export const PARTICIPANTES: ResourceDef = {
   filters: [{ id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
   card: { title: 'nombres', titleExtra: 'apellidoPaterno', subtitle: 'email', meta: 'nroDocumento', metaLabel: 'Doc.', fields: ['visitas', 'canjes'], footer: { field: 'vin', label: 'VIN', empty: 'No registrado' } },
   columns: COLUMNAS_PARTICIPANTE,
+  // El año y el mes de cada última visita o canje son para el reporte; aquí la pestaña Actividad da la fecha exacta.
+  detail: { activity: true, groups: [
+    { title: 'Contacto', fields: ['email', 'movil', 'tipoDocumento', 'nroDocumento', 'vin'] },
+    { title: 'Uso del programa', fields: ['visitas', 'categoriaVisita', 'marcaVisita', 'canjes', 'categoriaCanje', 'marcaCanje'] },
+    { title: 'Registro', fields: ['fechaRegistro', 'usuario', 'id', 'aceptaTyc', 'aceptaDatos'] },
+  ] },
 };
 
 /** Módulo propio en el menú: comparte la pantalla de carga del motor, pero tiene su URL y sus permisos. */

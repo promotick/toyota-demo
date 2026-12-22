@@ -5,7 +5,8 @@ import { ProgramConfig, programConfigErrors } from '../../core/config/program-co
 import { RESOURCES } from '../../features/registry';
 import { ALERTS, busiestDay, change, rate } from '../../features/dashboard/dashboard.model';
 import { BENEFICIOS } from '../../features/beneficios/beneficios.def';
-import { bodyProblems, buildForm, isWebUrl } from './form-builder';
+import { bodyProblems, buildForm, fieldProblem, isWebUrl, summaryLine } from './form-builder';
+import { FieldDef } from './resource.model';
 import { applyProgram, formFields, monthsAgo, parseQuery, parseRange, previousQuery, toExportParams, toQueryParams, variation } from './resource.util';
 import toyota from '../../../../public/config/program.json';
 import ejemplo from '../../../../public/config/programs/ejemplo.json';
@@ -69,6 +70,28 @@ describe('comparar con el periodo anterior', () => {
   });
 });
 
+describe('mensajes de error', () => {
+  it('dicen qué hacer según el campo, y el resumen lo nombra sin repetir', () => {
+    const f = (type: FieldDef['type'], label: string) => ({ id: 'x', label, type, required: true }) as FieldDef;
+    const line = (d: FieldDef, v: unknown) => summaryLine(d, fieldProblem(d, v)!);
+    expect(fieldProblem(f('select', 'Marca'), null)).toBe('Elige una opción.');
+    expect([line(f('text', 'Título'), ''), line(f('select', 'Marca'), null), line(f('image', 'Logo'), null), line(f('url', 'Enlace'), 'hola')])
+      .toEqual(['Completa «Título»', 'Elige «Marca»', 'Sube «Logo»', 'Enlace: Ingresa una dirección que empiece con https:// o http://.']);
+  });
+});
+
+describe('totales de los reportes', () => {
+  it('todos los reportes tienen, usan columnas que existen y siguen a la configuración', () => {
+    for (const d of RESOURCES.filter(r => r.module.startsWith('reporte-'))) {
+      expect(d.totals?.length).toBeGreaterThan(1);
+      for (const t of d.totals!) expect(t.op === 'count' || !!t.field, d.module).toBe(true);
+      expect(new Set(d.columns.map(c => c.id)).size).toBe(d.columns.length); expect(d.columns.every(Boolean)).toBe(true);
+    }
+    const off = applyProgram(consumos, { ...(toyota as unknown as ProgramConfig), recursos: { 'reporte-consumos': { ocultar: ['monto'], etiquetas: { 'total.registros': 'Compras' } } } } as unknown as ProgramConfig);
+    expect(off.totals!.map(t => t.label)).toEqual(['Compras', 'Descuento otorgado', 'Total a pagar']);
+  });
+});
+
 describe('dashboard', () => {
   it('los avisos usan filtros que el listado reconoce', () => {
     for (const a of Object.values(ALERTS)) {
@@ -105,7 +128,7 @@ describe('formularios', () => {
     const body = { ilimitado: true, tipoBeneficio: 'regalo', canjeable: false };
     const p = bodyProblems(BENEFICIOS, body);
     expect(p['stock']).toBeUndefined(); expect(p['valorBeneficio']).toBeUndefined(); expect(p['tipoCanje']).toBeUndefined();
-    expect(p['titulo']).toBe('Este dato es obligatorio.');
+    expect(p['titulo']).toBe('Completa este campo.');
     expect(bodyProblems(BENEFICIOS, { ...body, ilimitado: false })['stock']).toBeTruthy();
   });
   it('la campaña no termina antes de empezar', () => {

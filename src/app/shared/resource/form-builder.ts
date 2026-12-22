@@ -6,10 +6,22 @@ import { formFields, isEmpty } from './resource.util';
 /** El texto viaja en el error y zc-field lo muestra tal cual (clave «server» del sistema de diseño). */
 const fail = (message: string): ValidationErrors => ({ server: message });
 
+/** Qué hacer con un dato obligatorio vacío: la instrucción cambia según el control. */
+const MISSING: Partial<Record<FieldDef['type'], string>> = {
+  select: 'Elige una opción.', multiselect: 'Elige al menos una opción.', date: 'Elige una fecha.', datetime: 'Elige la fecha y la hora.', image: 'Sube una imagen.',
+  integer: 'Ingresa un número.', decimal: 'Ingresa un número.', percent: 'Ingresa un porcentaje.', money: 'Ingresa un monto.', email: 'Ingresa un correo.', url: 'Ingresa una dirección web.',
+};
+const missing = (f: FieldDef) => MISSING[f.type] ?? 'Completa este campo.';
+/** Línea del resumen de errores. Lo que falta se dice en una acción con su nombre; el resto, nombre y motivo. */
+export function summaryLine(f: FieldDef, problem: string): string {
+  if (problem !== missing(f)) return `${f.label}: ${problem}`;
+  return `${f.type === 'image' ? 'Sube' : ['select', 'multiselect', 'date', 'datetime'].includes(f.type) ? 'Elige' : 'Completa'} «${f.label}»`;
+}
+
 /** Reglas de un campo como función pura: las usan el formulario y la API simulada. */
 export function fieldProblem(f: FieldDef, v: unknown): string | null {
   if (f.type === 'permissions') return f.required && !Object.values((v ?? {}) as Record<string, unknown[]>).some(a => a.length) ? 'Concede al menos un permiso.' : null;
-  if (isEmpty(v) || (typeof v === 'string' && !v.trim())) return f.required && f.type !== 'switch' ? 'Este dato es obligatorio.' : null;
+  if (isEmpty(v) || (typeof v === 'string' && !v.trim())) return f.required && f.type !== 'switch' ? missing(f) : null;
   if (f.maxLength && String(v).length > f.maxLength) return `Usa como máximo ${f.maxLength} caracteres.`;
   if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v))) return 'Ingresa un correo válido, ej. ana@empresa.com.';
   if (f.type === 'url' && !isWebUrl(v)) return 'Ingresa una dirección que empiece con https:// o http://.';

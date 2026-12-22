@@ -29,7 +29,7 @@ export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'min-w-0' },
   template: `
-    @if (empty()) { <span class="text-muted">—</span> }
+    @if (empty()) { <span class="text-muted">{{ column().empty ?? '—' }}</span> }
     @else {
       @switch (column().type) {
         @case ('image') { <app-image [src]="text()" class="h-10 w-16 rounded-sm" /> }
@@ -41,6 +41,7 @@ export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
             </a>
           } @else { <span class="break-words">{{ text() }}</span> }
         }
+        @case ('note') { <span class="break-words whitespace-pre-line">{{ text() }}</span> }
         @case ('datetime') { <span class="num">{{ text() }}</span> }
         @default { <span class="num" [class]="clamp() ? 'block max-w-[260px] truncate' : 'break-words'" [title]="clamp() ? text() : ''">{{ text() }}</span> }
       }

@@ -124,7 +124,9 @@ export class ResourceFormPage implements HasUnsavedChanges {
       if (Object.keys(files).length) await this.api.uploadImages(def, id, files);
       if (['roles', 'menus', 'usuarios'].includes(def.module)) await this.session.refresh().catch(() => undefined);
       form?.markSaved();
-      this.toast.success(this.editing() ? 'Cambios guardados' : 'Registro creado', { text: `${def.titulo}: la información ya está actualizada.` });
+      const name = body[def.card.title];
+      const shown = typeof name === 'string' && name ? `«${name}»` : `el registro`;
+      this.toast.success(this.editing() ? `Se guardó ${shown}` : `Se creó ${shown}`, { text: this.editing() ? `Los cambios ya están en ${def.titulo}.` : `Ya está en ${def.titulo}.` });
       this.back();
     } catch (e) {
       const ref = e instanceof AppError && e.reference ? ` Ref. ${e.reference}` : '';

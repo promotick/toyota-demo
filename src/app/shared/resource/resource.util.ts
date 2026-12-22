@@ -8,7 +8,7 @@ import { FieldDef, ResourceDef, ResourceEndpoints, ResourceQuery } from './resou
 export function endpointsOf(def: ResourceDef, apiBase: string): ResourceEndpoints {
   const b = apiBase + moduleById(def.module).path;
   const conv: ResourceEndpoints = {
-    list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, images: `${b}/cargar-imagenes`,
+    list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, history: id => `${b}/${id}/historial`, activity: id => `${b}/${id}/actividad`, images: `${b}/cargar-imagenes`,
     exportXlsx: `${b}/descargar-excel`, importXlsx: `${b}/subir-excel`, importErrors: `${b}/descargar-excel-error`,
   };
   const own = Object.fromEntries(Object.entries(def.endpoints ?? {}).map(([k, v]) => [k, typeof v === 'string' ? apiBase + v : v]));
@@ -31,6 +31,8 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
     nuevo: def.nuevo && (o.nuevo ?? def.nuevo),
     columns: def.columns.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header) })),
     card: { ...def.card, fields: def.card.fields.filter(f => def.columns.some(c => c.id === f && keep(c))) },
+    detail: def.detail && { ...def.detail, extra: def.detail.extra?.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header) })) },
+    totals: def.totals?.filter(t => !t.field || !hidden.has(t.field)).map(t => ({ ...t, label: tag('total.' + t.id, t.label) })),
     filters: def.filters?.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label) })),
     form: def.form && {
       ...def.form,
@@ -124,4 +126,6 @@ export function toExportParams(q: ResourceQuery): Record<string, string> {
 
 export const formFields = (def: ResourceDef): FieldDef[] => (def.form?.sections ?? []).flatMap(s => s.fields);
 export const visibleFields = (def: ResourceDef, v: Record<string, unknown>) => formFields(def).filter(f => !f.showIf || f.showIf(v));
+/** Hay algo que registrar en su historial: se crea, se edita o cambia de estado desde el panel. */
+export const hasHistory = (def: ResourceDef) => !!(def.form || def.toggle || def.importer);
 export const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
