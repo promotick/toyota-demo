@@ -1,0 +1,127 @@
+import { toXlsx } from '@zonacards/ui/core';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { MODULES } from '../core/access/modules';
+import { ProgramConfig } from '../core/config/program-config';
+import toyota from '../../../public/config/program.json';
+import { listArchive } from './archive';
+import { DemoDb } from './db';
+import { DEMO_USERS } from './demo-users';
+import { DemoServer } from './server';
+
+const program = toyota as unknown as ProgramConfig;
+class Mem { private m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); } removeItem(k: string) { this.m.delete(k); } }
+let store: Storage; let server: DemoServer;
+const user = (rol: string) => DEMO_USERS.find(u => u.rol === rol)!;
+
+async function call(method: string, path: string, body?: unknown, csrf = 'tk') {
+  const form = body instanceof FormData;
+  const headers: Record<string, string> = { 'X-XSRF-TOKEN': csrf };
+  if (body && !form) headers['content-type'] = 'application/json';
+  // El FormData de la prueba y el de Request pueden ser de entornos distintos: se entrega tal cual.
+  const req = form ? ({ method, url: 'http://localhost/api' + path, headers: new Headers({ ...headers, 'content-type': 'multipart/form-data' }), formData: async () => body } as unknown as Request)
+    : new Request('http://localhost/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const res = await server.handle(req); const text = await res.clone().text();
+  let data: any = null; try { data = JSON.parse(text); } catch { /* archivo o vacío */ }
+  return { status: res.status, data };
+}
+const login = (rol: string) => call('POST', '/auth/ingresar', { correo: user(rol).correo, clave: user(rol).clave });
+
+beforeEach(() => { store = new Mem() as unknown as Storage; server = new DemoServer(program, new DemoDb('America/Lima', store), store, () => 'tk'); });
+
+describe('sesión', () => {
+  it('sin sesión responde 401 y sin token CSRF 403', async () => {
+    expect((await call('GET', '/opciones/marcas')).status).toBe(401);
+    expect((await call('POST', '/auth/ingresar', {}, 'otro')).status).toBe(403);
+  });
+  it('no revela si el correo existe y limita los intentos', async () => {
+    const a = await call('POST', '/auth/ingresar', { correo: user('Consulta').correo, clave: 'x' });
+    const b = await call('POST', '/auth/ingresar', { correo: 'nadie@example.com', clave: 'x' });
+    expect(a).toEqual(b);
+    for (let i = 0; i < 3; i++) await call('POST', '/auth/ingresar', { correo: 'a', clave: 'b' });
+    expect((await login('Consulta')).status).toBe(429);
+  });
+  it('nunca devuelve contraseñas', async () => {
+    await login('Administrador');
+    const r = await call('POST', '/seguridad/usuarios/listar', { start: 0, length: 10 });
+    expect(r.data.recordsTotal).toBe(4);
+    expect(JSON.stringify(r.data)).not.toContain('clave');
+  });
+});
+
+describe('permisos en el servidor', () => {
+  for (const u of DEMO_USERS) {
+    it(`${u.rol}: cada módulo se lista solo con permiso de ver`, async () => {
+      const s = (await login(u.rol)).data;
+      for (const m of MODULES.filter(x => x.acciones.includes('ver') && x.id !== 'imagenes' && x.id !== 'participantes-carga')) {
+        const r = await call('POST', `${m.path}/${m.id === 'categorias' ? 'listar-categorias' : 'listar'}`, { start: 0, length: 5 });
+        expect([m.id, r.status]).toEqual([m.id, s.permisos[m.id]?.includes('ver') ? 200 : 403]);
+      }
+    });
+  }
+  it('Consulta no crea, no edita y no importa', async () => {
+    await login('Consulta');
+    expect((await call('POST', '/administracion/catalogos/guardar', { nombre: 'X' })).status).toBe(403);
+    expect((await call('POST', '/administracion/catalogos/guardar', { id: 1, nombre: 'X' })).status).toBe(403);
+    expect((await call('POST', '/administracion/catalogos/actualizar-estado', { id: 1, estado: 0 })).status).toBe(403);
+    expect((await call('POST', '/beneficios/subir-excel', new FormData())).status).toBe(403);
+    expect((await call('GET', '/reportes/consumos/descargar-excel')).status).toBe(200);
+  });
+  it('un administrador no puede dejarse fuera', async () => {
+    await login('Administrador');
+    expect((await call('POST', '/seguridad/usuarios/actualizar-estado', { id: 1, estado: 0 })).status).toBe(409);
+    const r = await call('POST', '/seguridad/roles/guardar', { id: 1, nombre: 'Administrador', permisos: { banners: ['ver'] } });
+    expect(r.status).toBe(422); expect(r.data.campos.permisos).toBeTruthy();
+  });
+  it('un endpoint desconocido se rechaza', async () => { await login('Administrador'); expect((await call('POST', '/beneficios/borrar-todo', {})).status).toBe(404); });
+});
+
+describe('datos', () => {
+  beforeEach(async () => { await login('Administrador'); });
+  it('valida, guarda, evita duplicados y persiste', async () => {
+    expect((await call('POST', '/administracion/catalogos/guardar', { nombre: ' ' })).data.campos.nombre).toBeTruthy();
+    expect((await call('POST', '/administracion/catalogos/guardar', { nombre: 'CLIENTES' })).data.campos.nombre).toContain('Ya existe');
+    const r = await call('POST', '/administracion/catalogos/guardar', { nombre: 'Aliados', estado: false, intruso: 1 });
+    expect(r.status).toBe(201);
+    const again = new DemoDb('America/Lima', store).find('catalogos', r.data.id)!;
+    expect(again).toEqual({ id: r.data.id, nombre: 'Aliados', estado: true });
+  });
+  it('busca sin tildes, filtra y pagina', async () => {
+    const r = (await call('POST', '/beneficios/listar', { start: 0, length: 3, busqueda: 'cafe', filtros: {}, orden: { campo: 'titulo', desc: false } })).data;
+    expect(r.data.length).toBe(3); expect(r.recordsFiltered).toBeGreaterThan(3); expect(r.recordsTotal).toBe(26);
+    const f = (await call('POST', '/beneficios/listar', { start: 0, length: 50, filtros: { marcaId: '5' } })).data;
+    expect(f.data.every((x: any) => x.marca === 'Spa Serena')).toBe(true);
+  });
+  it('el dashboard cuadra con el reporte de canjes', async () => {
+    const m = new DemoDb('America/Lima', store).today.slice(0, 7);
+    const d = (await call('GET', `/obtenerDashboard/${m}`)).data;
+    const r = (await call('POST', '/reportes/canjes/listar', { start: 0, length: 1, filtros: { periodo: `${m}-01~${m}-28` } })).data;
+    const g = (await call('GET', `/obtenerGraficoVisitas/${m}`)).data;
+    expect(g.beneficios.reduce((a: number, b: number) => a + b, 0)).toBe(d.beneficios);
+    expect(g.beneficios.slice(0, 28).reduce((a: number, b: number) => a + b, 0)).toBe(r.recordsFiltered);
+  });
+  it('importa las filas buenas y explica las malas', async () => {
+    const file = async (rows: (string | number)[][]) => { const f = new FormData(); f.append('excelfile', new File([toXlsx(rows)], 'a.xlsx')); return f; };
+    const r = await call('POST', '/administracion/vin/subir-excel', await file([['VIN *', 'ID catálogo *'], ['JTDBR32E720123456', 1], ['CORTO', 1], ['JTDBR32E720123457', 99], ['JTDBR32E720123456', 1]]));
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ total: 4, correctos: 1, conError: 3 });
+    expect(r.data.errores.map((e: any) => e.fila)).toEqual([3, 4, 5]);
+    expect((await call('POST', '/administracion/vin/subir-excel', await file([['Otra']]))).status).toBe(422);
+  });
+});
+
+describe('comprimidos', () => {
+  const bytes = (s: string) => [...new TextEncoder().encode(s)];
+  it('lee los nombres de un ZIP', () => {
+    const name = bytes('fotos/12-detalle.jpg'); const u16 = (n: number) => [n & 255, n >> 8]; const u32 = (n: number) => [...u16(n & 65535), ...u16(n >>> 16)];
+    const local = [...u32(0x04034b50), ...Array(26).fill(0)];
+    const cd = [...u32(0x02014b50), ...Array(20).fill(0), ...u32(1234), ...u16(name.length), ...Array(16).fill(0), ...name];
+    const zip = new Uint8Array([...local, ...cd, ...u32(0x06054b50), 0, 0, 0, 0, ...u16(1), ...u16(1), ...u32(cd.length), ...u32(local.length), 0, 0]);
+    expect(listArchive(zip)).toEqual([{ nombre: 'fotos/12-detalle.jpg', bytes: 1234 }]);
+  });
+  it('lee los nombres de un RAR 5', () => {
+    const name = bytes('7.png'); const body = [2, 0, 0, 5, 0, 0, 1, name.length, ...name];
+    const rar = new Uint8Array([0x52, 0x61, 0x72, 0x21, 0x1a, 7, 1, 0, 0, 0, 0, 0, body.length, ...body, 0, 0, 0, 0, 3, 5, 0, 0]);
+    expect(listArchive(rar)).toEqual([{ nombre: '7.png', bytes: 5 }]);
+  });
+  it('rechaza lo que no es un comprimido', () => expect(listArchive(new Uint8Array(40))).toBeNull());
+});

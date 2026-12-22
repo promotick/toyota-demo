@@ -1,0 +1,1 @@
+(function () { try { var m = localStorage.getItem('admin-tema') || 'system'; if (m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark'); } catch (e) { /* sin almacenamiento */ } })();

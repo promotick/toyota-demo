@@ -1,0 +1,37 @@
+import { ColumnDef, ResourceDef } from '../../shared/resource/resource.model';
+
+/** Las 25 columnas de Participantes y de su reporte. «Estado» la dibuja el interruptor cuando el recurso lo tiene. */
+export const COLUMNAS_PARTICIPANTE: readonly ColumnDef[] = [
+  { id: 'id', header: 'ID participante', type: 'number', sortable: true }, { id: 'nombres', header: 'Nombres', sortable: true }, { id: 'apellidoPaterno', header: 'Apellido paterno', sortable: true },
+  { id: 'tipoDocumento', header: 'Tipo documento' }, { id: 'nroDocumento', header: 'Nro. documento' }, { id: 'usuario', header: 'Usuario', hidden: true }, { id: 'email', header: 'Email' }, { id: 'movil', header: 'Móvil', hidden: true },
+  { id: 'vin', header: 'VIN', module: 'vin' }, { id: 'fechaRegistro', header: 'Fecha registro', type: 'date', sortable: true },
+  { id: 'aceptaTyc', header: 'Acepta TyC', type: 'boolean', hidden: true }, { id: 'aceptaDatos', header: 'Acepta uso de datos', type: 'boolean', hidden: true },
+  { id: 'anioCrea', header: 'Año crea', hidden: true }, { id: 'mesCrea', header: 'Mes crea', hidden: true },
+  { id: 'visitas', header: 'Visitas acumuladas', type: 'number', sortable: true }, { id: 'anioVisita', header: 'Año última visita', hidden: true }, { id: 'mesVisita', header: 'Mes última visita', hidden: true },
+  { id: 'categoriaVisita', header: 'Categoría última visita', hidden: true }, { id: 'marcaVisita', header: 'Marca última visita', hidden: true },
+  { id: 'canjes', header: 'Canjes acumulados', type: 'number', sortable: true }, { id: 'anioCanje', header: 'Año último canje', hidden: true }, { id: 'mesCanje', header: 'Mes último canje', hidden: true },
+  { id: 'categoriaCanje', header: 'Categoría último canje', hidden: true }, { id: 'marcaCanje', header: 'Marca último canje', hidden: true },
+];
+
+export const PARTICIPANTES: ResourceDef = {
+  module: 'participantes', titulo: 'Participantes', singular: 'participante', plural: 'participantes', icon: 's:users-group-rounded', view: 'table', toggle: true, sort: { id: 'id', desc: true },
+  search: { placeholder: 'Usuario, nombres o email', fields: ['usuario', 'nombres', 'apellidoPaterno', 'email'] },
+  filters: [{ id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
+  card: { title: 'nombres', titleExtra: 'apellidoPaterno', subtitle: 'email', fields: ['nroDocumento', 'vin', 'visitas', 'canjes'] },
+  columns: COLUMNAS_PARTICIPANTE,
+};
+
+/** Módulo propio en el menú: comparte la pantalla de carga del motor, pero tiene su URL y sus permisos. */
+export const CARGA_PARTICIPANTES: ResourceDef = {
+  module: 'participantes-carga', titulo: 'Carga de participantes', singular: 'participante', plural: 'participantes', icon: 's:import', view: 'table', sort: { id: 'id', desc: true }, columns: [], search: { placeholder: '', fields: [] }, card: { title: 'id', fields: [] },
+  importer: { template: 'formato-carga-participantes', keyOf: v => String(v['nroDocumento']), guides: [{ label: 'Catálogos válidos', lookup: 'catalogos' }], columns: [
+    { key: 'tipoDocumento', title: 'Tipo documento', type: 'option', options: ['DNI', 'CE', 'PAS'], required: true, help: 'DNI, CE o PAS.', example: 'DNI' },
+    { key: 'nroDocumento', title: 'Nro documento', type: 'code', maxLength: 12, required: true, help: 'Sin espacios.', example: '00000001' },
+    { key: 'nombres', title: 'Nombres', type: 'text', maxLength: 60, required: true, help: 'Nombres del participante.', example: 'Nombre de ejemplo' },
+    { key: 'apellidoPaterno', title: 'Apellido paterno', type: 'text', maxLength: 60, required: true, help: 'Primer apellido.', example: 'Apellido' },
+    { key: 'email', title: 'Email', type: 'email', required: true, help: 'Correo de ingreso.', example: 'persona@example.com' },
+    { key: 'movil', title: 'Móvil', type: 'code', maxLength: 12, help: 'Solo dígitos.', example: '900000000' },
+    { key: 'catalogoId', title: 'ID catálogo', type: 'integer', lookup: 'catalogos', required: true, help: 'ID de la lista Catálogos válidos.', example: 1 },
+    { key: 'vin', title: 'VIN', type: 'code', maxLength: 17, help: 'Opcional.', example: 'JTDBR32E720123456' },
+  ] },
+};

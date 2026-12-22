@@ -1,0 +1,7 @@
+@import "@fontsource-variable/figtree";
+@import "tailwindcss";
+@source not "../e2e";
+@import "@zonacards/ui/styles/zonacards.css";
+
+/* El riel lleva palabras completas («Administración»), no abreviaturas: así el texto visible coincide con el que anuncia el lector de pantalla. */
+html:root { --sidebar-rail-w: 6.5rem; }

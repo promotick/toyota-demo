@@ -1,0 +1,17 @@
+{
+  "id": "ejemplo",
+  "nombre": "Club Andino",
+  "cliente": "Club Andino",
+  "logo": { "src": "brand/ejemplo/logo.svg", "ancho": 220, "alto": 40, "monocromo": true },
+  "favicon": "brand/ejemplo/favicon.svg",
+  "marca": "motiva",
+  "region": { "pais": "pe", "zonaHoraria": "America/Lima" },
+  "api": { "base": "/api" },
+  "sesion": { "avisoSegundos": 60 },
+  "archivos": { "imagenMaxMb": 3, "excelMaxMb": 5, "comprimidoMaxMb": 50, "comprimidos": [".zip"] },
+  "modulos": { "desactivados": ["vin", "eventos"] },
+  "recursos": {
+    "participantes": { "titulo": "Socios", "singular": "socio", "etiquetas": { "id": "ID socio" } },
+    "catalogos": { "titulo": "Segmentos", "singular": "segmento", "nuevo": "Nuevo segmento" }
+  }
+}

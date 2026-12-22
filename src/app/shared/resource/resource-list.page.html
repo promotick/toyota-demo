@@ -1,0 +1,129 @@
+<div class="grid grid-cols-[minmax(0,1fr)] gap-4">
+  <zc-page-header [title]="def().titulo" [subtitle]="countText()">
+    @if (canExport()) {
+      <button zcButton variant="ghost" size="icon" class="max-md:hidden" aria-label="Descargar Excel" zcTooltip="Descargar Excel" [disabled]="downloading()" (click)="exportAll()">
+        <zc-icon name="s:download-minimalistic" />
+      </button>
+    }
+    @if (canImport()) {
+      <a zcButton [variant]="canCreate() ? 'outline' : 'primary'" class="max-md:hidden" [routerLink]="importLink()"><zc-icon name="s:import" [size]="16" />Importar Excel</a>
+    }
+    @if (mobileActions().length === 1) {
+      <button zcButton variant="outline" class="md:hidden" [disabled]="downloading()" (click)="onMobileAction(mobileActions()[0])"><zc-icon [name]="mobileActions()[0].icon!" [size]="16" />{{ mobileActions()[0].label }}</button>
+    } @else if (mobileActions().length) { <zc-menu class="md:hidden" label="Más acciones" triggerVariant="outline" [items]="mobileActions()" (select)="onMobileAction($event)" /> }
+    @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
+  </zc-page-header>
+
+  <zc-filter-bar [searchLabel]="'Buscar ' + def().plural" [searchPlaceholder]="def().search.placeholder" [query]="search()" (queryChange)="onSearch($event)"
+    [chips]="chips()" [moreCount]="0" [resultText]="countText()" (removeChip)="removeChip($event)" (clearAll)="clearFilters()">
+    @if (def().filters?.length) {
+      <ng-template zcFilterMain>
+        @for (f of def().filters; track f.id) {
+          <zc-field [label]="f.label">
+            @if (f.type === 'daterange') {
+              <zc-date-range [timeZone]="timeZone" [value]="rangeOf(f)" (valueChange)="setFilter(f, $event)" />
+            } @else {
+              <zc-select [options]="optionsOf(f)" [placeholder]="f.label" [value]="query().filters[f.id] ?? null" (valueChange)="setFilter(f, $event)" />
+            }
+          </zc-field>
+        }
+      </ng-template>
+    }
+  </zc-filter-bar>
+
+  @if (error()) {
+    <zc-state kind="error" icon="s:danger-circle" [title]="'No se pudo cargar: ' + def().titulo" [text]="error()!.message + ' Tus filtros se conservaron.'" [reference]="error()!.reference">
+      <button zcButton variant="outline" (click)="res.reload()"><zc-icon name="s:refresh" [size]="16" />Reintentar</button>
+    </zc-state>
+  } @else if (firstLoad()) {
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+      @for (i of [1, 2, 3, 4, 5, 6]; track i) { <zc-skeleton variant="card" /> }
+    </div>
+  } @else if (!total() && !filtered()) {
+    <zc-state [icon]="def().icon" [title]="'Aún no hay ' + def().plural" [text]="canCreate() ? 'Registra el primer dato o impórtalo desde Excel.' : 'Aparecerán aquí cuando existan.'">
+      @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
+    </zc-state>
+  } @else {
+    <zc-data-view [view]="view()" (viewChange)="setView($event)">
+      <ng-container zcDataViewBar>
+        <span class="inline-flex min-w-0 items-center gap-2 text-body-sm text-muted">Ordenar:
+          <zc-menu [label]="'Ordenar por: ' + sortLabel()" [triggerText]="sortLabel()" [items]="sortItems()" (select)="onSort($event)" />
+        </span>
+      </ng-container>
+
+      <ng-template zcCardsView>
+        @if (!total()) { <ng-container *ngTemplateOutlet="noResults" /> }
+        @else {
+          <ul class="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-4 p-0 transition-opacity md:grid-cols-2 xl:grid-cols-3" [class.opacity-60]="res.isLoading()" [attr.aria-busy]="res.isLoading() || null">
+            @for (r of items(); track r.id) { <li class="grid min-w-0"><ng-container *ngTemplateOutlet="card; context: { $implicit: r }" /></li> }
+          </ul>
+        }
+        @if (narrow()) {
+          <zc-pagination variant="more" [total]="total()" [pageSize]="query().size" [loaded]="items().length" [loading]="res.isLoading()" [itemLabel]="def().plural" (loadMore)="morePage.set(morePage() + 1)" />
+        } @else {
+          <zc-pagination [total]="total()" [page]="query().page" [pageSize]="query().size" [pageSizes]="pageSizes" (pageChange)="update({ page: $event })" (pageSizeChange)="update({ size: $event })" />
+        }
+      </ng-template>
+
+      <ng-template zcTableView>
+        <zc-data-table [caption]="def().titulo" [data]="items()" [columns]="columns()" [rowId]="rowId" [rowLabel]="rowLabel" [manualSort]="true"
+          [loading]="res.isLoading() && !items().length" [sort]="tableSort()" (sortChange)="onTableSort($event)">
+          @for (c of def().columns; track c.id) {
+            <ng-template [zcCell]="c.id" [zcCellOf]="items()" let-r>
+              @if (c.id === def().card.title) {
+                @if (editable()) {
+                  <a [routerLink]="nameLink(r)" class="block max-w-[260px] truncate font-medium text-fg no-underline hover:underline" [title]="nameOf(r)">{{ nameOf(r) }}</a>
+                } @else {
+                  <button type="button" class="block max-w-[260px] cursor-pointer truncate text-left font-medium hover:underline" [title]="nameOf(r)" (click)="openDetail(r)">{{ nameOf(r) }}</button>
+                }
+              } @else { <app-value [column]="c" [value]="r[c.id]" [clamp]="true" /> }
+            </ng-template>
+          }
+          @if (def().toggle) { <ng-template zcCell="estado" [zcCellOf]="items()" let-r><app-status [active]="!!r['estado']" /></ng-template> }
+          <ng-template zcRowActions let-r><zc-menu [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" /></ng-template>
+          <div zcTableEmpty><ng-container *ngTemplateOutlet="noResults" /></div>
+          <zc-pagination zcTableFooter [total]="total()" [page]="query().page" [pageSize]="query().size" [pageSizes]="pageSizes" (pageChange)="update({ page: $event })" (pageSizeChange)="update({ size: $event })" />
+        </zc-data-table>
+      </ng-template>
+    </zc-data-view>
+  }
+</div>
+
+<ng-template #noResults>
+  <zc-state icon="s:magnifier" title="Sin resultados" text="Nada coincide con la búsqueda o los filtros. Prueba quitar alguno.">
+    <button zcButton variant="outline" (click)="clearFilters()">Limpiar filtros</button>
+  </zc-state>
+</ng-template>
+
+<ng-template #card let-r>
+  <zc-card class="h-full" [title]="titleOf(r)" [subtitle]="def().card.subtitle ? str(r[def().card.subtitle!]) : ''" [icon]="def().card.image ? null : def().icon" [link]="editable() ? nameLink(r) : null">
+    @if (def().card.image; as img) { <app-image zcCardMedia class="aspect-video" [src]="str(r[img]) || null" /> }
+    <zc-menu zcCardAside [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" />
+    @if (def().toggle) { <div class="flex"><app-status [active]="!!r['estado']" /></div> }
+    <dl class="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
+      @for (c of cardFields(); track c.id) {
+        <div class="min-w-0"><dt class="text-caption text-muted">{{ c.header }}</dt><dd class="m-0 min-w-0 font-medium"><app-value [column]="c" [value]="r[c.id]" [clamp]="true" /></dd></div>
+      }
+    </dl>
+  </zc-card>
+</ng-template>
+
+<zc-drawer [title]="detail() ? titleOf(detail()!) : ''" [subtitle]="'Detalle de ' + def().singular" [(open)]="detailOpen">
+  @if (detail(); as r) {
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4">
+      @if (def().card.image; as img) { @if (str(r[img])) { <app-image class="aspect-video w-full rounded-md" [src]="str(r[img])" /> } }
+      <dl class="m-0 grid grid-cols-[minmax(0,1fr)]">
+        @if (def().toggle) { <div class="flex items-center justify-between gap-4 border-b border-border py-2.5"><dt class="text-body-sm text-muted">Estado</dt><dd class="m-0"><app-status [active]="!!r['estado']" /></dd></div> }
+        @for (c of def().columns; track c.id) {
+          @if (c.type !== 'image') {
+            <div class="flex items-start justify-between gap-4 border-b border-border py-2.5"><dt class="shrink-0 text-body-sm text-muted">{{ c.header }}</dt><dd class="m-0 min-w-0 text-right text-body-sm font-medium"><app-value [column]="c" [value]="r[c.id]" /></dd></div>
+          }
+        }
+      </dl>
+    </div>
+  }
+  <div zcOverlayFooter>
+    @if (editable() && detail()) { <a zcButton [routerLink]="nameLink(detail()!)"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
+    @else { <button zcButton variant="outline" (click)="detailOpen.set(false)">Cerrar detalle</button> }
+  </div>
+</zc-drawer>

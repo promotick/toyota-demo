@@ -1,0 +1,88 @@
+import { IconName } from '@zonacards/ui/icon';
+
+export type Action = 'ver' | 'crear' | 'editar' | 'importar' | 'exportar';
+export const ACTIONS: readonly Action[] = ['ver', 'crear', 'editar', 'importar', 'exportar'];
+
+export interface AppModule {
+  id: string;
+  /** Prefijo de sus endpoints y de sus URLs (url_menu en la BD). */
+  path: string;
+  /** Ruta de la pantalla cuando el prefijo también lo comparten otros módulos (/beneficios y /beneficios/marcas). */
+  ruta?: string;
+  grupo: string;
+  nombre: string;
+  icon: IconName;
+  activeIcon?: IconName;
+  /** Acciones que existen en el módulo: lo que se puede conceder a un rol. */
+  acciones: readonly Action[];
+}
+
+/** Ícono y etiqueta corta (riel) de cada grupo del menú. */
+export const GROUP_LOOK: Record<string, { icon: IconName; activeIcon?: IconName; short: string }> = {
+  'Administración': { icon: 's:settings', activeIcon: 's:settings-bold', short: 'Administración' },
+  'Gestión de beneficios': { icon: 's:gift', activeIcon: 's:gift-bold', short: 'Beneficios' },
+  'Gestión de participantes': { icon: 's:users-group-rounded', short: 'Participantes' },
+  Reportes: { icon: 's:chart-2', short: 'Reportes' },
+  Seguridad: { icon: 's:shield-keyhole', short: 'Seguridad' },
+};
+
+const G = { admin: 'Administración', ben: 'Gestión de beneficios', par: 'Gestión de participantes', rep: 'Reportes', seg: 'Seguridad' };
+const CRUD: readonly Action[] = ['ver', 'crear', 'editar'];
+const ALL = ACTIONS;
+const REPORT: readonly Action[] = ['ver', 'exportar'];
+
+/**
+ * Registro único de módulos: de aquí salen las rutas, la matriz de permisos y los valores iniciales del menú.
+ * El menú que ve cada persona lo entrega el servidor según su rol. Dashboard no está: entra cualquier persona con sesión.
+ */
+export const MODULES: readonly AppModule[] = [
+  { id: 'banners', path: '/administracion/banners', grupo: G.admin, nombre: 'Banners', icon: 's:gallery', acciones: CRUD },
+  { id: 'catalogos', path: '/administracion/catalogos', grupo: G.admin, nombre: 'Catálogos', icon: 's:layers', acciones: CRUD },
+
+  { id: 'beneficios', path: '/beneficios', ruta: '/beneficios/lista', grupo: G.ben, nombre: 'Beneficios', icon: 's:gift', activeIcon: 's:gift-bold', acciones: ALL },
+  { id: 'reutilizables', path: '/beneficios/beneficios-reutilizables', grupo: G.ben, nombre: 'Cupones reutilizables', icon: 's:refresh', acciones: ['ver', 'importar', 'exportar'] },
+  { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.ben, nombre: 'Precarga de cupones', icon: 's:ticket', acciones: ['ver', 'importar', 'exportar'] },
+  { id: 'imagenes', path: '/beneficios/carga-imagenes', grupo: G.ben, nombre: 'Carga de imágenes', icon: 's:cloud-upload', acciones: ['ver', 'importar'] },
+  { id: 'categorias', path: '/beneficios/categorias', grupo: G.ben, nombre: 'Categorías', icon: 's:tag', acciones: ALL },
+  { id: 'marcas', path: '/beneficios/marcas', grupo: G.ben, nombre: 'Marcas', icon: 's:shop-2', acciones: ALL },
+  { id: 'locales', path: '/beneficios/locales', grupo: G.ben, nombre: 'Locales', icon: 's:map-point', acciones: ALL },
+  { id: 'eventos', path: '/beneficios/eventos', grupo: G.ben, nombre: 'Eventos', icon: 's:calendar', acciones: ALL },
+  { id: 'vin', path: '/administracion/vin', grupo: G.ben, nombre: 'VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
+
+  { id: 'participantes', path: '/participantes', ruta: '/participantes/lista', grupo: G.par, nombre: 'Participantes', icon: 's:users-group-rounded', acciones: ['ver', 'editar'] },
+  { id: 'participantes-carga', path: '/participantes/importar', grupo: G.par, nombre: 'Carga de participantes', icon: 's:import', acciones: ['ver', 'importar'] },
+
+  { id: 'reporte-participantes', path: '/reportes/participantes', grupo: G.rep, nombre: 'Participantes', icon: 's:user-check', acciones: REPORT },
+  { id: 'reporte-consumos', path: '/reportes/consumos', grupo: G.rep, nombre: 'Consumos', icon: 's:bill-list', acciones: REPORT },
+  { id: 'reporte-canjes', path: '/reportes/canjes', grupo: G.rep, nombre: 'Canjes', icon: 's:ticket-sale', acciones: REPORT },
+  { id: 'reporte-visitados', path: '/reportes/beneficios-visitados', grupo: G.rep, nombre: 'Beneficios visitados', icon: 's:eye', acciones: REPORT },
+  { id: 'reporte-canjeados', path: '/reportes/beneficios-canjeados', grupo: G.rep, nombre: 'Beneficios canjeados', icon: 's:check-circle', acciones: REPORT },
+  { id: 'reporte-intentos', path: '/reportes/intentos', grupo: G.rep, nombre: 'Intentos de ingreso', icon: 's:shield-warning', acciones: REPORT },
+  { id: 'reporte-visitas', path: '/reportes/visitas', grupo: G.rep, nombre: 'Visitas', icon: 's:chart-2', acciones: REPORT },
+
+  { id: 'usuarios', path: '/seguridad/usuarios', grupo: G.seg, nombre: 'Usuarios', icon: 's:user-rounded', acciones: CRUD },
+  { id: 'roles', path: '/seguridad/roles', grupo: G.seg, nombre: 'Roles y permisos', icon: 's:shield-keyhole', acciones: CRUD },
+  { id: 'menus', path: '/seguridad/menus', grupo: G.seg, nombre: 'Menú', icon: 's:hamburger-menu', acciones: ['ver', 'editar'] },
+];
+
+/**
+ * Módulo que gobierna una URL: gana la coincidencia más larga y solo por segmentos completos. Corrige el Admin anterior, donde
+ * /beneficios podía gobernar /beneficios/categorias según el orden de la BD.
+ */
+export function moduleForUrl(url: string, modules: readonly AppModule[] = MODULES): AppModule | null {
+  const path = '/' + url.split(/[?#]/)[0].split('/').filter(Boolean).join('/');
+  let best: AppModule | null = null;
+  for (const m of modules) {
+    if ((path === m.path || path.startsWith(m.path + '/')) && (!best || m.path.length > best.path.length)) best = m;
+  }
+  return best;
+}
+
+/** URL de la pantalla principal del módulo. */
+export const routeOf = (m: AppModule) => m.ruta ?? m.path;
+
+export const moduleById = (id: string): AppModule => {
+  const m = MODULES.find(x => x.id === id);
+  if (!m) throw new Error(`Módulo desconocido: ${id}`);
+  return m;
+};

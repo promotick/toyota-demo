@@ -1,0 +1,256 @@
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, linkedSignal, resource, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ButtonDirective } from '@zonacards/ui/button';
+import { CARD } from '@zonacards/ui/card';
+import { DateRangeValue, NARROW_QUERY, injectMedia } from '@zonacards/ui/core';
+import { DateRangeComponent } from '@zonacards/ui/date-range';
+import { FieldComponent } from '@zonacards/ui/field';
+import { IconComponent } from '@zonacards/ui/icon';
+import { ZcOption } from '@zonacards/ui/listbox';
+import { MenuComponent, ZcMenuItem } from '@zonacards/ui/menu';
+import { OverlayComponent } from '@zonacards/ui/overlay';
+import { PageHeaderComponent } from '@zonacards/ui/page-header';
+import { PaginationComponent } from '@zonacards/ui/pagination';
+import { SelectComponent } from '@zonacards/ui/select';
+import { SkeletonComponent } from '@zonacards/ui/skeleton';
+import { StateComponent } from '@zonacards/ui/state';
+import {
+  CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, DataViewMode, FilterBarComponent, FilterMainDirective, RowActionsDirective, TableViewDirective,
+  ZcColumn, ZcFilterChip, ZcSort,
+} from '@zonacards/ui/table';
+import { ToastService } from '@zonacards/ui/toast';
+import { TooltipDirective } from '@zonacards/ui/tooltip';
+import { ConfirmService } from '@zonacards/ui/unsaved';
+import { moduleById, routeOf } from '../../core/access/modules';
+import { SessionService } from '../../core/auth/session.service';
+import { PROGRAM } from '../../core/config/program-config';
+import { FormatService } from '../../core/format/format.service';
+import { AppError, errorMessage } from '../../core/http/app-error';
+import { RemoteImageComponent } from '../ui/remote-image.component';
+import { ResourceApi } from './resource-api.service';
+import { FilterDef, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { PAGE_SIZES, applyProgram, defaultFilters, parseQuery, parseRange, rangeText, toQueryParams } from './resource.util';
+import { StatusBadgeComponent } from './status-badge.component';
+import { ValueComponent, textOf } from './value.component';
+
+/**
+ * Listado de cualquier recurso: búsqueda, filtros, orden y página en la URL; paginación en el servidor; tarjetas (siempre en móvil)
+ * o tabla; detalle, edición, estado y descargas según los permisos. Estados: cargando, vacío, sin resultados y error con reintento.
+ */
+@Component({
+  selector: 'app-resource-list',
+  imports: [
+    ...CARD, NgTemplateOutlet, RouterLink, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
+    SelectComponent, SkeletonComponent, StateComponent, CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, FilterBarComponent, FilterMainDirective,
+    RowActionsDirective, TableViewDirective, TooltipDirective, RemoteImageComponent, StatusBadgeComponent, ValueComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './resource-list.page.html',
+})
+export class ResourceListPage {
+  private readonly api = inject(ResourceApi);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly session = inject(SessionService);
+  private readonly program = inject(PROGRAM);
+  private readonly toast = inject(ToastService);
+  private readonly confirm = inject(ConfirmService);
+  readonly fmt = inject(FormatService);
+  readonly narrow = injectMedia(NARROW_QUERY);
+  readonly pageSizes = PAGE_SIZES;
+  readonly timeZone = this.program.region.zonaHoraria;
+
+  /** Definición del recurso, desde `data` de la ruta. */
+  readonly resourceDef = input.required<ResourceDef>();
+  readonly def = computed(() => applyProgram(this.resourceDef(), this.program));
+  readonly base = computed(() => routeOf(moduleById(this.def().module)));
+
+  readonly canCreate = computed(() => !!this.def().form && !!this.def().nuevo && this.session.can(this.def().module, 'crear'));
+  readonly canEdit = computed(() => this.session.can(this.def().module, 'editar'));
+  readonly editable = computed(() => !!this.def().form && this.canEdit());
+  readonly canImport = computed(() => !!this.def().importer && this.session.can(this.def().module, 'importar'));
+  readonly canExport = computed(() => this.session.can(this.def().module, 'exportar'));
+
+  // Estado en la URL
+  private readonly params = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
+  private readonly today = this.fmt.today();
+  readonly query = computed(() => parseQuery(this.def(), k => this.params().get(k), this.today), { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  readonly view = computed<DataViewMode>(() => {
+    const v = this.params().get('vista');
+    return v === 'tabla' ? 'table' : v === 'tarjetas' ? 'cards' : this.def().view;
+  });
+  readonly search = linkedSignal(() => this.query().q);
+  private searchTimer?: ReturnType<typeof setTimeout>;
+
+  // En móvil «Cargar más» acumula páginas en vez de paginar.
+  private readonly filterKey = computed(() => JSON.stringify({ ...this.query(), page: 1 }));
+  readonly morePage = linkedSignal({ source: this.filterKey, computation: () => 1 });
+  private readonly apiQuery = computed<ResourceQuery>(() => (this.narrow() ? { ...this.query(), page: this.morePage() } : this.query()));
+  readonly res = this.api.list(this.def, this.apiQuery);
+  /** Al cambiar filtros se sigue viendo el resultado anterior, atenuado, en vez de parpadear. */
+  readonly data = linkedSignal<ListResponse | undefined, ListResponse | undefined>({
+    source: () => (this.res.hasValue() ? this.res.value() : undefined),
+    computation: (v, prev) => v ?? prev?.value,
+  });
+  private readonly accumulated = signal<Row[]>([]);
+  readonly items = computed(() => (this.narrow() ? this.accumulated() : this.data()?.data ?? []));
+  readonly total = computed(() => this.data()?.recordsFiltered ?? 0);
+  readonly error = computed(() => (this.res.error() as AppError | undefined) ?? null);
+  readonly firstLoad = computed(() => this.res.isLoading() && !this.data());
+  readonly filtered = computed(() => !!this.query().q || this.chips().length > 0);
+  readonly countText = computed(() => {
+    const d = this.data(); if (!d) return '';
+    const { singular, plural } = this.def();
+    const n = this.fmt.number(d.recordsFiltered);
+    return d.recordsFiltered !== d.recordsTotal ? `${n} de ${this.fmt.number(d.recordsTotal)} ${plural}` : `${n} ${d.recordsFiltered === 1 ? singular : plural}`;
+  });
+
+  constructor() {
+    effect(() => {
+      if (!this.res.hasValue()) return;
+      const rows = this.res.value().data;
+      untracked(() => { const first = this.apiQuery().page === 1; this.accumulated.update(a => (first ? rows : [...a, ...rows])); });
+    });
+    // Una página que ya no existe (se borró o cambió el total) vuelve a la última con datos.
+    effect(() => {
+      if (!this.res.hasValue() || this.narrow()) return;
+      const last = Math.max(1, Math.ceil(this.res.value().recordsFiltered / this.query().size));
+      if (this.query().page > last) untracked(() => this.update({ page: last }, true));
+    });
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
+  }
+
+  /** Cambia la consulta en la URL. Cambiar un filtro vuelve a la página 1. */
+  update(patch: Partial<ResourceQuery>, replace = false) {
+    const next = { ...this.query(), page: 1, ...patch };
+    void this.router.navigate([], { relativeTo: this.route, replaceUrl: replace, queryParams: toQueryParams(this.def(), next, this.today), queryParamsHandling: 'merge' });
+  }
+  setView(v: DataViewMode) {
+    const value = v === this.def().view ? null : v === 'table' ? 'tabla' : 'tarjetas';
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { vista: value }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+  onSearch(q: string) {
+    this.search.set(q);
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.update({ q: q.trim() }, true), 300);
+  }
+
+  // Filtros
+  private readonly lookupNames = computed(() => [...new Set((this.def().filters ?? []).flatMap(f => (f.lookup ? [f.lookup] : [])))], { equal: (a, b) => a.join() === b.join() });
+  private readonly lookups = resource({
+    params: () => this.lookupNames(),
+    loader: async ({ params }) => Object.fromEntries(await Promise.all(params.map(async n => [n, await this.api.lookupOnce(n)] as const))) as Partial<Record<LookupName, LookupOption[]>>,
+  });
+  optionsOf(f: FilterDef): ZcOption<string>[] {
+    if (!f.lookup) return (f.options ?? []).map(o => ({ value: o.value, label: o.label }));
+    const all = this.lookups.hasValue() ? this.lookups.value()[f.lookup] : undefined;
+    return (all ?? []).map(o => ({ value: String(o.value), label: o.label }));
+  }
+  rangeOf(f: FilterDef): DateRangeValue | null { return parseRange(this.query().filters[f.id]); }
+  setFilter(f: FilterDef, v: unknown) {
+    const filters = { ...this.query().filters };
+    const range = v as DateRangeValue | null;
+    const text = f.type === 'daterange' ? (range ? rangeText(range.from, range.to) : '') : String(v ?? '');
+    if (text) filters[f.id] = text; else delete filters[f.id];
+    this.update({ filters });
+  }
+  readonly chips = computed<ZcFilterChip[]>(() => {
+    const { filters } = this.query(); const base = defaultFilters(this.def(), this.today);
+    return (this.def().filters ?? []).filter(f => filters[f.id] && filters[f.id] !== base[f.id]).map(f => {
+      const r = this.rangeOf(f);
+      const text = f.type === 'daterange' && r ? `${this.fmt.date(r.from)} – ${this.fmt.date(r.to)}` : this.optionsOf(f).find(o => o.value === filters[f.id])?.label ?? filters[f.id];
+      return { id: f.id, label: `${f.label}: ${text}` };
+    });
+  });
+  removeChip(c: ZcFilterChip) {
+    const filters = { ...this.query().filters };
+    delete filters[c.id];
+    this.update({ filters });
+  }
+  clearFilters() { this.search.set(''); this.update({ q: '', filters: {} }); }
+
+  // Orden: el menú (tarjetas) y los encabezados (tabla) comparten el estado de la URL.
+  readonly sortItems = computed<ZcMenuItem[]>(() => this.def().columns.filter(c => c.sortable).flatMap(c => [false, true].map(desc => ({
+    id: (desc ? '-' : '') + c.id, label: `${c.header}: ${this.sortWord(c.type, desc)}`, checked: this.query().sort === c.id && this.query().desc === desc,
+  }))));
+  readonly sortLabel = computed(() => this.sortItems().find(i => i.checked)?.label ?? 'Predeterminado');
+  private sortWord(type: string | undefined, desc: boolean) {
+    if (type === 'date' || type === 'datetime') return desc ? 'más recientes' : 'más antiguos';
+    return type === 'number' || type === 'money' || type === 'percent' ? (desc ? 'mayor a menor' : 'menor a mayor') : (desc ? 'Z a A' : 'A a Z');
+  }
+  onSort(i: ZcMenuItem) { this.update({ sort: i.id.replace(/^-/, ''), desc: i.id.startsWith('-') }); }
+  readonly tableSort = computed<ZcSort>(() => ({ id: this.query().sort, desc: this.query().desc }));
+  onTableSort(s: ZcSort) { if (s && (s.id !== this.query().sort || s.desc !== this.query().desc)) this.update({ sort: s.id, desc: s.desc }); }
+
+  // Tabla y tarjetas
+  readonly columns = computed<ZcColumn<Row>[]>(() => {
+    const d = this.def();
+    // La primera columna queda fija al desplazar la tabla: va el nombre del registro, no su ID.
+    const ordered = [...d.columns].sort((a, b) => Number(b.id === d.card.title) - Number(a.id === d.card.title));
+    const cols: ZcColumn<Row>[] = ordered.map(c => ({
+      id: c.id, header: c.header, value: r => textOf(c, r[c.id], this.fmt), sortable: !!c.sortable, hidden: !!c.hidden, grow: c.id === d.card.title,
+      align: c.type === 'number' || c.type === 'money' || c.type === 'percent' ? 'end' : 'start',
+    }));
+    return d.toggle ? [...cols, { id: 'estado', header: 'Estado', value: r => (r['estado'] ? 'Activo' : 'Inactivo') }] : cols;
+  });
+  readonly cardFields = computed(() => this.def().card.fields.flatMap(id => this.def().columns.find(c => c.id === id) ?? []));
+  readonly rowId = (r: Row) => String(r.id);
+  readonly nameOf = (r: Row) => { const c = this.def().columns.find(x => x.id === this.def().card.title); return c ? textOf(c, r[c.id], this.fmt) : String(r.id); };
+  readonly titleOf = (r: Row) => { const extra = this.def().card.titleExtra; return [this.nameOf(r), extra ? this.str(r[extra]) : ''].filter(Boolean).join(' '); };
+  readonly rowLabel = (r: Row) => `${this.def().singular} ${this.titleOf(r)}`;
+  readonly str = (v: unknown) => (typeof v === 'string' ? v : '');
+  readonly nameLink = (r: Row) => [this.base(), r.id];
+
+  menuFor(r: Row): ZcMenuItem[] {
+    const d = this.def();
+    return [
+      { id: 'ver', label: 'Ver detalle', icon: 's:eye' },
+      ...(this.editable() ? [{ id: 'editar', label: 'Editar ' + d.singular, icon: 's:pen' as const }] : []),
+      ...(this.canExport() ? (d.downloads ?? []).filter(x => x.when?.(r) ?? true).map(x => ({ id: 'd:' + x.id, label: x.label, icon: 's:download-minimalistic' as const })) : []),
+      ...(d.toggle && this.canEdit() ? [r['estado'] ? { id: 'estado', label: 'Desactivar', icon: 's:close-circle' as const, separatorBefore: true } : { id: 'estado', label: 'Activar', icon: 's:check-circle' as const, separatorBefore: true }] : []),
+    ];
+  }
+  onMenu(i: ZcMenuItem, r: Row) {
+    if (i.id === 'ver') this.openDetail(r);
+    else if (i.id === 'editar') void this.router.navigate([this.base(), r.id]);
+    else if (i.id === 'estado') void this.toggle(r);
+    else { const d = this.def().downloads?.find(x => 'd:' + x.id === i.id); if (d) void this.run(() => this.api.download(d.path(r), `${d.id} ${this.titleOf(r)}`)); }
+  }
+
+  readonly detail = signal<Row | null>(null);
+  readonly detailOpen = signal(false);
+  openDetail(r: Row) { this.detail.set(r); this.detailOpen.set(true); }
+
+  async toggle(r: Row) {
+    const on = !r['estado']; const d = this.def(); const name = this.titleOf(r);
+    const ok = await this.confirm.ask({
+      title: `¿${on ? 'Activar' : 'Desactivar'} «${name}»?`, text: on ? 'Quedará activo de inmediato.' : 'Quedará inactivo de inmediato. Puedes activarlo cuando quieras.',
+      confirmLabel: `${on ? 'Activar' : 'Desactivar'} ${d.singular}`, cancelLabel: 'Cancelar', confirmVariant: on ? 'primary' : 'danger',
+    });
+    if (!ok) return;
+    try {
+      await this.api.toggle(d, r.id, on);
+      const mark = (x: Row) => (x.id === r.id ? { ...x, estado: on } : x);
+      this.accumulated.update(a => a.map(mark));
+      this.data.update(v => v && { ...v, data: v.data.map(mark) });
+      this.toast.success('Estado actualizado', { text: `«${name}» está ${on ? 'activo' : 'inactivo'}.` });
+      if (!this.narrow()) this.res.reload();
+    } catch (e) { this.fail('No se pudo cambiar el estado', e); }
+  }
+
+  readonly downloading = signal(false);
+  exportAll() { return this.run(() => this.api.exportXlsx(this.def(), this.query())); }
+  private async run(job: () => Promise<void>) {
+    this.downloading.set(true);
+    try { await job(); this.toast.success('Descarga lista', { text: 'Revisa la carpeta de descargas.' }); } catch (e) { this.fail('No se pudo descargar', e); } finally { this.downloading.set(false); }
+  }
+  readonly mobileActions = computed<ZcMenuItem[]>(() => [
+    ...(this.canImport() ? [{ id: 'importar', label: 'Importar Excel', icon: 's:import' as const }] : []),
+    ...(this.canExport() ? [{ id: 'exportar', label: 'Descargar Excel', icon: 's:download-minimalistic' as const }] : []),
+  ]);
+  onMobileAction(i: ZcMenuItem) { if (i.id === 'importar') void this.router.navigate([this.importLink()]); else void this.exportAll(); }
+  readonly importLink = computed(() => `${this.base()}/importar`);
+  private fail(title: string, e: unknown) { this.toast.error(title, { text: errorMessage(e) + (e instanceof AppError && e.reference ? ` Ref. ${e.reference}` : '') }); }
+}

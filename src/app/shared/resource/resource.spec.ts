@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { moduleForUrl } from '../../core/access/modules';
+import { safeReturnUrl } from '../../core/auth/guards';
+import { ProgramConfig, programConfigErrors } from '../../core/config/program-config';
+import { RESOURCES } from '../../features/registry';
+import { BENEFICIOS } from '../../features/beneficios/beneficios.def';
+import { bodyProblems, buildForm, isWebUrl } from './form-builder';
+import { applyProgram, formFields, monthsAgo, parseQuery, parseRange, toExportParams, toQueryParams } from './resource.util';
+import toyota from '../../../../public/config/program.json';
+import ejemplo from '../../../../public/config/programs/ejemplo.json';
+
+const TODAY = '2026-12-21';
+const consumos = RESOURCES.find(d => d.module === 'reporte-consumos')!;
+
+describe('definiciones de recursos', () => {
+  for (const d of RESOURCES.filter(x => x.columns.length)) {
+    it(`${d.module}: tarjeta, orden y filtros apuntan a columnas que existen`, () => {
+      const cols = d.columns.map(c => c.id);
+      expect(new Set(cols).size).toBe(cols.length);
+      expect(cols).toEqual(expect.arrayContaining([d.card.title, ...d.card.fields]));
+      expect(d.columns.find(c => c.id === d.sort.id) ?? { sortable: true }).toBeTruthy();
+      expect((d.filters ?? []).length).toBeLessThanOrEqual(3);
+      const ids = formFields(d).map(f => f.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const r of d.form?.rules ?? []) expect(ids).toContain(r.field);
+    });
+  }
+});
+
+describe('consulta en la URL', () => {
+  const get = (o: Record<string, string>) => (k: string) => o[k] ?? null;
+  it('ignora valores inválidos', () => {
+    const q = parseQuery(BENEFICIOS, get({ pagina: '-3', filas: '9999', orden: 'clave', 'f.marcaId': '1 or 1=1' }), TODAY);
+    expect(q).toMatchObject({ page: 1, size: 25, sort: 'id', desc: true, filters: {} });
+  });
+  it('los valores por defecto no ensucian la URL y lo demás va y vuelve', () => {
+    const q = parseQuery(consumos, get({}), TODAY);
+    expect(Object.values(toQueryParams(consumos, q, TODAY)).every(v => v === null)).toBe(true);
+    const other = parseQuery(BENEFICIOS, get({ q: 'spa', 'f.marcaId': '5', pagina: '2', orden: 'titulo' }), TODAY);
+    const url = toQueryParams(BENEFICIOS, other, TODAY);
+    expect(parseQuery(BENEFICIOS, k => url[k] ?? null, TODAY)).toEqual(other);
+  });
+  it('la descarga lleva los mismos filtros', () => {
+    expect(toExportParams({ q: 'a', filters: { marcaId: '5' }, sort: 'id', desc: true, page: 4, size: 10 })).toEqual({ orden: '-id', busqueda: 'a', 'f.marcaId': '5' });
+  });
+  it('fechas: fin de mes y rangos invertidos', () => {
+    expect(monthsAgo('2026-05-31', 3)).toBe('2026-02-28');
+    expect(monthsAgo('2026-01-15', 1)).toBe('2025-12-15');
+    expect(parseRange('2026-02-01~2026-01-01')).toBeNull();
+    expect(parseRange('2026-02-30~2026-03-01')).toBeNull();
+  });
+});
+
+describe('seguridad de enlaces', () => {
+  it('solo vuelve a rutas internas', () => {
+    for (const v of ['//otro.com', '/\\otro.com', 'https://otro.com', 'javascript:alert(1)', '/ingresar', '/\n/otro.com', null]) expect(safeReturnUrl(v)).toBe('/');
+    expect(safeReturnUrl('/beneficios/lista?q=spa')).toBe('/beneficios/lista?q=spa');
+  });
+  it('solo acepta http y https', () => {
+    for (const v of ['javascript:alert(1)', 'data:text/html,x', 'example.com', '']) expect(isWebUrl(v)).toBe(false);
+    expect(isWebUrl('https://example.com/a')).toBe(true);
+  });
+  it('una URL toma el módulo más específico', () => {
+    expect(moduleForUrl('/beneficios/marcas/3?q=1')?.id).toBe('marcas');
+    expect(moduleForUrl('/beneficios/lista')?.id).toBe('beneficios');
+    expect(moduleForUrl('/beneficiosx')).toBeFalsy();
+  });
+});
+
+describe('formularios', () => {
+  it('un campo oculto por condición no se exige', () => {
+    const body = { ilimitado: true, tipoBeneficio: 'regalo', canjeable: false };
+    const p = bodyProblems(BENEFICIOS, body);
+    expect(p['stock']).toBeUndefined(); expect(p['valorBeneficio']).toBeUndefined(); expect(p['tipoCanje']).toBeUndefined();
+    expect(p['titulo']).toBe('Este dato es obligatorio.');
+    expect(bodyProblems(BENEFICIOS, { ...body, ilimitado: false })['stock']).toBeTruthy();
+  });
+  it('la campaña no termina antes de empezar', () => {
+    expect(bodyProblems(BENEFICIOS, { inicioCampania: '2026-05-02', finCampania: '2026-05-01' })['finCampania']).toBeTruthy();
+    const f = buildForm(BENEFICIOS, null);
+    f.patchValue({ inicioCampania: '2026-05-02', finCampania: '2026-05-01' });
+    f.controls['finCampania'].updateValueAndValidity();
+    expect(f.controls['finCampania'].invalid).toBe(true);
+  });
+});
+
+describe('configuración del programa', () => {
+  it('las configuraciones incluidas son válidas', () => {
+    expect(programConfigErrors(toyota)).toEqual([]);
+    expect(programConfigErrors(ejemplo)).toEqual([]);
+  });
+  it('explica qué falta', () => expect(programConfigErrors({}).length).toBeGreaterThan(0));
+  it('al apagar un módulo desaparecen sus columnas y campos en los demás', () => {
+    const p = { ...(toyota as unknown as ProgramConfig), modulos: { desactivados: ['vin'] }, recursos: { participantes: { titulo: 'Socios', singular: 'socio', etiquetas: { email: 'Correo' } } } } as unknown as ProgramConfig;
+    const d = applyProgram(RESOURCES.find(x => x.module === 'participantes')!, p);
+    expect(d.titulo).toBe('Socios');
+    expect(d.columns.some(c => c.id === 'vin')).toBe(false);
+    expect(d.card.fields).not.toContain('vin');
+    expect(d.columns.find(c => c.id === 'email')?.header).toBe('Correo');
+  });
+});

@@ -1,0 +1,73 @@
+import { AbstractControl, FormControl, FormGroup, ValidationErrors, ValidatorFn } from '@angular/forms';
+import { zcValidators } from '@zonacards/ui/core';
+import { FieldDef, ResourceDef, Row } from './resource.model';
+import { formFields, isEmpty } from './resource.util';
+
+/** El texto viaja en el error y zc-field lo muestra tal cual (clave «server» del sistema de diseño). */
+const fail = (message: string): ValidationErrors => ({ server: message });
+
+/** Reglas de un campo como función pura: las usan el formulario y la API simulada. */
+export function fieldProblem(f: FieldDef, v: unknown): string | null {
+  if (f.type === 'permissions') return f.required && !Object.values((v ?? {}) as Record<string, unknown[]>).some(a => a.length) ? 'Concede al menos un permiso.' : null;
+  if (isEmpty(v) || (typeof v === 'string' && !v.trim())) return f.required && f.type !== 'switch' ? 'Este dato es obligatorio.' : null;
+  if (f.maxLength && String(v).length > f.maxLength) return `Usa como máximo ${f.maxLength} caracteres.`;
+  if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v))) return 'Ingresa un correo válido, ej. ana@empresa.com.';
+  if (f.type === 'url' && !isWebUrl(v)) return 'Ingresa una dirección que empiece con https:// o http://.';
+  if (['integer', 'decimal', 'money', 'percent'].includes(f.type)) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 'Ingresa un número.';
+    if (f.type === 'integer' && !Number.isInteger(n)) return 'Ingresa un número entero.';
+    if (f.min !== undefined && n < f.min) return `El valor mínimo es ${f.min}.`;
+    if (f.max !== undefined && n > f.max) return `El valor máximo es ${f.max}.`;
+  }
+  if (f.pattern && !f.pattern.regex.test(String(v))) return f.pattern.message;
+  return null;
+}
+
+/** Solo http y https: nunca javascript: ni data: en un enlace que luego se abre. */
+export function isWebUrl(v: unknown): boolean {
+  try { return ['http:', 'https:'].includes(new URL(String(v)).protocol) && /^https?:\/\//i.test(String(v)); } catch { return false; }
+}
+
+const validatorOf = (f: FieldDef): ValidatorFn => (c: AbstractControl) => { const p = fieldProblem(f, c.value); return p ? fail(p) : null; };
+
+export function initialValue(f: FieldDef): unknown {
+  if (f.initial !== undefined) return f.initial;
+  if (f.type === 'switch') return false;
+  if (f.type === 'multiselect') return [];
+  if (f.type === 'permissions') return {};
+  return ['text', 'textarea', 'email', 'url'].includes(f.type) ? '' : null;
+}
+
+export type ResourceForm = FormGroup<Record<string, FormControl<unknown>>>;
+
+export function buildForm(def: ResourceDef, row: Row | null): ResourceForm {
+  const controls: Record<string, FormControl<unknown>> = {};
+  for (const f of formFields(def)) {
+    const validators = [validatorOf(f)];
+    if (f.type === 'date') validators.push(zcValidators.date());
+    controls[f.id] = new FormControl<unknown>({ value: row?.[f.id] ?? initialValue(f), disabled: !!(row && f.lockedOnEdit) }, { nonNullable: true, validators });
+  }
+  const form: ResourceForm = new FormGroup(controls);
+  // Las reglas entre campos ponen el error en el campo que la persona debe corregir.
+  for (const r of def.form?.rules ?? []) {
+    form.controls[r.field]?.addValidators((c: AbstractControl) => {
+      const parent = c.parent as ResourceForm | null;
+      return !parent || isEmpty(c.value) || r.valid({ ...parent.getRawValue(), [r.field]: c.value }) ? null : fail(r.message);
+    });
+  }
+  return form;
+}
+
+/** Problemas de un cuerpo completo (servidor simulado): por campo visible y luego las reglas entre campos. */
+export function bodyProblems(def: ResourceDef, body: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of formFields(def)) {
+    if (f.type === 'image' || (f.showIf && !f.showIf(body))) continue;
+    const p = fieldProblem(f, body[f.id]);
+    if (p) out[f.id] = p;
+  }
+  for (const r of def.form?.rules ?? []) if (!out[r.field] && !isEmpty(body[r.field]) && !r.valid(body)) out[r.field] = r.message;
+  return out;
+}
+

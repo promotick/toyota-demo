@@ -1,0 +1,100 @@
+import { ChangeDetectionStrategy, Component, computed, inject, DestroyRef, signal } from '@angular/core';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { ButtonDirective } from '@zonacards/ui/button';
+import { CommandPaletteComponent, OPEN_SEARCH_EVENT, ZcCommand } from '@zonacards/ui/command-palette';
+import { IconComponent, IconName } from '@zonacards/ui/icon';
+import { MenuComponent, ZcMenuItem } from '@zonacards/ui/menu';
+import { KbdDirective } from '@zonacards/ui/misc';
+import { SessionTimeoutComponent } from '@zonacards/ui/session-timeout';
+import { SidebarComponent, ZcNavGroup } from '@zonacards/ui/sidebar';
+import { GROUP_LOOK, moduleById, routeOf } from '../core/access/modules';
+import { SessionService } from '../core/auth/session.service';
+import { PROGRAM } from '../core/config/program-config';
+import { ThemeMode, ThemeService } from '../core/theme/theme.service';
+import { LogoComponent } from '../shared/ui/logo.component';
+
+const THEMES: readonly { id: ThemeMode; label: string; icon: IconName }[] = [
+  { id: 'light', label: 'Tema claro', icon: 's:sun' }, { id: 'dark', label: 'Tema oscuro', icon: 's:moon' }, { id: 'system', label: 'Tema del sistema', icon: 's:monitor' },
+];
+
+/** Barra superior, menú lateral (completo, riel en tablet, cajón en móvil), contenido y aviso de sesión por vencer. */
+@Component({
+  selector: 'app-shell',
+  imports: [RouterOutlet, RouterLink, ButtonDirective, CommandPaletteComponent, IconComponent, KbdDirective, LogoComponent, MenuComponent, SessionTimeoutComponent, SidebarComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <a href="#contenido" class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-sm focus:bg-surface focus:px-3 focus:py-2" (click)="skip($event)">Saltar al contenido</a>
+    <header class="sticky top-0 z-40 border-b border-border bg-surface">
+      <div class="flex h-topbar items-center gap-1 px-3 sm:gap-2 sm:px-4">
+        <button zcButton variant="ghost" size="icon" class="md:hidden" aria-label="Abrir menú" [attr.aria-expanded]="sb.overlayOpen()" (click)="sb.open()"><zc-icon name="s:hamburger-menu" /></button>
+        <a routerLink="/" class="flex min-h-target min-w-0 items-center text-fg no-underline" [attr.aria-label]="program.nombre + ', inicio'"><app-logo class="h-5 sm:h-6" /></a>
+        <span class="flex-1"></span>
+        <button zcButton variant="outline" size="sm" class="max-md:hidden" (click)="search()"><zc-icon name="s:magnifier" [size]="16" />Buscar&ngsp;<kbd zcKbd>Ctrl K</kbd></button>
+        <button zcButton variant="ghost" size="icon" class="md:hidden" aria-label="Buscar" (click)="search()"><zc-icon name="s:magnifier" /></button>
+        <zc-menu class="max-md:hidden" label="Tema" tooltip="Tema" [triggerIcon]="themeIcon()" [items]="themeItems()" (select)="theme.mode.set($any($event.id))" />
+        <zc-menu [label]="userLabel()" [triggerText]="initials()" [items]="userItems()" (select)="onUser($event)" />
+      </div>
+    </header>
+    <div class="grid min-h-[calc(100dvh-var(--topbar-h))] grid-cols-[minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)]">
+      <zc-sidebar #sb [groups]="nav()" storageKey="admin-menu" />
+      <main id="contenido" tabindex="-1" class="mx-auto w-full min-w-0 max-w-(--content-max) px-(--margin-page) py-(--margin-page-y) outline-none"><router-outlet /></main>
+    </div>
+    <zc-session-timeout [open]="session.expiring()" [seconds]="program.sesion.avisoSegundos" (extend)="extend()" (logout)="expired()" />
+    @defer (on idle) { <zc-command-palette [commands]="commands()" (run)="run($event)" /> }`,
+})
+export class ShellComponent {
+  readonly session = inject(SessionService);
+  readonly theme = inject(ThemeService);
+  readonly program = inject(PROGRAM);
+  private readonly router = inject(Router);
+
+  readonly nav = computed<ZcNavGroup[]>(() => [{
+    items: [
+      { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: 's:widget-5', activeIcon: 's:widget-5-bold', link: '/dashboard' },
+      ...this.session.menu().map(g => {
+        // El ícono sale del grupo de origen: así el nombre del grupo se puede cambiar desde «Menú».
+        const look = GROUP_LOOK[moduleById(g.opciones[0].id).grupo];
+        return { id: 'g-' + g.opciones[0].id, label: g.modulo, short: look.short, icon: look.icon, activeIcon: look.activeIcon, children: g.opciones.map(o => ({ id: o.id, label: this.optionLabel(o), link: routeOf(moduleById(o.id)) })) };
+      }),
+    ],
+  }]);
+  /** Un programa puede llamar distinto a un recurso; si la opción conserva su nombre original, usa el del programa. */
+  private optionLabel(o: { id: string; nombre: string }) { return o.nombre === moduleById(o.id).nombre ? this.program.recursos[o.id]?.titulo ?? o.nombre : o.nombre; }
+
+  readonly commands = computed<ZcCommand[]>(() => [
+    { id: '/dashboard', label: 'Dashboard', group: 'Ir a', icon: 's:widget-5' },
+    ...this.session.menu().flatMap(g => g.opciones.map(o => ({ id: routeOf(moduleById(o.id)), label: this.optionLabel(o), group: 'Ir a · ' + g.modulo, icon: moduleById(o.id).icon }))),
+    { id: '/cuenta', label: 'Mi cuenta', group: 'Ir a', icon: 's:user-rounded' },
+  ]);
+  search() { document.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT)); }
+  run(c: ZcCommand) { void this.router.navigateByUrl(c.id); }
+
+  readonly themeIcon = computed(() => THEMES.find(t => t.id === this.theme.mode())!.icon);
+  readonly themeItems = computed<ZcMenuItem[]>(() => THEMES.map(t => ({ ...t, checked: t.id === this.theme.mode() })));
+
+  /** En móvil el tema se elige desde el menú de la cuenta: en la barra no hay lugar. */
+  private readonly media = matchMedia('(max-width: 767.98px)');
+  private readonly narrow = signal(this.media.matches);
+  constructor() {
+    const on = () => this.narrow.set(this.media.matches);
+    this.media.addEventListener('change', on);
+    inject(DestroyRef).onDestroy(() => this.media.removeEventListener('change', on));
+  }
+
+  readonly initials = computed(() => (this.session.user()?.nombre ?? '').split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase());
+  readonly userLabel = computed(() => { const u = this.session.user(); return u ? `${this.initials()} · ${u.nombre}, ${u.rol.nombre}` : ''; });
+  readonly userItems = computed<ZcMenuItem[]>(() => { const u = this.session.user(); return [
+    { id: 'cuenta', label: 'Mi cuenta', icon: 's:user-rounded', description: u ? `${u.nombre} · ${u.rol.nombre}` : '' }, ...(this.narrow() ? this.themeItems().map((t, i) => ({ ...t, id: 'tema-' + t.id, separatorBefore: i === 0 })) : []),
+    { id: 'salir', label: 'Cerrar sesión', icon: 's:arrow-right', separatorBefore: true },
+  ]; });
+  async onUser(i: ZcMenuItem) {
+    if (i.id === 'cuenta') { void this.router.navigateByUrl('/cuenta'); return; }
+    if (i.id.startsWith('tema-')) { this.theme.mode.set(i.id.slice(5) as ThemeMode); return; }
+    // Primero se sale de la página: así un formulario con cambios puede pedir confirmación.
+    if (await this.router.navigateByUrl('/dashboard') !== false) { await this.session.logout(); void this.router.navigateByUrl('/ingresar'); }
+  }
+  extend() { this.session.refresh().catch(() => undefined); }
+  async expired() { const volver = this.router.url; await this.session.logout(); void this.router.navigate(['/sesion-vencida'], { queryParams: { volver } }); }
+  /** Con <base href>, un enlace #ancla cambiaría de página: el foco se mueve a mano. */
+  skip(e: Event) { e.preventDefault(); document.getElementById('contenido')?.focus(); }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "toyota",
+  "nombre": "Toyota Beneficios",
+  "cliente": "Toyota",
+  "logo": { "src": "brand/toyota/logo.svg", "ancho": 608.52, "alto": 110.67, "monocromo": true },
+  "favicon": "brand/toyota/favicon.svg",
+  "marca": null,
+  "region": { "pais": "pe", "zonaHoraria": "America/Lima" },
+  "api": { "base": "/api" },
+  "sesion": { "avisoSegundos": 60 },
+  "archivos": { "imagenMaxMb": 3, "excelMaxMb": 5, "comprimidoMaxMb": 50, "comprimidos": [".zip", ".rar"] },
+  "modulos": { "desactivados": [] },
+  "recursos": {}
+}
