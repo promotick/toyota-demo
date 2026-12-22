@@ -19,7 +19,7 @@ export function resourceRoutes(def: ResourceDef): Routes {
     data: { resourceDef: def },
     canMatch: [moduleEnabled(id)],
     children: [
-      ...(def.importer ? [{ path: 'importar', title: `Importar ${def.plural}`, canActivate: [actionGuard(id, 'importar')], loadComponent: () => import('./resource-import.page').then(m => m.ResourceImportPage) }] : []),
+      ...(def.importer ? [{ path: 'importar', title: `Importar ${def.plural}`, canActivate: [actionGuard(id, 'importar')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./resource-import.page').then(m => m.ResourceImportPage) }] : []),
       // En panel, el formulario es hijo del listado, que sigue visible detrás; con página propia, es su hermano.
       ...(def.form?.page ? [{ ...list, pathMatch: 'full' as const }, ...forms] : [{ ...list, children: forms }]),
     ],

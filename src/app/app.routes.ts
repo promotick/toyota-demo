@@ -1,3 +1,4 @@
+import { unsavedChangesGuard } from '@zonacards/ui/unsaved';
 import { Routes } from '@angular/router';
 import { accessGuard, authGuard, guestGuard, moduleEnabled } from './core/auth/guards';
 
@@ -22,7 +23,7 @@ export const routes: Routes = [
       { path: 'beneficios', pathMatch: 'full', redirectTo: 'beneficios/lista' },
       { path: 'participantes', pathMatch: 'full', redirectTo: 'participantes/lista' },
       {
-        path: 'beneficios/carga-imagenes', title: 'Carga de imágenes', canMatch: [moduleEnabled('imagenes')],
+        path: 'beneficios/carga-imagenes', title: 'Carga de imágenes', canMatch: [moduleEnabled('imagenes')], canDeactivate: [unsavedChangesGuard],
         loadComponent: () => import('./features/beneficios/image-upload.page').then(m => m.ImageUploadPage),
       },
       { path: '', loadChildren: () => import('./features/domain.routes').then(m => m.DOMAIN_ROUTES) },

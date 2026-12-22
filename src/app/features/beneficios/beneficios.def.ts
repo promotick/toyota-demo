@@ -40,6 +40,7 @@ export const BENEFICIOS: ResourceDef = {
     { id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' },
     { id: 'categoriaId', label: 'Categoría', type: 'select', lookup: 'categorias' },
     { id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' },
+    { id: 'situacion', label: 'Situación', type: 'select', options: [{ value: 'por-vencer', label: 'Vence en 30 días' }, { value: 'vencida', label: 'Campaña vencida' }, { value: 'sin-canjes', label: 'Sin canjes en 30 días' }] },
   ],
   downloads: [
     { id: 'precargado', label: 'Descargar cupones precargados', path: r => `/beneficios/descargar-excel-precargado/${r.id}`, when: r => r['precargado'] === true },

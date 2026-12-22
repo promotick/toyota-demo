@@ -8,28 +8,33 @@
     @if (canImport()) {
       <a zcButton [variant]="canCreate() ? 'outline' : 'primary'" class="max-md:hidden" [routerLink]="importLink()"><zc-icon name="s:upload-minimalistic" [size]="16" />Importar Excel</a>
     }
+    @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']" queryParamsHandling="preserve"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
+    <!-- En móvil, la acción principal va primero y las demás al final. -->
     @if (mobileActions().length === 1) {
       <button zcButton variant="outline" class="md:hidden" [disabled]="downloading()" (click)="onMobileAction(mobileActions()[0])"><zc-icon [name]="mobileActions()[0].icon!" [size]="16" />{{ mobileActions()[0].label }}</button>
     } @else if (mobileActions().length) { <zc-menu class="md:hidden" label="Más acciones" triggerVariant="outline" [items]="mobileActions()" (select)="onMobileAction($event)" /> }
-    @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']" queryParamsHandling="preserve"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
   </zc-page-header>
 
   <zc-filter-bar [searchLabel]="'Buscar ' + def().plural" [searchPlaceholder]="def().search.placeholder" [query]="search()" (queryChange)="onSearch($event)"
-    [chips]="chips()" [moreCount]="0" [resultText]="countText()" (removeChip)="removeChip($event)" (clearAll)="clearFilters()">
-    @if (def().filters?.length) {
-      <ng-template zcFilterMain>
-        @for (f of def().filters; track f.id) {
-          <zc-field [label]="f.label">
-            @if (f.type === 'daterange') {
-              <zc-date-range [timeZone]="timeZone" [value]="rangeOf(f)" (valueChange)="setFilter(f, $event)" />
-            } @else {
-              <zc-select [options]="optionsOf(f)" [placeholder]="f.label" [value]="query().filters[f.id] ?? null" (valueChange)="setFilter(f, $event)" />
-            }
-          </zc-field>
-        }
-      </ng-template>
+    [chips]="chips()" [moreCount]="moreActive()" [resultText]="countText()" (removeChip)="removeChip($event)" (clearAll)="clearFilters()">
+    @if (mainFilters().length) {
+      <ng-template zcFilterMain>@for (f of mainFilters(); track f.id) { <ng-container [ngTemplateOutlet]="filter" [ngTemplateOutletContext]="{ $implicit: f }" ngTemplateOutletInjector="outlet" /> }</ng-template>
     }
+    @if (moreFilters().length) {
+      <ng-template zcFilterMore>@for (f of moreFilters(); track f.id) { <ng-container [ngTemplateOutlet]="filter" [ngTemplateOutletContext]="{ $implicit: f }" ngTemplateOutletInjector="outlet" /> }</ng-template>
+    }
+    <!-- Injector «outlet»: hereda el de la barra, que oculta la etiqueta de los filtros a la vista. -->
+    <ng-template #filter let-f>
+      <zc-field [label]="f.label">
+        @if (f.type === 'daterange') {
+          <zc-date-range [timeZone]="timeZone" [value]="rangeOf(f)" (valueChange)="setFilter(f, $event)" />
+        } @else {
+          <zc-select [options]="optionsOf(f)" [placeholder]="f.label" [value]="query().filters[f.id] ?? null" (valueChange)="setFilter(f, $event)" />
+        }
+      </zc-field>
+    </ng-template>
   </zc-filter-bar>
+  <p role="status" class="text-body-sm text-muted empty:hidden">{{ error() ? '' : comparison() }}</p>
 
   @if (error()) {
     <zc-state kind="error" icon="s:danger-circle" [title]="'No se pudo cargar: ' + def().titulo" [text]="error()!.message + ' Tus filtros se conservaron.'" [reference]="error()!.reference">

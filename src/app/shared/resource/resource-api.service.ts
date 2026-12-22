@@ -14,9 +14,9 @@ export class ResourceApi {
   private readonly fmt = inject(FormatService);
   private readonly base = inject(PROGRAM).api.base;
 
-  /** Listado reactivo: cancela la petición anterior al cambiar la consulta. Se llama en un contexto de inyección. */
-  list(def: () => ResourceDef, query: () => ResourceQuery) {
-    return httpResource<ListResponse>(() => ({ url: endpointsOf(def(), this.base).list, method: 'POST', body: toListBody(query()) }));
+  /** Listado reactivo: cancela la petición anterior al cambiar la consulta. Sin consulta no pide nada. Se llama en un contexto de inyección. */
+  list(def: () => ResourceDef, query: () => ResourceQuery | undefined) {
+    return httpResource<ListResponse>(() => { const q = query(); return q && { url: endpointsOf(def(), this.base).list, method: 'POST', body: toListBody(q) }; });
   }
   lookup(name: () => LookupName | undefined) {
     return httpResource<LookupOption[]>(() => { const n = name(); return n ? `${this.base}/opciones/${n}` : undefined; }, { defaultValue: [] });
@@ -35,9 +35,11 @@ export class ResourceApi {
     for (const [k, f] of Object.entries(files)) body.set(k, f, f.name);
     return firstValueFrom(this.http.post<void>(endpointsOf(def, this.base).images, body));
   }
-  async importXlsx(def: ResourceDef, file: File): Promise<ImportSummary> {
+  /** Con `review` el servidor revisa el archivo y no guarda nada. */
+  async importXlsx(def: ResourceDef, file: File, review: boolean): Promise<ImportSummary> {
     const body = new FormData();
     body.set('excelfile', file, file.name);
+    if (review) body.set('validar', '1');
     return firstValueFrom(this.http.post<ImportSummary>(endpointsOf(def, this.base).importXlsx, body));
   }
 

@@ -10,7 +10,7 @@ export const REUTILIZABLES: ResourceDef = {
     { id: 'codigo', header: 'Código', sortable: true }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true }, { id: 'beneficio', header: 'Beneficio' },
     { id: 'usos', header: 'Usos', type: 'number', sortable: true }, { id: 'limite', header: 'Límite de usos', type: 'number' }, { id: 'vence', header: 'Vence', type: 'date', sortable: true },
   ],
-  filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }],
+  filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'disponibilidad', label: 'Disponibilidad', type: 'select', options: [{ value: 'disponible', label: 'Disponible' }, { value: 'por-agotarse', label: 'Por agotarse' }, { value: 'agotado', label: 'Agotado' }, { value: 'vencido', label: 'Vencido' }] }],
   importer: {
     template: 'formato-carga-beneficios-reutilizables', keyOf: v => String(v['codigo']), guides: [{ label: 'Beneficios', lookup: 'beneficios' }],
     columns: [

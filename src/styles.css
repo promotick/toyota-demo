@@ -5,3 +5,10 @@
 
 /* El riel lleva palabras completas («Administración»), no abreviaturas: así el texto visible coincide con el que anuncia el lector de pantalla. */
 html:root { --sidebar-rail-w: 6.5rem; }
+
+/* En móvil, «Filtros» queda en ícono con su contador: el buscador gana ese ancho. El texto sigue ahí para el lector de pantalla. */
+@media (width < 48rem) {
+  zc-filter-bar > div > button[aria-haspopup="dialog"] { position: relative; width: var(--shape-field-h); padding-inline: 0; gap: 0; font-size: 0; }
+  zc-filter-bar > div > button[aria-haspopup="dialog"] > .num { position: absolute; top: -.25rem; right: -.25rem; }
+}
+zc-filter-bar input[type="search"]:placeholder-shown { text-overflow: ellipsis; }

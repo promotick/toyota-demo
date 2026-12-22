@@ -91,7 +91,9 @@ export class ShellComponent {
     if (i.id === 'cuenta') { void this.router.navigateByUrl('/cuenta'); return; }
     if (i.id.startsWith('tema-')) { this.theme.mode.set(i.id.slice(5) as ThemeMode); return; }
     // Primero se sale de la página: así un formulario con cambios puede pedir confirmación.
-    if (await this.router.navigateByUrl('/dashboard') !== false) { await this.session.logout(); void this.router.navigateByUrl('/ingresar'); }
+    // Desde el Dashboard no hay a dónde ir: el router responde false a la misma URL y eso no es una cancelación.
+    const onDashboard = this.router.url.split(/[?#]/)[0] === '/dashboard';
+    if (onDashboard || await this.router.navigateByUrl('/dashboard') !== false) { await this.session.logout(); void this.router.navigateByUrl('/ingresar'); }
   }
   extend() { this.session.refresh().catch(() => undefined); }
   async expired() { const volver = this.router.url; await this.session.logout(); void this.router.navigate(['/sesion-vencida'], { queryParams: { volver } }); }

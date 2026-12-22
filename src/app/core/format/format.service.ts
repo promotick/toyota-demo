@@ -8,6 +8,8 @@ export class FormatService {
   private readonly region = inject(PROGRAM).region;
   today() { return todayIso(this.region.zonaHoraria); }
   number(n: number) { return formatNumber(n, this.region.pais); }
+  /** Porcentaje con un decimal solo si hace falta: «21,8 %» o «21.8 %» según el país, «22 %». */
+  percent(n: number) { return `${new Intl.NumberFormat(this.region.pais === 'pe' ? 'es-PE' : `es-${this.region.pais.toUpperCase()}`, { maximumFractionDigits: 1 }).format(n)} %`; }
   money(n: number) { return formatMoney(n, this.region.pais); }
   /** Acepta "aaaa-mm-dd" y "aaaa-mm-ddThh:mm" (hora local de la operación, sin zona). */
   date(v: string) {

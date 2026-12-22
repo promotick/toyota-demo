@@ -1,9 +1,9 @@
-import { todayIso } from '@zonacards/ui/core';
+import { addDays, addMonths, todayIso } from '@zonacards/ui/core';
 import { moduleById } from '../core/access/modules';
 import { TIPOS_BENEFICIO, TIPOS_CANJE } from '../features/beneficios/beneficios.def';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables } from './seed';
 
-const KEY = 'demo-db-v1';
+const KEY = 'demo-db-v2';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const year = (d?: string) => (d ? Number(d.slice(0, 4)) : null);
 const month = (d?: string) => (d ? MONTHS[Number(d.slice(5, 7)) - 1] : null);
@@ -46,12 +46,12 @@ export class DemoDb {
     switch (module) {
       case 'catalogos': return t.catalogos.map(c => ({ ...c, beneficios: count('catalogoId', c.id) }));
       case 'categorias': return t.categorias.map(c => ({ ...c, catalogos: (c['catalogoIds'] as number[]).map(i => this.name('catalogos', i)) }));
-      case 'marcas': return t.marcas.map(m => ({ ...m, beneficios: count('marcaId', m.id) }));
+      case 'marcas': return t.marcas.map(m => ({ ...m, conLogo: !!m['imagen'], beneficios: count('marcaId', m.id) }));
       case 'locales': return t.locales.map(l => ({ ...l, marca: this.name('marcas', l['marcaId']) }));
       case 'vin': case 'banners': return t[module].map(x => ({ ...x, catalogo: this.name('catalogos', x['catalogoId']) }));
       case 'eventos': return t.eventos;
-      case 'beneficios': return t.beneficios.map(b => this.benefit(b));
-      case 'reutilizables': return t.reutilizables.map(c => ({ ...c, beneficio: this.name('beneficios', c['beneficioId'], 'titulo') }));
+      case 'beneficios': { const used = this.recentlyRedeemed(); return t.beneficios.map(b => ({ ...this.benefit(b), situacion: this.benefitStatus(b, used) })); }
+      case 'reutilizables': return t.reutilizables.map(c => ({ ...c, disponibilidad: this.couponStatus(c), beneficio: this.name('beneficios', c['beneficioId'], 'titulo') }));
       case 'precarga': return t.precarga.map(c => ({ ...c, beneficio: this.name('beneficios', c['beneficioId'], 'titulo'), situacionTexto: ({ disponible: 'Disponible', canjeado: 'Canjeado', vencido: 'Vencido' } as Record<string, string>)[String(c['situacion'])] }));
       case 'participantes': case 'reporte-participantes': return this.participants();
       case 'usuarios': return t.usuarios.map(u => ({ id: u.id, nombre: u['nombre'], correo: u['correo'], rolId: u['rolId'], rol: this.name('roles', u['rolId']), estado: u['estado'], ultimoIngreso: u['ultimoIngreso'] }));
@@ -105,13 +105,71 @@ export class DemoDb {
     });
   }
 
+  // Las situaciones sirven al filtro del listado y a los avisos del Dashboard: el número del aviso es el del listado que abre.
+  private recentlyRedeemed() { const from = addDays(this.today, -30); return new Set(this.events.canjes.filter(c => c.fecha > from).map(c => c.b)); }
+  private benefitStatus(b: Rec, used: Set<number>): string[] {
+    const end = b['finCampania'] as string; const start = b['inicioCampania'] as string; const live = !!b['estado'] && start <= this.today && end >= this.today;
+    return [...(end < this.today ? ['vencida'] : []), ...(live && end <= addDays(this.today, 30) ? ['por-vencer'] : []), ...(live && b['canjeable'] && !used.has(b.id) ? ['sin-canjes'] : [])];
+  }
+  private couponStatus(c: Rec) {
+    const left = 1 - Number(c['usos']) / Number(c['limite']);
+    return (c['vence'] as string) < this.today ? 'vencido' : left <= 0 ? 'agotado' : left <= 0.2 ? 'por-agotarse' : 'disponible';
+  }
+  /** Lo que conviene atender hoy, solo de los módulos que la persona puede ver. */
+  alerts(canSee: (module: string) => boolean): { tipo: string; total: number }[] {
+    const count = (module: string, tipo: string, test: (r: Rec) => boolean) => ({ tipo, total: canSee(module) ? this.rows(module).filter(test).length : 0 });
+    const is = (s: string) => (r: Rec) => (r['situacion'] as string[]).includes(s);
+    return [
+      count('beneficios', 'campanias-por-vencer', is('por-vencer')), count('reutilizables', 'cupones-por-agotarse', r => r['disponibilidad'] === 'por-agotarse'),
+      count('beneficios', 'beneficios-sin-canjes', is('sin-canjes')), count('marcas', 'marcas-sin-logo', r => !r['conLogo'] && !!r['estado']),
+    ].filter(a => a.total);
+  }
+
+  /** Totales del mes y del mismo tramo del mes anterior (el mes en curso se compara hasta el mismo día). */
+  summary(ym: string) {
+    const n = this.daysOf(ym); const prev = addMonths(`${ym}-01`, -1).slice(0, 7);
+    // Un mes completo se compara con el mes anterior completo, aunque tengan distinta cantidad de días.
+    const until = n === this.monthDays(ym) ? this.monthDays(prev) : Math.min(n, this.monthDays(prev));
+    const to = `${prev}-${String(until).padStart(2, '0')}`;
+    return { ...this.totals(`${ym}-01`, `${ym}-${String(n).padStart(2, '0')}`), anterior: { desde: `${prev}-01`, hasta: to, ...this.totals(`${prev}-01`, to) } };
+  }
+  private totals(from: string, to: string) {
+    const inside = (d: unknown) => (d as string) >= from && (d as string) <= to;
+    const v = this.events.visitas.filter(x => inside(x.fecha)); const c = this.events.canjes.filter(x => inside(x.fecha));
+    return { visitas: v.length, activos: new Set(v.map(x => x.p)).size, beneficios: c.length, descuento: this.cents(c.reduce((a, x) => a + this.discount(x), 0)), participantes: this.tables.participantes.filter(p => inside(p['fechaRegistro'])).length };
+  }
+  private discount(c: Redemption) { return Number(this.redemption(c, 0, false)['montoCupon']); }
+  private cents(n: number) { return Math.round(n * 100) / 100; }
+  daily(ym: string) {
+    const prev = addMonths(`${ym}-01`, -1).slice(0, 7); const now = this.dashboard(ym); const n = now.dias.length;
+    const { dias: _, ...before } = this.dashboard(prev);
+    return { ...now, anterior: Object.fromEntries(Object.entries(before).map(([k, v]) => [k, v.slice(0, n)])) };
+  }
+  /** Embudo, rankings y horarios del mes. */
+  breakdown(ym: string) {
+    const v = this.events.visitas.filter(x => x.fecha.startsWith(ym)); const c = this.events.canjes.filter(x => x.fecha.startsWith(ym));
+    const rank = (key: (x: Redemption) => string | null) => { const m = new Map<string, number>(); for (const x of c) { const k = key(x) ?? 'Sin dato'; m.set(k, (m.get(k) ?? 0) + 1); } return [...m].map(([nombre, canjes]) => ({ nombre, canjes })).sort((a, b) => b.canjes - a.canjes || a.nombre.localeCompare(b.nombre, 'es')); };
+    const visits = new Map<number, number>(); for (const x of v) visits.set(x.b, (visits.get(x.b) ?? 0) + 1);
+    const FIRST = 8; const horas = Array.from({ length: 7 }, () => Array<number>(14).fill(0));
+    for (const x of v) { const h = Number(x.hora.slice(0, 2)) - FIRST; if (h >= 0 && h < 14) horas[(new Date(x.fecha + 'T00:00:00Z').getUTCDay() + 6) % 7][h]++; }
+    return {
+      embudo: { registrados: this.tables.participantes.filter(p => (p['fechaRegistro'] as string).slice(0, 7) <= ym).length, visitaron: new Set(v.map(x => x.p)).size, canjearon: new Set(c.map(x => x.p)).size },
+      beneficios: rank(x => String(x.b)).slice(0, 10).map(r => { const p = this.promo(Number(r.nombre)); return { id: Number(r.nombre), titulo: p.promocion, marca: p.marca, canjes: r.canjes, visitas: visits.get(Number(r.nombre)) ?? 0 }; }),
+      categorias: rank(x => this.promo(x.b).categoria), catalogos: rank(x => this.name('catalogos', this.find('participantes', x.p)?.['catalogoId'])),
+      horas: { desde: FIRST, dias: horas },
+    };
+  }
   dashboard(ym: string) {
     const by = (dates: string[]) => { const n = this.daysOf(ym); const out = Array<number>(n).fill(0); for (const d of dates) if (d.startsWith(ym)) { const i = Number(d.slice(8, 10)) - 1; if (i < n) out[i]++; } return out; };
     const participantes = by(this.tables.participantes.map(p => p['fechaRegistro'] as string)); const beneficios = by(this.events.canjes.map(c => c.fecha)); const visitas = by(this.events.visitas.map(v => v.fecha));
-    return { dias: participantes.map((_, i) => i + 1), participantes, beneficios, visitas };
+    const activos = Array.from(participantes, () => new Set<number>()); const descuento = participantes.map(() => 0); const at = (d: string) => Number(d.slice(8, 10)) - 1;
+    for (const v of this.events.visitas) if (v.fecha.startsWith(ym)) activos[at(v.fecha)]?.add(v.p);
+    for (const c of this.events.canjes) if (c.fecha.startsWith(ym) && at(c.fecha) < descuento.length) descuento[at(c.fecha)] += this.discount(c);
+    return { dias: participantes.map((_, i) => i + 1), participantes, beneficios, visitas, activos: activos.map(s => s.size), descuento: descuento.map(n => this.cents(n)) };
   }
   /** El mes en curso llega hasta hoy. */
-  private daysOf(ym: string) { return this.today.startsWith(ym) ? Number(this.today.slice(8, 10)) : new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate(); }
+  private daysOf(ym: string) { return this.today.startsWith(ym) ? Number(this.today.slice(8, 10)) : this.monthDays(ym); }
+  private monthDays(ym: string) { return new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate(); }
 
   menuFor(permisos: Record<string, string[]>) {
     const groups = new Map<string, { id: string; nombre: string }[]>();

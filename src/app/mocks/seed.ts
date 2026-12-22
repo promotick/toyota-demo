@@ -84,6 +84,8 @@ export function seedTables(today: string): Tables {
       imagen: img(foto), imagenDetalle: img(foto), imagenApp: null, estado: i % 9 !== 8,
     };
   });
+  // Casos para «Requiere tu atención»: dos campañas por terminar y, abajo, cupones por agotarse y un beneficio sin canjes recientes.
+  beneficios[4]['finCampania'] = addDays(today, 9); beneficios[11]['finCampania'] = addDays(today, 21);
   const eventos: Rec[] = EVENTS.map(([titulo, descripcion, foto, d], i) => ({ id: i + 1, titulo, descripcion, fechaHora: `${addDays(today, d)}T${pad(9 + i * 2)}:30`, enlace: `https://example.com/eventos/${i + 1}`, imagen: img(foto), estado: d > 0 }));
   const banners: Rec[] = ([['Temporada de sabores', 1, 1279330], ['Escápate a la playa', 1, 338504], ['Cuida tu auto', 2, 3807386], ['Noches de cine', 1, 7991579], ['Vive la música', 3, 1190297], ['Bienestar para ti', 2, 3865676]] as const)
     .map(([nombre, catalogoId, foto], i) => ({ id: i + 1, nombre, catalogoId, imagen: img(foto), orden: i + 1, tieneUrl: i % 2 === 0, urlExterno: i === 2, url: i % 2 === 0 ? `https://example.com/campanias/${i + 1}` : null, estado: i !== 4 }));
@@ -100,7 +102,7 @@ export function seedTables(today: string): Tables {
     };
   });
   const coupons = (flag: string, n: number) => beneficios.filter(b => b[flag]).flatMap(b => Array.from({ length: n }, (_, k) => ({ b, k })));
-  const reutilizables: Rec[] = coupons('reutilizable', 2).map(({ b, k }, i) => ({ id: i + 1, codigo: `USO-${pad(b.id, 3)}-${k ? 'PLUS' : 'BASE'}`, beneficioId: b.id, usos: int(3, 70), limite: 100, vence: b['finCampania'] }));
+  const reutilizables: Rec[] = coupons('reutilizable', 2).map(({ b, k }, i) => ({ id: i + 1, codigo: `USO-${pad(b.id, 3)}-${k ? 'PLUS' : 'BASE'}`, beneficioId: b.id, usos: [0, i === 3 ? 92 : 0, i === 5 ? 97 : 0, int(3, 70)].find(Boolean), limite: 100, vence: b['finCampania'] }));
   const precarga: Rec[] = coupons('precargado', 30).map(({ b, k }, i) => ({ id: i + 1, codigo: `PRE-${pad(b.id, 3)}-${pad(k + 1, 4)}`, beneficioId: b.id, situacion: k < 9 ? 'canjeado' : (b['finCampania'] as string) < today ? 'vencido' : 'disponible', vence: b['finCampania'] }));
   const roles: Rec[] = [
     { id: 1, nombre: 'Administrador', descripcion: 'Acceso completo, incluida la seguridad.', permisos: all(ALL_IDS) },
@@ -113,6 +115,8 @@ export function seedTables(today: string): Tables {
   return { catalogos, categorias, marcas, locales, eventos, vin, banners, beneficios, reutilizables, precarga, participantes, usuarios, roles, menus };
 }
 
+/** Beneficio que dejó de canjearse. */
+const QUIET = 14;
 /** Visitas y canjes de los últimos 6 meses. Dashboard, participantes y reportes salen de aquí: las cifras cuadran entre pantallas. */
 export function seedEvents(t: Tables, today: string): Events {
   const r = rng(777); const pick = <X>(a: readonly X[]) => a[Math.floor(r() * a.length)];
@@ -127,7 +131,7 @@ export function seedEvents(t: Tables, today: string): Events {
       const p = pool[Math.floor(r() ** 1.6 * pool.length)]; const b = pick(t.beneficios.slice(0, 26));
       const v: Visit = { p: p.id, b: b.id, fecha, hora: `${pad(8 + Math.floor(r() * 14))}:${pad(Math.floor(r() * 60))}`, dispositivo: pick(DEVICES) };
       visitas.push(v);
-      if (b['canjeable'] && r() < 0.24) canjes.push({ ...v, cupon: `CUP-${pad(canjes.length + 1, 6)}`, consumo: Math.round((30 + r() * 220) * 100) / 100 });
+      if (b['canjeable'] && r() < 0.24 && !(b.id === QUIET && fecha > addDays(today, -45))) canjes.push({ ...v, cupon: `CUP-${pad(canjes.length + 1, 6)}`, consumo: Math.round((30 + r() * 220) * 100) / 100 });
     }
   });
   const intentos = t.participantes.slice(0, 60).map((p, i) => ({ id: i + 1, usuario: p['usuario'], fallidos: Math.floor(r() ** 3 * 9), exitosos: 1 + Math.floor(r() * 30) }));

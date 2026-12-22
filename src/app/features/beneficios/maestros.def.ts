@@ -27,7 +27,7 @@ export const CATEGORIAS: ResourceDef = {
 
 export const MARCAS: ResourceDef = {
   module: 'marcas', titulo: 'Marcas', singular: 'marca', plural: 'marcas', nuevo: 'Nueva marca', icon: 's:shop-2', view: 'table', toggle: true, sort: { id: 'nombre', desc: false },
-  search: { placeholder: 'Nombre de la marca', fields: ['nombre'] }, filters: [ESTADO],
+  search: { placeholder: 'Nombre de la marca', fields: ['nombre'] }, filters: [ESTADO, { id: 'conLogo', label: 'Logo', type: 'select', options: [{ value: '1', label: 'Con logo' }, { value: '0', label: 'Sin logo' }] }],
   card: { title: 'nombre', thumb: 'imagen', meta: 'beneficios', fields: [] },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true },

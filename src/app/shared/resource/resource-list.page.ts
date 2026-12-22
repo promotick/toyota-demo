@@ -18,7 +18,7 @@ import { SelectComponent } from '@zonacards/ui/select';
 import { SkeletonComponent } from '@zonacards/ui/skeleton';
 import { StateComponent } from '@zonacards/ui/state';
 import {
-  CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, DataViewMode, FilterBarComponent, FilterMainDirective, RowActionsDirective, TableViewDirective,
+  CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, DataViewMode, FilterBarComponent, FilterMainDirective, FilterMoreDirective, RowActionsDirective, TableViewDirective,
   ZcColumn, ZcFilterChip, ZcSort,
 } from '@zonacards/ui/table';
 import { ToastService } from '@zonacards/ui/toast';
@@ -33,7 +33,7 @@ import { RemoteImageComponent } from '../ui/remote-image.component';
 import { ResourceApi } from './resource-api.service';
 import { FilterDef, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
 import { ResourcePanel } from './resource-panel';
-import { PAGE_SIZES, applyProgram, defaultFilters, parseQuery, parseRange, rangeText, toQueryParams } from './resource.util';
+import { PAGE_SIZES, applyProgram, defaultFilters, parseQuery, parseRange, previousQuery, rangeText, toQueryParams, variation } from './resource.util';
 import { StatusBadgeComponent } from './status-badge.component';
 import { ValueComponent, textOf } from './value.component';
 
@@ -45,7 +45,7 @@ import { ValueComponent, textOf } from './value.component';
   selector: 'app-resource-list',
   imports: [
     ...CARD, BadgeComponent, NgTemplateOutlet, RouterLink, RouterOutlet, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
-    SelectComponent, SkeletonComponent, StateComponent, CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, FilterBarComponent, FilterMainDirective,
+    SelectComponent, SkeletonComponent, StateComponent, CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, FilterBarComponent, FilterMainDirective, FilterMoreDirective,
     RowActionsDirective, TableViewDirective, TooltipDirective, RemoteImageComponent, StatusBadgeComponent, ValueComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -110,6 +110,21 @@ export class ResourceListPage {
     return d.recordsFiltered !== d.recordsTotal ? `${n} de ${this.fmt.number(d.recordsTotal)} ${plural}` : `${n} ${d.recordsFiltered === 1 ? singular : plural}`;
   });
 
+  // «Comparar con el periodo anterior»: vive en la URL como los filtros y no cambia el listado.
+  readonly comparing = computed(() => this.params().get('comparar') === 'si');
+  private readonly previous = computed(() => (this.comparing() ? previousQuery(this.def(), JSON.parse(this.filterKey()) as ResourceQuery) : null), { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  readonly before = this.api.list(this.def, () => this.previous()?.query);
+  readonly comparison = computed(() => {
+    const p = this.previous(); if (!p) return '';
+    const range = `${this.fmt.date(p.from)} – ${this.fmt.date(p.to)}`;
+    if (this.before.error()) return `No se pudo comparar con el periodo anterior (${range}).`;
+    if (!this.before.hasValue() || this.res.isLoading() || !this.res.hasValue()) return 'Comparando con el periodo anterior…';
+    const n = this.before.value().recordsFiltered; const v = variation(this.total(), n);
+    const { singular, plural } = this.def();
+    const change = v === null ? '' : v === 0 ? ' Sin variación.' : ` Ahora hay ${this.fmt.number(Math.abs(v))} % ${v > 0 ? 'más' : 'menos'}.`;
+    return `Periodo anterior (${range}): ${this.fmt.number(n)} ${n === 1 ? singular : plural}.${change}`;
+  });
+
   constructor() {
     effect(() => {
       if (!this.res.hasValue()) return;
@@ -137,9 +152,9 @@ export class ResourceListPage {
   /** Con el formulario abierto en el panel, la consulta cambia sin cerrarlo. */
   private get here() { return this.route.firstChild ?? this.route; }
   /** Cambia la consulta en la URL. Cambiar un filtro vuelve a la página 1. */
-  update(patch: Partial<ResourceQuery>, replace = false) {
+  update(patch: Partial<ResourceQuery>, replace = false, compare = this.comparing()) {
     const next = { ...this.query(), page: 1, ...patch };
-    void this.router.navigate([], { relativeTo: this.here, replaceUrl: replace, queryParams: toQueryParams(this.def(), next, this.today), queryParamsHandling: 'merge' });
+    void this.router.navigate([], { relativeTo: this.here, replaceUrl: replace, queryParams: { ...toQueryParams(this.def(), next, this.today), comparar: compare ? 'si' : null }, queryParamsHandling: 'merge' });
   }
   setView(v: DataViewMode) {
     const value = v === this.def().view ? null : v === 'table' ? 'tabla' : 'tarjetas';
@@ -162,14 +177,18 @@ export class ResourceListPage {
     const all = this.lookups.hasValue() ? this.lookups.value()[f.lookup] : undefined;
     return (all ?? []).map(o => ({ value: String(o.value), label: o.label }));
   }
-  rangeOf(f: FilterDef): DateRangeValue | null { return parseRange(this.query().filters[f.id]); }
+  rangeOf(f: FilterDef): DateRangeValue | null { const r = parseRange(this.query().filters[f.id]); return r && { ...r, compare: this.comparing() }; }
   setFilter(f: FilterDef, v: unknown) {
     const filters = { ...this.query().filters };
     const range = v as DateRangeValue | null;
     const text = f.type === 'daterange' ? (range ? rangeText(range.from, range.to) : '') : String(v ?? '');
     if (text) filters[f.id] = text; else delete filters[f.id];
-    this.update({ filters });
+    this.update({ filters }, false, f.type === 'daterange' ? !!range?.compare : this.comparing());
   }
+  /** Tres filtros a la vista; los demás, en «Más filtros». */
+  readonly mainFilters = computed(() => (this.def().filters ?? []).slice(0, 3));
+  readonly moreFilters = computed(() => (this.def().filters ?? []).slice(3));
+  readonly moreActive = computed(() => this.chips().filter(c => this.moreFilters().some(f => f.id === c.id)).length);
   readonly chips = computed<ZcFilterChip[]>(() => {
     const { filters } = this.query(); const base = defaultFilters(this.def(), this.today);
     return (this.def().filters ?? []).filter(f => filters[f.id] && filters[f.id] !== base[f.id]).map(f => {
@@ -183,7 +202,7 @@ export class ResourceListPage {
     delete filters[c.id];
     this.update({ filters });
   }
-  clearFilters() { this.search.set(''); this.update({ q: '', filters: {} }); }
+  clearFilters() { this.search.set(''); this.update({ q: '', filters: {} }, false, false); }
 
   // Orden: el menú (tarjetas) y los encabezados (tabla) comparten el estado de la URL.
   readonly sortItems = computed<ZcMenuItem[]>(() => this.def().columns.filter(c => c.sortable).flatMap(c => [false, true].map(desc => ({

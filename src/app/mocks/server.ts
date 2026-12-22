@@ -53,11 +53,14 @@ export class DemoServer {
     const s = this.scenario();
     if (s === 'error') return fail(500, 'Error simulado');
 
-    let m = /^\/(obtenerDashboard|obtenerGraficoVisitas)\/(\d{4}-\d{2})$/.exec(path);
+    let m = /^\/(obtenerDashboard|obtenerGraficoVisitas|obtenerDetalleDashboard)\/(\d{4}-\d{2})$/.exec(path);
     if (m && req.method === 'GET') {
       if (m[2] > this.db.today.slice(0, 7)) return fail(400, 'El mes no puede ser futuro.');
-      const d = this.db.dashboard(m[2]); const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-      return json(m[1] === 'obtenerGraficoVisitas' ? d : { participantes: sum(d.participantes), beneficios: sum(d.beneficios), visitas: sum(d.visitas) });
+      return json(m[1] === 'obtenerGraficoVisitas' ? this.db.daily(m[2]) : m[1] === 'obtenerDashboard' ? this.db.summary(m[2]) : this.db.breakdown(m[2]));
+    }
+    if (path === '/obtenerAvisosDashboard' && req.method === 'GET') {
+      const can = this.permissions(user); const off = this.program.modulos.desactivados;
+      return json(this.db.alerts(id => !off.includes(id) && !!can[id]?.includes('ver')));
     }
     m = /^\/opciones\/([a-z]+)$/.exec(path);
     if (m && req.method === 'GET') { const l = this.db.lookup(m[1]); return l ? json(l) : fail(404, 'La lista no existe.'); }
@@ -154,6 +157,7 @@ export class DemoServer {
     const match = (f: FilterDef, r: Rec) => {
       const v = r[f.field ?? f.id];
       if (f.type === 'daterange') { const x = parseRange(filters[f.id]); const d = String(v).slice(0, 10); return !x || (d >= x.from && d <= x.to); }
+      if (Array.isArray(v)) return v.map(String).includes(filters[f.id]);
       return (typeof v === 'boolean' ? (v ? '1' : '0') : String(v)) === filters[f.id];
     };
     const out = rows.filter(r => { if (!active.every(f => match(f, r))) return false; if (!words.length) return true; const hay = strip(def.search.fields.map(k => r[k]).join(' ')); return words.every(w => hay.includes(w)); });
@@ -230,18 +234,19 @@ export class DemoServer {
       if (!b) return { mensaje: `No existe un beneficio con ID ${m[1]}.` };
       return bytes > imagenMaxMb * 1024 * 1024 ? { mensaje: `Pesa más de ${imagenMaxMb} MB.` } : { b, key: KEYS[(m[2] ?? '').toLowerCase()] };
     };
+    const review = form.get('validar') === '1'; const okText = review ? 'Lista' : 'Actualizada';
     if (!archive) {
       const c = check(file.name, file.size);
       const mensaje = c.mensaje ?? ((await imageKind(file)) ? '' : 'No es una imagen JPG, PNG o WebP válida.');
-      if (!mensaje && c.b) { c.b[c.key] = await toDataUrl(file); this.db.save(); }
-      return json({ resultados: [{ archivo: file.name, ok: !mensaje, mensaje: mensaje || 'Actualizada' }] });
+      if (!mensaje && c.b && !review) { c.b[c.key] = await toDataUrl(file); this.db.save(); }
+      return json({ resultados: [{ archivo: file.name, ok: !mensaje, mensaje: mensaje || okText }], guardado: !review });
     }
     if (!comprimidos.some(x => file.name.toLowerCase().endsWith(x))) return fail(422, `Usa un archivo ${comprimidos.join(' o ')}.`);
     if (file.size > comprimidoMaxMb * 1024 * 1024) return fail(413, `El comprimido pesa más de ${comprimidoMaxMb} MB.`);
     const entries = listArchive(new Uint8Array(await file.arrayBuffer()));
     if (!entries) return fail(422, 'No pudimos abrir el comprimido. Vuelve a crearlo e inténtalo de nuevo.');
     if (!entries.length) return fail(422, 'El comprimido está vacío.');
-    return json({ resultados: entries.map(e => { const c = check(e.nombre, e.bytes); return { archivo: e.nombre, ok: !c.mensaje, mensaje: c.mensaje ?? 'Actualizada' }; }) });
+    return json({ resultados: entries.map(e => { const c = check(e.nombre, e.bytes); return { archivo: e.nombre, ok: !c.mensaje, mensaje: c.mensaje ?? okText }; }), guardado: !review });
   }
 
   // ---- Importaciones ----
@@ -261,10 +266,11 @@ export class DemoServer {
       if (bad) errores.push({ fila: r.row, ...bad }); else good.push(values);
     }
     if (!res.rows.length) return fail(422, 'El archivo no tiene filas con datos.');
+    const review = form.get('validar') === '1';
     let id = this.db.nextId(table);
-    for (const v of good) this.db.tables[table].push({ id: id++, ...this.fromImport(module, v) } as Rec);
+    if (!review) for (const v of good) this.db.tables[table].push({ id: id++, ...this.fromImport(module, v) } as Rec);
     this.lastErrors.set(module, errores); this.db.save();
-    return json({ total: res.rows.length, correctos: good.length, conError: errores.length, errores: errores.slice(0, 200) });
+    return json({ total: res.rows.length, correctos: good.length, conError: errores.length, errores: errores.slice(0, 200), guardado: !review });
   }
   private rowProblem(module: string, def: ResourceDef, table: keyof Tables, cols: readonly ImportColumn[], v: Record<string, unknown>): { columna: string; mensaje: string } | null {
     for (const c of cols) {

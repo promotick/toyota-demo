@@ -3,9 +3,10 @@ import { moduleForUrl } from '../../core/access/modules';
 import { safeReturnUrl } from '../../core/auth/guards';
 import { ProgramConfig, programConfigErrors } from '../../core/config/program-config';
 import { RESOURCES } from '../../features/registry';
+import { ALERTS, busiestDay, change, rate } from '../../features/dashboard/dashboard.model';
 import { BENEFICIOS } from '../../features/beneficios/beneficios.def';
 import { bodyProblems, buildForm, isWebUrl } from './form-builder';
-import { applyProgram, formFields, monthsAgo, parseQuery, parseRange, toExportParams, toQueryParams } from './resource.util';
+import { applyProgram, formFields, monthsAgo, parseQuery, parseRange, previousQuery, toExportParams, toQueryParams, variation } from './resource.util';
 import toyota from '../../../../public/config/program.json';
 import ejemplo from '../../../../public/config/programs/ejemplo.json';
 
@@ -22,7 +23,6 @@ describe('definiciones de recursos', () => {
       // Estructura de la tarjeta: sin ID y sin un dato suelto.
       expect(fields).not.toContain('id'); expect(fields.length % 2).toBe(0);
       expect(d.columns.find(c => c.id === d.sort.id) ?? { sortable: true }).toBeTruthy();
-      expect((d.filters ?? []).length).toBeLessThanOrEqual(3);
       const ids = formFields(d).map(f => f.id);
       expect(new Set(ids).size).toBe(ids.length);
       for (const r of d.form?.rules ?? []) expect(ids).toContain(r.field);
@@ -51,6 +51,36 @@ describe('consulta en la URL', () => {
     expect(monthsAgo('2026-01-15', 1)).toBe('2025-12-15');
     expect(parseRange('2026-02-01~2026-01-01')).toBeNull();
     expect(parseRange('2026-02-30~2026-03-01')).toBeNull();
+  });
+});
+
+describe('comparar con el periodo anterior', () => {
+  const def = RESOURCES.find(r => r.module === 'reporte-consumos')!;
+  it('usa los mismos días justo antes y conserva los demás filtros', () => {
+    const q = parseQuery(def, k => (({ 'f.periodo': '2026-12-01~2026-12-10', q: 'latte' }) as Record<string, string>)[k] ?? null, '2026-12-22');
+    const p = previousQuery(def, q)!;
+    expect([p.from, p.to]).toEqual(['2026-11-21', '2026-11-30']);
+    expect(p.query).toMatchObject({ q: 'latte', page: 1, size: 1, filters: { periodo: '2026-11-21~2026-11-30' } });
+    expect(q.filters['periodo']).toBe('2026-12-01~2026-12-10');
+  });
+  it('sin periodo no compara y sin base no inventa un porcentaje', () => {
+    expect(previousQuery(BENEFICIOS, parseQuery(BENEFICIOS, () => null, '2026-12-22'))).toBeNull();
+    expect([variation(150, 100), variation(50, 100), variation(5, 0)]).toEqual([50, -50, null]);
+  });
+});
+
+describe('dashboard', () => {
+  it('los avisos usan filtros que el listado reconoce', () => {
+    for (const a of Object.values(ALERTS)) {
+      const def = RESOURCES.find(r => r.module === a.module)!;
+      expect(toQueryParams(def, parseQuery(def, k => a.query[k] ?? null, '2026-12-22'), '2026-12-22')).toMatchObject(a.query);
+    }
+  });
+  it('variación, tasa y día con más visitas en promedio', () => {
+    expect([change(110, 100), change(1, 3), change(5, 0), rate(1, 0)]).toEqual([10, -66.7, null, 0]);
+    // Diciembre 2026 empieza martes: del 1 al 8 hay dos martes y un sábado. 10 visitas en dos martes promedian menos que 8 en un sábado.
+    const rows = Array.from({ length: 7 }, () => [0]); rows[1] = [10]; rows[5] = [8];
+    expect(busiestDay(rows, '2026-12', 8)).toBe('sábado'); expect(busiestDay(rows.map(() => [0]), '2026-12', 8)).toBeNull();
   });
 });
 

@@ -107,13 +107,34 @@ test('la descarga de Excel es un archivo real', async ({ page }) => {
   const chunks: Buffer[] = []; for await (const c of await file.createReadStream()) chunks.push(c as Buffer);
   expect(Buffer.concat(chunks).subarray(0, 2).toString()).toBe('PK');
 });
-test('importar Excel: guarda las filas buenas y lista las malas', async ({ page }) => {
+test('importar Excel: revisa, no guarda hasta confirmar y lista las malas', async ({ page }) => {
   await login(page, 'Administrador', '/administracion/vin/importar');
   const x = toXlsx([['VIN *', 'ID catálogo *'], ['JTDBR32E720123456', 1], ['CORTO', 1]]);
   const buffer = Buffer.from(x instanceof Blob ? await x.arrayBuffer() : (x as Uint8Array));
-  await page.locator('input[type=file]').setInputFiles({ name: 'vin.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
-  await expect(page.getByText('Fila 3').or(page.getByRole('cell', { name: '3', exact: true })).first()).toBeVisible();
+  const choose = () => page.locator('input[type=file]').setInputFiles({ name: 'vin.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
+  await choose();
+  await expect(page.getByText('1 fila lista para importar, 1 con errores')).toBeVisible();
+  await expect(page.getByRole('cell', { name: '3', exact: true }).or(page.getByText('Fila 3')).first()).toBeVisible();
+  // Salir sin confirmar avisa; cancelar descarta el archivo.
+  await page.getByRole('navigation').getByRole('link', { name: 'VIN', exact: true }).first().click();
+  await page.getByRole('alertdialog').getByRole('button').first().click();
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(page.getByText('vin.xlsx')).toHaveCount(0);
+  await page.goto('/administracion/vin?q=JTDBR32E720123456'); await expect(page.getByText('0 de 160 VIN').first()).toBeVisible();
+  await page.goto('/administracion/vin/importar'); await choose();
+  await page.getByRole('button', { name: 'Importar 1 fila' }).click();
+  await expect(page.getByText('1 fila importada, 1 con errores')).toBeVisible();
   await page.goto('/administracion/vin?q=JTDBR32E720123456'); await expect(page.getByText('1 de 161 VIN').first()).toBeVisible();
+});
+test('cargar imágenes: quitar un archivo lo saca de la revisión y se guarda al confirmar', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/carga-imagenes');
+  const img = (name: string) => ({ name, mimeType: 'image/png', buffer: PNG });
+  await page.locator('input[type=file]').setInputFiles([img('1.png'), img('2.png'), img('999.png')]);
+  await expect(page.getByText('2 imágenes listas, 1 con errores')).toBeVisible();
+  await page.getByRole('button', { name: /Quitar.*2\.png/ }).click();
+  await expect(page.getByText('1 imagen lista, 1 con errores')).toBeVisible();
+  await page.getByRole('button', { name: 'Actualizar 1 imagen' }).click();
+  await expect(page.getByText('1 imagen actualizada, 1 con errores')).toBeVisible();
 });
 test('estados: vacío y error con reintento', async ({ page, problems }) => {
   await login(page, 'Administrador');
@@ -131,4 +152,37 @@ test('quitar un permiso cambia el menú de ese rol', async ({ page }) => {
   await expect(h1(page)).toHaveText('Ingresar');
   await page.getByRole('button', { name: 'Marketing', exact: true }).click(); await expect(page).toHaveURL(/dashboard/);
   await page.goto('/beneficios/marcas'); await expect(page.getByText('No tienes acceso a esta página')).toBeVisible();
+});
+test('comparar con el periodo anterior muestra la diferencia y se puede quitar', async ({ page }) => {
+  await login(page, 'Administrador', '/reportes/consumos');
+  const period = page.getByRole('main').getByLabel('Periodo').first(); const line = page.getByText(/^Periodo anterior \(/);
+  const compare = async () => { await period.click(); await page.getByText('Comparar con').click(); await page.getByRole('button', { name: 'Aplicar' }).click(); };
+  await compare();
+  await expect(line).toHaveText(/: [\d,.]+ registros?\.( Ahora hay \d+ % (más|menos)\.| Sin variación\.)?$/);
+  await expect(page).toHaveURL(/comparar=si/);
+  await page.reload(); await expect(line).toBeVisible();
+  await compare();
+  await expect(line).toHaveCount(0); await expect(page).not.toHaveURL(/comparar/);
+});
+test('si el Dashboard no carga, no afirma que no hubo visitas', async ({ page, problems }) => {
+  await login(page, 'Administrador');
+  await page.goto('/dashboard?escenario=error');
+  await expect(page.getByText('No se pudo cargar el gráfico')).toBeVisible();
+  await expect(page.getByText(/^Sin visitas/)).toHaveCount(0);
+  problems.length = 0; // el 500 es el que se provocó
+});
+test('Dashboard: el indicador cambia el gráfico y un aviso abre su listado filtrado', async ({ page }) => {
+  await login(page, 'Administrador', '/dashboard');
+  await page.getByRole('button', { name: /^Descuento otorgado/ }).click();
+  await expect(page).toHaveURL(/ver=descuento/);
+  await expect(page.getByText(/^Descuento otorgado: .* que en el mismo tramo de/).first()).toBeVisible();
+  const alert = page.getByRole('link', { name: /campañas? terminan? en 30 días/ }); const n = (await alert.innerText()).match(/\d+/)![0];
+  await alert.click();
+  await expect(page).toHaveURL(/f\.situacion=por-vencer/); await expect(page.getByText(`${n} de 26 beneficios`).first()).toBeVisible();
+});
+test('Dashboard: los canjes se agrupan por categoría o catálogo', async ({ page }) => {
+  await login(page, 'Consulta', '/dashboard');
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await page.getByRole('radio', { name: 'Catálogo' }).click();
+  await expect(page.getByText('Beneficios canjeados por catálogo del participante')).toBeVisible();
 });

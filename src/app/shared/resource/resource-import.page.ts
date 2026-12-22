@@ -6,24 +6,26 @@ import { MIME, bulkTemplate, downloadBlob, injectTranslate, toXlsxSheets } from 
 import { FileUploadComponent, UploadAdded, UploadItem } from '@zonacards/ui/file-upload';
 import { IconComponent } from '@zonacards/ui/icon';
 import { PageHeaderComponent } from '@zonacards/ui/page-header';
+import { HasUnsavedChanges } from '@zonacards/ui/unsaved';
 import { DataTableComponent, ZcColumn } from '@zonacards/ui/table';
 import { ToastService } from '@zonacards/ui/toast';
 import { moduleById, routeOf } from '../../core/access/modules';
 import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
+import { FormatService } from '../../core/format/format.service';
 import { AppError, errorMessage } from '../../core/http/app-error';
 import { ResourceApi } from './resource-api.service';
 import { ImportRowError, ImportSummary, LookupName, ResourceDef } from './resource.model';
 import { applyProgram } from './resource.util';
 
-/** Carga por Excel: plantilla con instrucciones, listas de IDs, subida y resumen con los errores por fila. */
+/** Carga por Excel: plantilla con instrucciones, listas de IDs, revisión del archivo y, solo al confirmar, importación. */
 @Component({
   selector: 'app-resource-import',
   imports: [RouterLink, AlertComponent, ButtonDirective, DataTableComponent, FileUploadComponent, IconComponent, PageHeaderComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="mx-auto grid w-full max-w-(--content-narrow) grid-cols-[minmax(0,1fr)] gap-6">
-      <zc-page-header [title]="own() ? def().titulo : 'Importar ' + def().plural" [crumbs]="crumbs()" subtitle="Sube un Excel. Las filas correctas se guardan y las demás se explican una por una." [live]="false" />
+      <zc-page-header [title]="own() ? def().titulo : 'Importar ' + def().plural" [crumbs]="crumbs()" subtitle="Sube un Excel, revisa el resultado y confirma. Nada se guarda antes." [live]="false" />
 
       <section class="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="paso1">
         <h2 id="paso1" class="text-title-sm font-semibold">1. Prepara el archivo</h2>
@@ -42,24 +44,39 @@ import { applyProgram } from './resource.util';
       </section>
 
       <div class="grid grid-cols-[minmax(0,1fr)] gap-4" aria-live="polite">
-        @if (failure()) { <zc-alert tone="danger" title="No se pudo importar">{{ failure() }}</zc-alert> }
+        @if (failure()) { <zc-alert tone="danger" [title]="summary() ? 'No se pudo importar' : 'No se pudo revisar el archivo'">{{ failure() }}</zc-alert> }
         @if (summary(); as s) {
-          <zc-alert [tone]="s.conError ? (s.correctos ? 'warning' : 'danger') : 'success'" [title]="headline()">
-            {{ s.conError ? 'Corrige esas filas en tu archivo y vuelve a subir solo las que faltan.' : 'Todo el archivo se guardó.' }}
-            @if (s.conError) { <button zcAlertAction zcButton variant="outline" size="sm" (click)="errors()">Descargar errores</button> }
-            @if (canSeeList()) { <a zcAlertAction zcButton variant="outline" size="sm" [routerLink]="listLink()">Ver {{ listName() }}</a> }
-          </zc-alert>
+          @if (s.guardado) {
+            <zc-alert [tone]="s.conError ? (s.correctos ? 'warning' : 'danger') : 'success'" [title]="headline()">
+              {{ s.conError ? 'Corrige las demás en tu archivo y vuelve a subir solo esas.' : 'Todo el archivo se guardó.' }}
+              @if (s.conError) { <button zcAlertAction zcButton variant="outline" size="sm" (click)="errors()">Descargar errores</button> }
+              @if (canSeeList()) { <a zcAlertAction zcButton variant="outline" size="sm" [routerLink]="listLink()">Ver {{ listName() }}</a> }
+            </zc-alert>
+          } @else {
+            <section class="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="paso3">
+              <h2 id="paso3" class="text-title-sm font-semibold">3. Revisa y confirma</h2>
+              <zc-alert [tone]="s.conError ? (s.correctos ? 'warning' : 'danger') : 'info'" [title]="headline()">
+                {{ s.correctos ? (s.conError ? 'Aún no se guardó nada. Puedes importar las correctas o cancelar y corregir el archivo.' : 'Aún no se guardó nada.') : 'No hay filas para importar. Corrige el archivo y vuelve a subirlo.' }}
+                @if (s.conError) { <button zcAlertAction zcButton variant="outline" size="sm" (click)="errors()">Descargar errores</button> }
+              </zc-alert>
+              <div class="flex flex-wrap justify-end gap-2">
+                <button zcButton variant="outline" [disabled]="saving()" (click)="cancel()">{{ s.correctos ? 'Cancelar' : 'Quitar archivo' }}</button>
+                @if (s.correctos) { <button zcButton [loading]="saving()" (click)="confirm()">Importar {{ rows(s.correctos) }}</button> }
+              </div>
+            </section>
+          }
           @if (s.errores.length) { <zc-data-table caption="Filas con errores" [data]="s.errores" [columns]="errorColumns" [rowId]="errorId" [toolbar]="false" /> }
         }
       </div>
     </div>`,
 })
-export class ResourceImportPage {
+export class ResourceImportPage implements HasUnsavedChanges {
   private readonly api = inject(ResourceApi);
   private readonly toast = inject(ToastService);
   private readonly session = inject(SessionService);
   private readonly program = inject(PROGRAM);
   private readonly t = injectTranslate();
+  private readonly fmt = inject(FormatService);
   readonly maxMb = this.program.archivos.excelMaxMb;
   readonly resourceDef = input.required<ResourceDef>();
   /** La carga es un módulo propio del menú (Carga de participantes): no cuelga de un listado con su mismo permiso. */
@@ -72,20 +89,34 @@ export class ResourceImportPage {
   readonly canSeeList = computed(() => this.session.can(this.target().id));
   readonly crumbs = computed(() => (this.own() ? [] : [{ label: 'Inicio', link: '/' }, { label: this.def().titulo, link: this.listLink() }, { label: 'Importar' }]));
 
+  readonly rows = (n: number) => `${this.fmt.number(n)} ${n === 1 ? 'fila' : 'filas'}`;
   readonly items = signal<UploadItem[]>([]);
+  private readonly file = signal<UploadAdded | null>(null);
+  readonly saving = signal(false);
   readonly summary = signal<ImportSummary | null>(null);
   readonly failure = signal('');
   readonly headline = computed(() => {
     const s = this.summary(); if (!s) return '';
-    const ok = `${s.correctos} ${s.correctos === 1 ? 'fila importada' : 'filas importadas'}`;
-    return s.conError ? `${ok}, ${s.conError} con errores` : ok;
+    const one = s.correctos === 1;
+    const ok = `${this.rows(s.correctos)} ${s.guardado ? (one ? 'importada' : 'importadas') : (one ? 'lista para importar' : 'listas para importar')}`;
+    return s.conError ? `${ok}, ${this.fmt.number(s.conError)} con errores` : ok;
   });
   readonly errorColumns: ZcColumn<ImportRowError>[] = [
     { id: 'fila', header: 'Fila', value: e => e.fila, align: 'end' }, { id: 'columna', header: 'Columna', value: e => e.columna }, { id: 'mensaje', header: 'Qué corregir', value: e => e.mensaje, grow: true },
   ];
   readonly errorId = (e: ImportRowError) => `${e.fila}-${e.columna}`;
 
-  onItems(list: UploadItem[]) { this.items.set(list.slice(-1)); }
+  /** Un archivo revisado y sin confirmar se perdería al salir. */
+  hasUnsavedChanges() { const s = this.summary(); return this.session.active() && !this.saving() && !!s && !s.guardado && s.correctos > 0; }
+  /** Un solo archivo a la vez. Quitarlo descarta su revisión; mientras se importa no se puede cambiar. */
+  onItems(list: UploadItem[]) {
+    if (this.saving()) { this.items.update(l => [...l]); return; }
+    const next = list.slice(-1);
+    if (next[0]?.id !== this.file()?.id) this.reset();
+    this.items.set(next);
+  }
+  private reset() { this.file.set(null); this.summary.set(null); this.failure.set(''); }
+  cancel() { this.reset(); this.items.set([]); }
   template() {
     const i = this.def().importer; if (!i) return;
     const l = (k: string) => this.t('mol.importar.plantilla.' + k);
@@ -98,18 +129,31 @@ export class ResourceImportPage {
       downloadBlob(toXlsxSheets([{ name: label, rows: [['ID', 'Nombre'], ...rows.map(r => [r.value, r.label])] }]), MIME.xlsx, `lista-${name}.xlsx`);
     } catch (e) { this.toast.error('No se pudo descargar', { text: errorMessage(e) }); }
   }
-  async upload(added: UploadAdded[]) {
-    const last = added.at(-1); if (!last) return;
-    this.summary.set(null); this.failure.set('');
-    const mark = (patch: Partial<UploadItem>) => this.items.update(l => l.map(i => (i.id === last.id ? { ...i, ...patch } : i)));
-    mark({ status: 'uploading', progress: 50 });
+  /** Al elegir el archivo solo se revisa. */
+  upload(added: UploadAdded[]) {
+    const last = added.at(-1); if (!last || this.saving()) return;
+    this.reset(); this.file.set(last);
+    return this.send(last, true);
+  }
+  async confirm() {
+    const f = this.file(); if (!f || this.saving()) return;
+    this.saving.set(true);
+    try { await this.send(f, false); } finally { this.saving.set(false); }
+  }
+  private async send(f: UploadAdded, review: boolean) {
+    const mark = (patch: Partial<UploadItem>) => this.items.update(l => l.map(i => (i.id === f.id ? { ...i, ...patch } : i)));
+    this.failure.set(''); mark({ status: 'uploading', progress: 50, message: undefined });
     try {
-      const s = await this.api.importXlsx(this.def(), last.file);
+      const r = await this.api.importXlsx(this.def(), f.file, review);
+      if (this.file() !== f) return; // se quitó o se cambió mientras se revisaba
+      // Solo un «guardado: false» explícito es una revisión: así nunca se ofrece importar dos veces.
+      const s = { ...r, guardado: r.guardado !== false };
       this.summary.set(s);
-      mark({ status: s.correctos ? 'done' : 'error', progress: 100, message: `${s.correctos} de ${s.total} filas` });
+      mark({ status: s.correctos ? 'done' : 'error', progress: 100, message: `${this.fmt.number(s.correctos)} de ${this.rows(s.total)}` });
     } catch (e) {
+      if (this.file() !== f) return;
       this.failure.set(errorMessage(e) + (e instanceof AppError && e.reference ? ` Ref. ${e.reference}` : ''));
-      mark({ status: 'error', message: 'No se importó' });
+      mark({ status: 'error', message: review ? 'No se pudo revisar' : 'No se importó' });
     }
   }
   async errors() { try { await this.api.importErrors(this.def()); } catch (e) { this.toast.error('No se pudo descargar', { text: errorMessage(e) }); } }

@@ -1,3 +1,5 @@
+import { moduleById } from '../core/access/modules';
+import { ALERTS } from '../features/dashboard/dashboard.model';
 import { toXlsx } from '@zonacards/ui/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MODULES } from '../core/access/modules';
@@ -98,6 +100,37 @@ describe('datos', () => {
     const g = (await call('GET', `/obtenerGraficoVisitas/${m}`)).data;
     expect(g.beneficios.reduce((a: number, b: number) => a + b, 0)).toBe(d.beneficios);
     expect(g.beneficios.slice(0, 28).reduce((a: number, b: number) => a + b, 0)).toBe(r.recordsFiltered);
+  });
+  it('el dashboard compara el mismo tramo y sus partes cuadran', async () => {
+    const today = new DemoDb('America/Lima', store).today; const m = today.slice(0, 7);
+    const t = (await call('GET', `/obtenerDashboard/${m}`)).data; const g = (await call('GET', `/obtenerGraficoVisitas/${m}`)).data; const d = (await call('GET', `/obtenerDetalleDashboard/${m}`)).data;
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    expect(Number(t.anterior.hasta.slice(8))).toBeLessThanOrEqual(Number(today.slice(8)) === new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 0)).getUTCDate() ? 31 : Number(today.slice(8)));
+    for (const k of ['visitas', 'beneficios', 'participantes']) expect(sum(g[k])).toBe(t[k]);
+    expect(sum(g.descuento)).toBeCloseTo(t.descuento, 1); expect(g.anterior.visitas.length).toBeLessThanOrEqual(g.dias.length);
+    expect(sum(d.categorias.map((x: any) => x.canjes))).toBe(t.beneficios); expect(sum(d.catalogos.map((x: any) => x.canjes))).toBe(t.beneficios); expect(sum(d.horas.dias.flat())).toBe(t.visitas);
+    expect(d.embudo.visitaron).toBe(t.activos); expect(d.embudo.canjearon).toBeLessThanOrEqual(d.embudo.visitaron); expect(d.embudo.visitaron).toBeLessThanOrEqual(d.embudo.registrados);
+  });
+  it('cada aviso tiene el mismo número que el listado que abre y respeta el rol', async () => {
+    const alerts = (await call('GET', '/obtenerAvisosDashboard')).data as { tipo: string; total: number }[];
+    expect(alerts.length).toBe(4);
+    for (const a of alerts) {
+      const x = ALERTS[a.tipo]; const filtros = Object.fromEntries(Object.entries(x.query).map(([k, v]) => [k.slice(2), v]));
+      expect((await call('POST', `${moduleById(x.module).path}/listar`, { start: 0, length: 1, filtros })).data.recordsFiltered).toBe(a.total);
+    }
+  });
+  it('con validar=1 revisa el Excel y las imágenes sin guardar', async () => {
+    const count = async () => (await call('POST', '/administracion/vin/listar', { start: 0, length: 1, filtros: {} })).data.recordsTotal;
+    const file = () => { const f = new FormData(); f.append('excelfile', new File([toXlsx([['VIN *', 'ID catálogo *'], ['JTDBR32E720123499', 1], ['CORTO', 1]])], 'a.xlsx')); return f; };
+    const before = await count(); const review = file(); review.append('validar', '1');
+    expect((await call('POST', '/administracion/vin/subir-excel', review)).data).toMatchObject({ correctos: 1, conError: 1, guardado: false });
+    expect(await count()).toBe(before);
+    expect((await call('POST', '/administracion/vin/subir-excel', file())).data).toMatchObject({ correctos: 1, conError: 1, guardado: true });
+    expect(await count()).toBe(before + 1);
+    const imagen = async () => (await call('GET', '/beneficios/1')).data.imagen; const old = await imagen();
+    const img = new FormData(); img.append('archivo', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], '1.png')); img.append('validar', '1');
+    expect((await call('POST', '/beneficios/carga-imagenes/cargar-archivo-imagen', img)).data).toMatchObject({ resultados: [{ ok: true, mensaje: 'Lista' }], guardado: false });
+    expect(await imagen()).toBe(old);
   });
   it('importa las filas buenas y explica las malas', async () => {
     const file = async (rows: (string | number)[][]) => { const f = new FormData(); f.append('excelfile', new File([toXlsx(rows)], 'a.xlsx')); return f; };

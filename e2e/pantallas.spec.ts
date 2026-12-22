@@ -13,7 +13,11 @@ for (const v of VIEWS) for (const [i, list] of [0, 1, 2, 3].map(n => SCREENS.sli
     for (const url of list) {
       await page.goto(url);
       await expect(page.locator('h1')).toHaveCount(1);
-      await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
+      // Los gráficos se cargan al verse: se recorre la página para revisarlos también.
+      await expect(async () => {
+        await page.evaluate(async () => { for (let y = 0; y <= document.documentElement.scrollHeight; y += innerHeight / 2) { scrollTo(0, y); await new Promise(r => setTimeout(r, 30)); } scrollTo(0, 0); });
+        await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 1000 });
+      }).toPass({ timeout: 15000 });
       expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${url}: desborde`).toBeLessThanOrEqual(0);
       const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
       expect.soft(violations.map(x => `${x.id}: ${x.nodes.slice(0, 2).map(n => n.html.slice(0, 160)).join(' | ')}`), url).toEqual([]);

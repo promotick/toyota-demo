@@ -155,4 +155,5 @@ export interface ResourceQuery {
 export interface ListResponse { data: Row[]; recordsTotal: number; recordsFiltered: number }
 
 export interface ImportRowError { fila: number; columna: string; mensaje: string }
-export interface ImportSummary { total: number; correctos: number; conError: number; errores: ImportRowError[] }
+/** `guardado` es false solo cuando fue una revisión (`validar=1`). */
+export interface ImportSummary { total: number; correctos: number; conError: number; errores: ImportRowError[]; guardado: boolean }

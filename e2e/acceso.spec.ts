@@ -37,3 +37,11 @@ test('otro programa con la misma compilación', async ({ page }) => {
   await page.goto('/participantes/lista'); await expect(h1(page)).toBeVisible();
   await expect(page.getByText('Toyota')).toHaveCount(0);
 });
+test('cierra sesión desde el Dashboard', async ({ page }) => {
+  await login(page, 'Administrador');
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.getByRole('button', { name: /Alex Rivas/ }).click();
+  await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+  await expect(page).toHaveURL(/ingresar/);
+  await page.goto('/dashboard'); await expect(page).toHaveURL(/ingresar/);
+});

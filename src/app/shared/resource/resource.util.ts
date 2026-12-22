@@ -1,4 +1,5 @@
 import { isIsoDate } from '@zonacards/ui/core';
+import { previousRange } from '@zonacards/ui/date-range';
 import { moduleById } from '../../core/access/modules';
 import { ProgramConfig } from '../../core/config/program-config';
 import { FieldDef, ResourceDef, ResourceEndpoints, ResourceQuery } from './resource.model';
@@ -56,6 +57,16 @@ export function parseRange(v: string | undefined): { from: string; to: string } 
   const [from, to] = (v ?? '').split('~');
   return realDate(from) && realDate(to) && from <= to ? { from, to } : null;
 }
+
+/** La misma consulta en el periodo anterior de igual duración. Solo interesa el total: pide una fila. */
+export function previousQuery(def: ResourceDef, q: ResourceQuery): { query: ResourceQuery; from: string; to: string } | null {
+  const f = def.filters?.find(x => x.type === 'daterange'); const r = f && parseRange(q.filters[f.id]);
+  if (!f || !r) return null;
+  const [from, to] = previousRange(r.from, r.to);
+  return { query: { ...q, filters: { ...q.filters, [f.id]: rangeText(from, to) }, page: 1, size: 1 }, from, to };
+}
+/** Variación en %, redondeada. Sin base (0 antes) no hay porcentaje que decir. */
+export const variation = (now: number, before: number): number | null => (before ? Math.round(((now - before) / before) * 100) : null);
 
 export function defaultFilters(def: ResourceDef, today: string): Record<string, string> {
   const out: Record<string, string> = {};
