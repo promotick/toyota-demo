@@ -25,7 +25,7 @@ import { FieldDef } from './resource.model';
     @let f = field();
     @let c = control();
     @if (f.type === 'switch') {
-      <div class="grid min-w-0 gap-1 md:pt-6">
+      <div class="grid min-w-0 gap-1" [class.md:pt-6]="beside()">
         <zc-switch [formControl]="$any(c)" [description]="f.hint ?? ''">{{ f.label }}</zc-switch>
         @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
       </div>
@@ -34,7 +34,7 @@ import { FieldDef } from './resource.model';
     } @else if (f.type === 'permissions') {
       <app-permissions-field #perm [error]="error()" [formControl]="$any(c)" />
     } @else {
-      <zc-field [label]="f.label" [hint]="hint()" [required]="!!f.required" [error]="error()" [counter]="counter()">
+      <zc-field [class]="hint() || error() || counter() ? '' : '[&>p]:-mt-2 [&>p]:min-h-0'" [label]="f.label" [hint]="hint()" [required]="!!f.required" [error]="error()" [counter]="counter()">
         @switch (f.type) {
           @case ('textarea') { <textarea zcInput rows="4" [formControl]="$any(c)" [attr.maxlength]="f.maxLength ?? null"></textarea> }
           @case ('select') { <zc-select [options]="options()" [placeholder]="loading() ? 'Cargando…' : 'Elige una opción'" [invalid]="!!error()" [formControl]="$any(c)" /> }
@@ -56,6 +56,8 @@ export class ResourceFieldComponent implements OnInit {
   readonly maxInt = Number.MAX_SAFE_INTEGER;
   readonly field = input.required<FieldDef>();
   readonly control = input.required<FormControl<unknown>>();
+  /** Interruptor en la misma fila que un campo con etiqueta: baja para quedar a la altura del control. */
+  readonly beside = input(false);
   private readonly lookup = inject(ResourceApi).lookup(() => this.field().lookup);
   readonly loading = computed(() => this.lookup.isLoading());
   readonly options = computed<ZcOption<unknown>[]>(() => (this.field().lookup ? (this.lookup.hasValue() ? this.lookup.value() : []) : this.field().options ?? []).map(o => ({ value: o.value, label: o.label })));
@@ -63,6 +65,7 @@ export class ResourceFieldComponent implements OnInit {
 
   private readonly message = signal<Signal<string | null>>(signal(null));
   readonly error = computed(() => this.message()());
+  // zc-field reserva una línea para su mensaje; sin mensaje, esa línea se cierra para no dejar huecos.
   readonly length = signal(0);
   readonly counter = computed(() => (this.field().type === 'textarea' && this.field().maxLength ? `${this.length()}/${this.field().maxLength}` : null));
 

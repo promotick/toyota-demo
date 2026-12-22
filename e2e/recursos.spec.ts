@@ -28,6 +28,18 @@ test('crear, buscar, editar y desactivar una marca', async ({ page }) => {
   await expect(page.getByRole('cell', { name: 'Inactivo' })).toBeVisible();
   await page.reload(); await expect(page.getByRole('cell', { name: 'Inactivo' })).toBeVisible();
 });
+test('abrir un registro muestra su detalle y desde ahí se edita', async ({ page }) => {
+  await login(page, 'Administrador', '/administracion/banners');
+  await page.getByRole('button', { name: 'Ver detalle de banner Cuida tu auto' }).click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByRole('heading', { name: 'Cuida tu auto' })).toBeVisible();
+  await expect(page).toHaveURL(/banners$/);
+  await panel.getByRole('link', { name: 'Editar banner' }).click();
+  await expect(page).toHaveURL(/banners\/3$/);
+  await page.goto('/beneficios/marcas');
+  await page.getByRole('cell').getByRole('button', { name: 'Brasa Norte', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Editar marca' })).toBeVisible();
+});
 test('un archivo que no es imagen se rechaza aunque diga .png', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas/registrar');
   await page.locator('input[type=file]').setInputFiles({ name: 'falso.png', mimeType: 'image/png', buffer: Buffer.from('<script>alert(1)</script>') });

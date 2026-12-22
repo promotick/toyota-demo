@@ -29,8 +29,8 @@ let seq = 0;
         <zc-file-upload [label]="'Subir ' + label()" accept=".jpg,.jpeg,.png,.webp" [maxMb]="maxMb" [items]="items()" (itemsChange)="items.set($event)" (added)="pick($event)" />
       </div>
     }
-    <p [id]="messageId" class="flex min-h-5 items-start gap-1.5 text-caption leading-5" [class]="message() ? 'text-danger' : 'text-muted'" aria-live="polite">
-      @if (message()) { <zc-icon name="s:danger-circle" [size]="16" class="mt-0.5 shrink-0" />{{ message() }} } @else { {{ hint() }} }
+    <p [id]="messageId" class="flex items-start gap-1.5 text-caption leading-5" [class]="message() ? 'min-h-5 text-danger' : hint() ? 'min-h-5 text-muted' : '-mt-1.5'" aria-live="polite">
+      @if (message()) { <zc-icon name="s:danger-circle" [size]="16" class="mt-0.5 shrink-0" />{{ message() }} } @else if (hint()) { {{ hint() }} }
     </p>`,
 })
 export class ImageFieldComponent implements ControlValueAccessor {

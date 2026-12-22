@@ -71,11 +71,7 @@
           @for (c of def().columns; track c.id) {
             <ng-template [zcCell]="c.id" [zcCellOf]="items()" let-r>
               @if (c.id === def().card.title) {
-                @if (editable()) {
-                  <a [routerLink]="nameLink(r)" class="block max-w-[260px] truncate font-medium text-fg no-underline hover:underline" [title]="nameOf(r)">{{ nameOf(r) }}</a>
-                } @else {
-                  <button type="button" class="block max-w-[260px] cursor-pointer truncate text-left font-medium hover:underline" [title]="nameOf(r)" (click)="openDetail(r)">{{ nameOf(r) }}</button>
-                }
+                <button type="button" class="block max-w-[260px] cursor-pointer truncate text-left font-medium hover:underline" [title]="nameOf(r)" (click)="openDetail(r)">{{ nameOf(r) }}</button>
               } @else { <app-value [column]="c" [value]="r[c.id]" [clamp]="true" /> }
             </ng-template>
           }
@@ -96,9 +92,10 @@
 </ng-template>
 
 <ng-template #card let-r>
-  <zc-card class="h-full" [title]="titleOf(r)" [subtitle]="def().card.subtitle ? str(r[def().card.subtitle!]) : ''" [icon]="def().card.image ? null : def().icon" [link]="editable() ? nameLink(r) : null">
+  <zc-card class="h-full transition-[border-color,box-shadow] duration-(--dur) hover:border-border-strong hover:shadow-1" [title]="titleOf(r)" [subtitle]="def().card.subtitle ? str(r[def().card.subtitle!]) : ''" [icon]="def().card.image ? null : def().icon">
+    <button type="button" zcCardLead class="absolute inset-0 cursor-pointer rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" [attr.aria-label]="'Ver detalle de ' + rowLabel(r)" (click)="openDetail(r)"></button>
     @if (def().card.image; as img) { <app-image zcCardMedia class="aspect-video" [src]="str(r[img]) || null" /> }
-    <zc-menu zcCardAside [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" />
+    <zc-menu zcCardAside class="relative" [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" />
     @if (def().toggle) { <div class="flex"><app-status [active]="!!r['estado']" /></div> }
     <dl class="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
       @for (c of cardFields(); track c.id) {

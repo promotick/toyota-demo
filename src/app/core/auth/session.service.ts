@@ -58,9 +58,14 @@ export class SessionService {
   async refresh(): Promise<void> {
     this.set(await firstValueFrom(this.http.get<Session>(this.api + '/sesion')));
   }
+  /** Mientras se cierra a pedido de la persona, un 401 de una consulta pendiente no es una sesión vencida. */
+  private closing = false;
+  get watching(): boolean { return this.state() !== null && !this.closing; }
   async logout(): Promise<void> {
+    this.closing = true;
     try { await firstValueFrom(this.http.post(this.api + '/salir', {}, silent())); } catch { /* se cierra igual en este equipo */ }
     this.clear();
+    this.closing = false;
   }
   requestReset(correo: string) { return firstValueFrom(this.http.post<void>(this.api + '/recuperar', { correo }, silent())); }
   resetPassword(token: string, clave: string) { return firstValueFrom(this.http.post<void>(this.api + '/restablecer', { token, clave }, silent())); }

@@ -37,7 +37,7 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   return next(req).pipe(
     tap(ev => { if (ev instanceof HttpResponse && !handled && req.headers.has(REF)) session.touch(); }),
     catchError((e: HttpErrorResponse) => from(errorBody(e)).pipe(switchMap(body => {
-      if (e.status === 401 && !handled) {
+      if (e.status === 401 && !handled && session.watching) {
         session.clear();
         void router.navigate(['/sesion-vencida'], { queryParams: { volver: router.url } });
       }

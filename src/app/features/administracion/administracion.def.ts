@@ -13,8 +13,9 @@ export const BANNERS: ResourceDef = {
   form: { sections: [{ title: 'Datos del banner', fields: [
     { id: 'nombre', label: 'Nombre', type: 'text', required: true, maxLength: 60, hint: 'Para reconocerlo en el Admin.' }, { id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos', required: true },
     { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 99, required: true }, { id: 'tieneUrl', label: '¿Tiene URL?', type: 'switch' },
-    { id: 'urlExterno', label: '¿URL externo?', type: 'switch', showIf: v => v['tieneUrl'] === true },
-    { id: 'url', label: 'URL', type: 'url', required: true, maxLength: 300, wide: true, showIf: v => v['tieneUrl'] === true }, { id: 'imagen', label: 'Imagen', type: 'image', required: true, wide: true },
+    { id: 'url', label: 'URL', type: 'url', required: true, maxLength: 300, showIf: v => v['tieneUrl'] === true },
+    { id: 'urlExterno', label: '¿URL externo?', type: 'switch', showIf: v => v['tieneUrl'] === true, hint: 'Actívalo si lleva a un sitio fuera de la plataforma.' },
+    { id: 'imagen', label: 'Imagen', type: 'image', required: true, wide: true },
   ] }] },
 };
 

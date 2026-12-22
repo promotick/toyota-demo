@@ -5,7 +5,7 @@ import { applyServerErrors } from '@zonacards/ui/core';
 import { FormSummaryComponent, ZcFormError } from '@zonacards/ui/stepper';
 import { ResourceForm, buildForm } from './form-builder';
 import { ResourceFieldComponent } from './resource-field.component';
-import { FormSection, ResourceDef, Row } from './resource.model';
+import { FieldDef, FormSection, ResourceDef, Row } from './resource.model';
 import { formFields } from './resource.util';
 
 export interface FormSubmit { body: Record<string, unknown>; files: Record<string, File> }
@@ -23,8 +23,8 @@ export interface FormSubmit { body: Record<string, unknown>; files: Record<strin
       @for (s of sections(); track s.title) {
         <section class="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg border border-border bg-surface p-4 md:p-6" [attr.aria-label]="s.title">
           <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div>
-          <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-x-5 gap-y-2 md:grid-cols-2">
-            @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" /> }
+          <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-x-5 gap-y-5 md:grid-cols-2">
+            @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [beside]="besideField(s, f)" /> }
           </div>
         </section>
       }
@@ -55,6 +55,15 @@ export class ResourceFormComponent implements OnInit {
     this.refresh();
     this.saved = this.snapshot();
     this.form.valueChanges.subscribe(() => this.refresh());
+  }
+  /** Dos columnas: cada campo ancho ocupa su propia fila y los demás van de a dos. */
+  besideField(s: FormSection, f: FieldDef): boolean {
+    let row: FieldDef[] = [];
+    for (const x of s.fields) {
+      if (x.wide || row.length === 2) { if (row.includes(f)) break; row = []; }
+      if (!x.wide) row.push(x);
+    }
+    return row.includes(f) && row.some(x => x.type !== 'switch');
   }
   control(id: string) { return this.form.controls[id] as FormControl<unknown>; }
 
