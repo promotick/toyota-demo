@@ -33,7 +33,7 @@ export function requiredAction(method: string, tail: string, hasId: boolean): Ac
 
 /**
  * Servidor simulado. Aplica las mismas reglas que se esperan del backend: sesión con vigencia, CSRF, permiso por módulo y acción,
- * validación de cada dato y errores por campo. Recibe Request y devuelve Response: no depende de MSW y se prueba solo.
+ * validación de cada dato y errores por campo. Recibe Request y devuelve Response: no depende del navegador y se prueba solo.
  */
 export class DemoServer {
   private readonly defs: ReadonlyMap<string, ResourceDef>;

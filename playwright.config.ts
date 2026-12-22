@@ -12,7 +12,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: `http://localhost:${PORT}`, locale: 'es-PE', trace: 'retain-on-failure',
+    baseURL: `http://localhost:${PORT}`, locale: 'es-PE', serviceWorkers: 'block', trace: 'retain-on-failure',
     // PW_CHROMIUM permite usar un Chromium ya instalado en vez de descargar el de esta versión.
     launchOptions: process.env['PW_CHROMIUM'] ? { executablePath: process.env['PW_CHROMIUM'] } : {},
   },

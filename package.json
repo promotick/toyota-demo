@@ -45,7 +45,6 @@
     "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4.3.3",
     "jsdom": "^31.0.0",
-    "msw": "^2.15.0",
     "postcss": "^8.5.28",
     "prettier": "^3.8.1",
     "typescript": "~6.0.2",
@@ -53,10 +52,5 @@
   },
   "engines": {
     "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
-  },
-  "msw": {
-    "workerDirectory": [
-      "mocks"
-    ]
   }
 }

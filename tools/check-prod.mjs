@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const root = process.argv[2] ?? 'dist/beneficios-admin/browser';
-const FORBIDDEN = /Demo-(Admin|Marketing|Consulta)|setupWorker|mockServiceWorker|demo-db-v1/;
+const FORBIDDEN = /Demo-(Admin|Marketing|Consulta)|mockServiceWorker|demo-db-v1/;
 const files = (await readdir(root, { recursive: true, withFileTypes: true })).filter(f => f.isFile()).map(f => join(f.parentPath, f.name));
 const bad = [];
 for (const f of files) {

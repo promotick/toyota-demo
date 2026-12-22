@@ -41,7 +41,8 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
         session.clear();
         void router.navigate(['/sesion-vencida'], { queryParams: { volver: router.url } });
       }
-      const message = typeof body['mensaje'] === 'string' && e.status < 500 ? body['mensaje'] : defaultMessage(e.status);
+      // Un 404 sin mensaje no es «registro retirado»: la API no está en esa dirección.
+      const message = e.status === 404 && typeof body['mensaje'] !== 'string' ? 'El servicio no responde en esta dirección. Recarga la página; si continúa, avisa a soporte.' : typeof body['mensaje'] === 'string' && e.status < 500 ? body['mensaje'] : defaultMessage(e.status);
       const fields = typeof body['campos'] === 'object' && body['campos'] !== null ? (body['campos'] as Record<string, string>) : {};
       return throwError(() => new AppError(e.status, message, req.headers.get(REF) ?? '', fields, typeof body['codigo'] === 'string' ? body['codigo'] : ''));
     }))),

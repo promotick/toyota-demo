@@ -1,6 +1,6 @@
 import type { Environment } from './environment.model';
 
-/** Desarrollo y demo: MSW responde la API dentro del navegador. Este archivo es el único que enlaza src/app/mocks. */
+/** Desarrollo y demo: la API se responde dentro del navegador. Este archivo es el único que enlaza src/app/mocks. */
 export const environment: Environment = {
   production: false,
   demo: {

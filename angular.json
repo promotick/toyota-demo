@@ -107,10 +107,6 @@
                   "output": "flags"
                 },
                 {
-                  "glob": "mockServiceWorker.js",
-                  "input": "mocks"
-                },
-                {
                   "glob": "*.jpg",
                   "input": "mocks/img",
                   "output": "demo"
@@ -149,10 +145,6 @@
                   "glob": "pe.svg",
                   "input": "node_modules/flag-icons/flags/4x3",
                   "output": "flags"
-                },
-                {
-                  "glob": "mockServiceWorker.js",
-                  "input": "mocks"
                 },
                 {
                   "glob": "*.jpg",
