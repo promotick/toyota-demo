@@ -214,7 +214,10 @@ export interface RowDownload { id: string; label: string; path: (row: Row) => st
  * El ID no va aquí: está en el detalle y en la tabla. Los datos van de a dos; uno suelto va en `meta` o en el pie.
  */
 export interface CardDef {
+  /** Nombre del registro: el de la tarjeta, la primera columna y los avisos. */
   title: string;
+  /** Dato que encabeza la tarjeta en lugar de `title`, p. ej. la persona en una inscripción. */
+  heading?: string;
   /** Columna que completa el nombre, p. ej. el apellido. */
   titleExtra?: string;
   subtitle?: string;
@@ -222,14 +225,17 @@ export interface CardDef {
   qualifier?: string;
   /** Foto a todo el ancho. */
   image?: string;
-  /** Imagen pequeña junto al título (logos). Sin imagen se ve el ícono del módulo. */
+  /** Logo junto al título, en un círculo. Sin imagen se ven las iniciales. */
   thumb?: string;
+  /** Iniciales aunque no haya `thumb` (personas). Un texto es la columna de la que salen; `true`, el título. */
+  initials?: true | string;
   /** Dato corto junto al estado, p. ej. «Orden 1». `metaLabel` cambia su etiqueta; vacía, la quita. */
   meta?: string;
   metaLabel?: string;
+  /** Una fecha unida a otra con `cell.join` se lee como rango y ocupa las dos columnas. */
   fields: readonly string[];
   /** Una línea al pie: enlace, etiquetas (tipo `list`) o un dato con su etiqueta. `empty` lo reemplaza cuando no hay. */
-  footer?: { field: string; /** Columna de tipo `state` que va a la izquierda; la etiqueta pasa junto al dato. */ state?: string; /** Columna que lo completa: mes y año. */ extra?: string; label?: string; empty: string };
+  footer?: { field?: string; /** Solo el día, sin la hora. */ dateOnly?: boolean; /** El estado va aquí, a la izquierda, y no en su propia fila. Con `state`, un registro inactivo muestra solo «Inactivo». */ status?: boolean; /** Columna de tipo `state` que va a la izquierda; la etiqueta pasa junto al dato. */ state?: string; /** Columna que lo completa: mes y año. */ extra?: string; label?: string; empty?: string };
 }
 
 /** Cifra sobre todo el resultado filtrado, no solo la página. La calcula el servidor y llega en `totales[id]`; si no llega, no se muestra. */
@@ -250,6 +256,12 @@ export interface HubTab {
   /** Listado de otro módulo que ya está en `related`, con estas columnas. Sin ese módulo o sin permiso, desaparece. */
   list?: {
     module: string; columns: readonly string[];
+    /** Título del listado, si el del módulo no se entiende aquí. */
+    title?: string;
+    /** Filtro de ese módulo, con opciones fijas, que se ofrece aquí. */
+    filter?: string;
+    /** Si no se cumple, el registro no lleva este listado: un evento con inscripción en otra página. */
+    when?: (r: Row) => boolean;
     /** Nombre de la pestaña cuando no hay listado y quedan sus grupos. */
     without?: string;
     /** Alta desde aquí: `field` llega con este registro. Con `form` se abre en el panel; sin él, en la página de ese módulo. */
@@ -257,7 +269,7 @@ export interface HubTab {
   };
 }
 /** Página propia de un registro del que dependen otros: cabecera, datos y un listado por módulo. Desde otro módulo se sigue abriendo su ficha en el panel. */
-export interface HubDef { /** Imagen junto al nombre. */ image?: string; /** Datos bajo el nombre. */ facts: readonly string[]; /** Columna con la cantidad que muestra cada pestaña. */ counts: readonly { field: string; tab: string }[]; tabs: readonly HubTab[] }
+export interface HubDef { /** Logo junto al nombre, en un círculo. */ image?: string; /** Foto junto al nombre. */ photo?: string; /** Iniciales junto al nombre: personas. */ initials?: boolean; /** Datos de la ficha que esta página ya muestra en otro lugar. */ hide?: readonly string[]; /** Columna `state` que acompaña a «Activo». */ status?: string; /** Datos bajo el nombre. */ facts: readonly string[]; /** Columna con la cantidad que muestra cada pestaña. */ counts: readonly { field: string; tab: string }[]; tabs: readonly HubTab[] }
 
 export interface ResourceDef {
   /** id del módulo (core/access/modules.ts): da la ruta, el prefijo de la API y los permisos. */

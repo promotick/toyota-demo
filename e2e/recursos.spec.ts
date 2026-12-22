@@ -607,7 +607,7 @@ test('local: se registra con dirección, punto en el mapa, horario propio y cont
   await page.getByRole('button', { name: /^Registrar/ }).click(); await expect(c.getByText('Ingresa un correo', { exact: false }).first()).toBeVisible(); await expectAccessible(page);
   await c.getByRole('textbox', { name: /^Correo/ }).fill('noa@example.com'); await c.getByRole('switch', { name: /canjes/ }).click(); await page.getByRole('button', { name: /^Registrar/ }).click();
   await expect(page).toHaveURL(/locales(\?.*)?$/); await page.goto('/beneficios/locales?ficha=34'); const sheet = page.getByRole('dialog');
-  for (const x of ['+51 987 654 321', 'Miraflores, Lima, Lima', 'Lun - Mar: 10:00 - 21:00', 'Propio del local', 'Noa Luna', 'Canjes']) await expect(sheet.getByText(x, { exact: true }).first()).toBeVisible();
+  for (const x of ['+51 987 654 321', 'Miraflores, Lima', 'Lun - Mar: 10:00 - 21:00', 'Propio del local', 'Noa Luna', 'Canjes']) await expect(sheet.getByText(x, { exact: true }).first()).toBeVisible();
   await expectAccessible(page);
 });
 test('bloqueos: se llega desde Locales y los locales dependen de la marca', async ({ page }) => {
@@ -772,4 +772,55 @@ test('Inscritos y Bloqueos dicen de dónde se abren y permiten volver', async ({
 test('marca: cada pestaña dice cuántos tiene, sin repetirlo en la cabecera', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas/2/detalle'); await expect(page.getByRole('tab', { name: /^Locales\s*2$/ })).toBeVisible(); await expect(page.getByRole('tab', { name: /^Beneficios\s*2$/ })).toBeVisible();
   await expect(page.getByRole('main').getByRole('button', { name: /^Locales/ })).toHaveCount(0);
+});
+test('card de marca: logo o iniciales, locales y beneficios, y sin nombres repetidos en Locales', async ({ page }) => {
+  await login(page, 'Consulta', '/beneficios/marcas?vista=tarjetas'); const card = (name: string) => page.locator('main zc-card').filter({ hasText: name });
+  await expect(card('Brasa Norte').locator('img[src*="logo-brasa-norte"]')).toBeVisible(); await expect(card('Dulce Alba').getByText('DA', { exact: true })).toBeVisible();
+  await expect(card('Brasa Norte').getByRole('term')).toHaveText(['Locales', 'Beneficios']); await expect(card('Brasa Norte')).toContainText('Lima'); await expect(card('Brasa Norte')).not.toContainText('example.com'); await expectAccessible(page);
+  await page.setViewportSize({ width: 375, height: 800 }); await expect(card('Dulce Alba').getByText('DA', { exact: true })).toBeVisible();
+  await page.goto('/beneficios/locales?vista=tarjetas&q=arequipa'); await expect(page.locator('main zc-card').first()).toBeVisible(); await expect(page.getByRole('main')).not.toContainText('Arequipa, Arequipa');
+});
+test('tarjetas: logo de la marca en Locales, iniciales en personas y un solo estado en Bloqueos', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/locales?vista=tarjetas'); const cards = page.locator('main zc-card');
+  await expect(cards.filter({ hasText: 'Hotel Costa Clara' }).first().locator('img[src*="logo-hotel-costa-clara"]')).toBeVisible(); await expect(cards.filter({ hasText: 'Clínica Sauce' }).first().getByText('CS', { exact: true })).toBeVisible();
+  await page.goto('/seguridad/usuarios?vista=tarjetas'); await expect(cards.filter({ hasText: 'Alex Rivas' }).getByText('AR', { exact: true })).toBeVisible(); await expect(cards.filter({ hasText: 'Alex Rivas' }).getByRole('term')).toHaveText(['Rol', 'Último ingreso']);
+  await page.goto('/participantes/lista?vista=tarjetas'); await expect(cards.first()).toContainText('Doc.'); await expect(cards.first()).not.toContainText('VIN'); await expectAccessible(page);
+  await page.goto('/beneficios/inscripciones?vista=tarjetas'); await expect(cards.first().getByRole('term')).toHaveText(['Código', 'Acompañantes']); await expect(cards.first().getByText(/^EV-/)).toHaveCount(1); await expect(cards.first()).not.toContainText(/^\s*EV-/);
+  await page.goto('/beneficios/bloqueos?vista=tarjetas'); const off = cards.filter({ hasText: 'Cierre por temporada' }); await expect(off).toContainText('Inactivo'); await expect(off).not.toContainText('Programado'); await expect(cards.filter({ hasText: 'Capacitación del equipo' })).not.toContainText('Activo');
+  await expect(off.getByRole('definition')).toHaveText(/^\d+( \S+)?(, \d{4})? – \d+ \S+, \d{4}$/);
+});
+test('en celular, una lista que se abre dentro de un panel no lo mueve, y las confirmaciones no dejan un hueco', async ({ page }) => {
+  await page.setViewportSize({ width: 450, height: 640 }); await login(page, 'Administrador', '/beneficios/marcas'); await page.getByRole('button', { name: /^Filtros/ }).click(); const sheet = page.getByRole('dialog', { name: 'Filtros' });
+  for (const name of [/^Categoría/, /^Estado/]) {
+    await sheet.evaluate(el => { const w = window as any; w.moved = 0; const run = () => { w.moved = Math.max(w.moved, el.scrollLeft); w.raf = requestAnimationFrame(run); }; run(); });
+    await sheet.getByRole('combobox', { name }).click(); await expect(page.locator('zc-panel').getByRole('option').first()).toBeInViewport(); await page.waitForTimeout(400);
+    expect(await page.evaluate(() => { cancelAnimationFrame((window as any).raf); return (window as any).moved; })).toBe(0); await page.locator('zc-panel').getByRole('button').first().click(); await expect(page.locator('zc-panel')).toHaveCount(0);
+  }
+  await page.goto('/beneficios/marcas/2/detalle/editar/fiscal'); const form = page.getByRole('dialog').first(); await form.getByRole('textbox', { name: /^Razón social/ }).fill('Otra S.A.C.'); await form.getByRole('button', { name: 'Cerrar' }).click();
+  const ask = page.getByRole('alertdialog'); await expect(ask).toBeVisible(); await expect(ask.locator('[zcScrollArea]')).toBeHidden(); await expect(ask.getByRole('button', { name: 'Salir sin guardar' })).toBeVisible();
+});
+test('evento: su página reúne los datos, los inscritos y el sorteo', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/eventos'); await page.getByRole('link', { name: 'Ver detalle de evento Festival de música' }).click(); await expect(page).toHaveURL(/eventos\/3\/detalle$/); await expect(h1(page)).toHaveText('Festival de música');
+  const main = page.getByRole('main'); await expect(main.getByText('Listo para sortear')).toHaveCount(1); await expect(main.getByText('Por sortear', { exact: true })).toHaveCount(1); await expect(main.locator('zc-geo-map')).toBeVisible();
+  await page.getByRole('link', { name: 'Editar inscripción' }).click(); const form = page.getByRole('dialog', { name: /Editar inscripción/ }); await form.getByRole('spinbutton', { name: /^Ganadores/ }).or(form.getByRole('textbox', { name: /^Ganadores/ })).fill('12'); await form.getByRole('button', { name: 'Guardar cambios' }).click(); await expect(main).toContainText('12 ganadores');
+  await page.getByRole('button', { name: 'Realizar sorteo' }).click(); const raffle = page.getByRole('dialog', { name: 'Realizar sorteo' }); await raffle.getByRole('button', { name: 'Realizar sorteo' }).click(); await raffle.getByRole('button', { name: 'Listo' }).click();
+  await expect(main.getByText('Sorteado', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: 'Realizar sorteo' })).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Inscritos/ }).click(); await main.getByRole('combobox', { name: 'Situación' }).click(); await page.getByRole('option', { name: 'Ganador', exact: true }).click(); await expect(main).toContainText('12 inscripciones'); await expectAccessible(page);
+  await main.getByRole('row').nth(1).getByRole('link').first().click(); await page.getByRole('dialog').getByRole('button', { name: 'Anular inscripción' }).click(); const ask = page.getByRole('dialog', { name: /¿Anular/ }).or(page.getByRole('alertdialog')); await ask.getByRole('textbox').fill('No podrá asistir'); await ask.getByRole('button', { name: 'Anular', exact: true }).click();
+  await expect(main).toContainText('11 inscripciones'); await expect(main.getByText('Faltan ganadores')).toHaveCount(1); await expect(page.locator('app-sheet-panel').getByText('Anulada', { exact: true }).or(page.getByRole('dialog').getByText('Anulada', { exact: true })).first()).toBeVisible();
+});
+test('evento: con inscripción externa no hay pestaña de inscritos, y Consulta no puede cambiar nada', async ({ page }) => {
+  await login(page, 'Consulta', '/beneficios/eventos/2/detalle'); await expect(h1(page)).toHaveText('Carrera 10K por la ciudad'); await expect(page.getByRole('tab')).toHaveText(['General', 'Historial']); await expect(page.getByRole('link', { name: /^Editar/ })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
+  await page.goto('/beneficios/eventos/3/detalle?tab=inscritos'); await expect(page.getByRole('button', { name: 'Realizar sorteo' })).toHaveCount(0); await page.getByRole('main').getByRole('row').nth(1).getByRole('link').first().click(); await expect(page.getByRole('dialog').getByRole('link', { name: 'Ir a Inscritos' })).toBeVisible(); await expect(page.getByRole('dialog').getByRole('button', { name: /^Anular/ })).toHaveCount(0);
+});
+test('participante: su página reúne contacto, actividad, canjes, visitas y eventos', async ({ page }) => {
+  await login(page, 'Administrador', '/participantes/lista?q=00000036'); const main = page.getByRole('main'); await main.getByRole('link', { name: /Andy/ }).first().click(); await expect(page).toHaveURL(/lista\/36\/detalle/); await expect(h1(page)).toHaveText('Andy Benites');
+  await expect(page.getByRole('tab')).toHaveText(['General', 'Canjes', 'Visitas', 'Eventos', 'Historial']); await expect(main.getByRole('list', { name: 'Actividad más reciente' }).getByRole('listitem')).toHaveCount(10); await expect(main.getByText('Visitas acumuladas')).toHaveCount(0); await expect(page.getByRole('link', { name: /^Editar/ })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Canjes' }).click(); await expect(main).toContainText('CUP-000448'); await page.getByRole('tab', { name: 'Visitas' }).click(); await expect(main.getByRole('columnheader', { name: 'Visitado en' })).toBeVisible(); await expect(main.getByRole('row').nth(1)).toContainText(/Noviembre\s+2026/);
+  await page.getByRole('tab', { name: 'Eventos' }).click(); await expect(main.getByRole('heading', { name: 'Eventos en los que se inscribió' })).toBeVisible(); await expect(main).toContainText('Concierto al aire libre'); await expectAccessible(page);
+  await main.getByRole('button', { name: 'Desactivar' }).click(); await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: /^Desactivar/ }).click(); await expect(main.getByText('Inactivo', { exact: true })).toBeVisible(); await expect(main.getByRole('button', { name: 'Activar', exact: true })).toBeVisible();
+});
+test('participante: desde un evento se llega a su página, y Consulta no puede desactivarlo', async ({ page }) => {
+  await login(page, 'Consulta', '/beneficios/eventos/1/detalle?tab=inscritos'); await page.getByRole('main').getByRole('row').nth(1).getByRole('link').first().click(); const sheet = page.getByRole('dialog'); await sheet.locator('dd').getByRole('link').first().click();
+  await page.goto('/participantes/lista/36/detalle'); await expect(h1(page)).toHaveText('Andy Benites'); await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
 });

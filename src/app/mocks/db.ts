@@ -9,12 +9,12 @@ import { missingFields } from '../shared/resource/resource.util';
 import { DEMO_USERS } from './demo-users';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables, SeedBrand } from './seed';
 
-const KEY = 'demo-db-v18';
+const KEY = 'demo-db-v19';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 /** Distritos del Perú con su provincia y su departamento, por código INEI. */
 const DISTRITOS = (() => {
   const by = (l: { codigo: string; nombre: string }[]) => new Map(l.map(x => [x.codigo, x.nombre])); const dep = by(ubigeo.departamentos); const prov = by(ubigeo.provincias);
-  return new Map(ubigeo.distritos.map(d => { const departamento = dep.get(d.codigo.slice(0, 2))!; const provincia = prov.get(d.codigo.slice(0, 4))!; return [d.codigo, { departamento, provincia, distrito: d.nombre, zona: `${d.nombre}, ${provincia}, ${departamento}` }]; }));
+  return new Map(ubigeo.distritos.map(d => { const departamento = dep.get(d.codigo.slice(0, 2))!; const provincia = prov.get(d.codigo.slice(0, 4))!; return [d.codigo, { departamento, provincia, distrito: d.nombre, zona: [...new Set([d.nombre, provincia, departamento])].join(', ') }]; }));
 })();
 const year = (d?: string) => (d ? Number(d.slice(0, 4)) : null);
 const month = (d?: string) => (d ? MONTHS[Number(d.slice(5, 7)) - 1] : null);
@@ -146,7 +146,7 @@ export class DemoDb {
   private store(l: Rec): Rec {
     const zone = DISTRITOS.get(String(l['ubigeo'])); const brand = this.find('marcas', l['marcaId']); const own = !!l['horarioPropio']; const point = l['ubicacion'] as { lat: number; lng: number } | null;
     return {
-      ...l, ...zone, departamentoId: Number(String(l['ubigeo']).slice(0, 2)) || null, latitud: point?.lat ?? null, longitud: point?.lng ?? null, marca: brand?.['nombre'] ?? null, marcaInactiva: this.brandOff(l),
+      ...l, ...zone, departamentoId: Number(String(l['ubigeo']).slice(0, 2)) || null, latitud: point?.lat ?? null, longitud: point?.lng ?? null, marca: brand?.['nombre'] ?? null, marcaImagen: brand?.['imagen'] ?? null, marcaInactiva: this.brandOff(l),
       horarioTexto: scheduleText(own ? l['horario'] : brand?.['horario']) || null, horarioOrigen: own ? 'Propio del local' : 'El de la marca', beneficioIds: this.tables.beneficios.filter(b => this.scope(b).some(x => x.id === l.id)).map(b => b.id),
     };
   }

@@ -108,7 +108,7 @@
                   "output": "flags"
                 },
                 {
-                  "glob": "*.jpg",
+                  "glob": "{*.jpg,logo-*.svg}",
                   "input": "mocks/img",
                   "output": "demo"
                 }
@@ -148,7 +148,7 @@
                   "output": "flags"
                 },
                 {
-                  "glob": "*.jpg",
+                  "glob": "{*.jpg,logo-*.svg}",
                   "input": "mocks/img",
                   "output": "demo"
                 }

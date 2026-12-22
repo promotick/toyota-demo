@@ -24,6 +24,7 @@ function rng(seed: number) {
 }
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 const img = (id: number) => `demo/${id}.jpg`;
+const slug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll(' ', '-');
 
 export const LOCALIZACIONES = ['Amazonas', 'Áncash', 'Apurímac', 'Arequipa', 'Ayacucho', 'Cajamarca', 'Callao', 'Cusco', 'Huancavelica', 'Huánuco', 'Ica', 'Junín', 'La Libertad', 'Lambayeque', 'Lima', 'Loreto', 'Madre de Dios', 'Moquegua', 'Pasco', 'Piura', 'Puno', 'San Martín', 'Tacna', 'Tumbes', 'Ucayali']
   .map((nombre, i) => ({ id: i + 1, nombre }));
@@ -115,7 +116,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   const catalogos: Rec[] = ['Clientes', 'Clientes preferentes', 'Colaboradores'].map((nombre, i) => ({ id: i + 1, nombre, estado: true }));
   const categorias: Rec[] = CATS.map(([nombre, foto], i) => ({ id: i + 1, nombre, imagen: img(foto), orden: i + 1, catalogoIds: i % 3 === 0 ? [1, 2, 3] : [1, 2], estado: i !== 8 }));
   const marcas: Rec[] = BRANDS.map((nombre, i) => ({
-    id: i + 1, nombre, categoriaId: BRAND_CATS[i], orden: i < 10 ? i + 1 : null, web: LINKS[i] ? `https://example.com/${LINKS[i]}` : null, imagen: null,
+    id: i + 1, nombre, categoriaId: BRAND_CATS[i], orden: i < 10 ? i + 1 : null, web: LINKS[i] ? `https://example.com/${LINKS[i]}` : null, imagen: i === 3 || i === 11 ? null : `demo/logo-${slug(nombre)}.svg`,
     horario: i % 5 === 4 ? [...week(1, 5, '09:00', '20:00'), ...week(6, 6, '09:00', '14:00')] : i === 12 ? [] : week(1, 7, '10:00', '21:00'), estado: i !== 11,
     // Números inventados: el 000 del medio no corresponde a ninguna empresa.
     tipoDocumento: 'ruc', numeroDocumento: i % 4 === 3 ? null : `20000${pad(1000 + i * 7, 6)}`, razonSocial: i % 4 === 3 ? null : `${nombre} Demo S.A.C.`,

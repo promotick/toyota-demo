@@ -12,6 +12,11 @@ html:root { --sidebar-rail-w: 6.5rem; }
   zc-filter-bar > div > button[aria-haspopup="dialog"] { position: relative; width: var(--shape-field-h); padding-inline: 0; gap: 0; font-size: 0; }
   zc-filter-bar > div > button[aria-haspopup="dialog"] > .num { position: absolute; top: -.25rem; right: -.25rem; }
 }
+/* Una lista que se abre dentro de un panel entra desde la derecha y recibe el foco antes de llegar: con «hidden» el navegador desplazaba el panel para alcanzarla y todo rebotaba. «clip» recorta igual y no se puede desplazar. */
+[aria-modal="true"] { overflow: clip; }
+/* Confirmaciones que caben en el título y el subtítulo: el cuerpo vacío dejaba una franja en blanco entre dos líneas. */
+[role="alertdialog"] > [zcScrollArea]:not(:has(*)) { display: none; }
+[role="alertdialog"] > [zcScrollArea]:not(:has(*)) + div { border-top: 0; }
 zc-filter-bar input[type="search"]:placeholder-shown { text-overflow: ellipsis; }
 /* La X para borrar la dibuja el navegador, en su azul: aquí toma el trazo y el color de los demás íconos. */
 zc-filter-bar input[type="search"]::-webkit-search-cancel-button {

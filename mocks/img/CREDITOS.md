@@ -32,3 +32,5 @@ Descargadas de Pexels (licencia Pexels: https://www.pexels.com/license/). Solo s
 - 7991579.jpg: https://www.pexels.com/photo/7991579/
 - 841130.jpg: https://www.pexels.com/photo/841130/
 - 958545.jpg: https://www.pexels.com/photo/958545/
+
+Los `logo-*.svg` son dibujos hechos para esta demo: las marcas son ficticias.

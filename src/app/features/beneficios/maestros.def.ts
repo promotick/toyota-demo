@@ -43,7 +43,7 @@ const DOCUMENTO = [{ value: 'ruc', label: 'RUC' }, { value: 'otro', label: 'Docu
 export const MARCAS: ResourceDef = {
   module: 'marcas', titulo: 'Marcas', singular: 'marca', plural: 'marcas', nuevo: 'Nueva marca', icon: 's:shop-2', view: 'table', toggle: true, sort: { id: 'nombre', desc: false },
   search: { placeholder: 'Marca, razón social o RUC', fields: ['nombre', 'razonSocial', 'numeroDocumento'] }, filters: [{ id: 'categoriaId', label: 'Categoría', type: 'select', lookup: 'categorias' }, ESTADO, { id: 'conLogo', label: 'Logo', type: 'select', options: [{ value: '1', label: 'Con logo' }, { value: '0', label: 'Sin logo' }] }],
-  card: { title: 'nombre', subtitle: 'categoria', thumb: 'imagen', meta: 'beneficios', fields: [], footer: { field: 'web', empty: 'Sin página web' } },
+  card: { title: 'nombre', subtitle: 'categoria', thumb: 'imagen', fields: ['locales', 'beneficios'], footer: { status: true, field: 'departamentos', empty: 'Sin locales activos' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Marca', image: 'imagen' } },
     { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'categoria', header: 'Categoría', sortable: true, ref: { module: 'categorias', id: 'categoriaId' } }, { id: 'web', header: 'Página web', type: 'link' }, { id: 'orden', header: 'Orden', type: 'number', sortable: true, empty: 'Al final' }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true, count: { module: 'beneficios', filter: 'marcaId' } },
@@ -106,13 +106,13 @@ export const LOCALES: ResourceDef = {
   search: { placeholder: 'Nombre, dirección, distrito o marca', fields: ['nombre', 'direccion', 'zona', 'marca'] },
   filters: [{ id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' }, { id: 'departamentoId', label: 'Departamento', type: 'select', lookup: 'localizaciones' }, ESTADO,
     { id: 'beneficioId', label: 'Beneficio', type: 'record', module: 'beneficios', name: ['titulo'], field: 'beneficioIds' }],
-  card: { title: 'nombre', subtitle: 'marca', qualifier: 'marca', fields: ['zona', 'telefono'], footer: { field: 'direccion', empty: 'Sin dirección' } },
+  card: { title: 'nombre', subtitle: 'marca', qualifier: 'marca', thumb: 'marcaImagen', initials: 'marca', fields: ['direccion', 'zona'], footer: { status: true, field: 'telefono', empty: 'Sin teléfono' } },
   columns: [
     { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Local', below: ['marca'] } }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'marcaId', header: 'ID marca', type: 'number', hidden: true },
-    { id: 'direccion', header: 'Dirección', cell: { below: ['zona'] } }, { id: 'zona', header: 'Distrito, provincia y departamento', sortable: true }, { id: 'horarioTexto', header: 'Horario', empty: 'Sin horario', wide: true },
+    { id: 'direccion', header: 'Dirección', cell: { below: ['zona'] } }, { id: 'zona', header: 'Zona', sortable: true }, { id: 'horarioTexto', header: 'Horario', empty: 'Sin horario', wide: true },
     { id: 'telefono', header: 'Teléfono', type: 'phone' }, { id: 'correo', header: 'Correo', hidden: true },
     { id: 'departamento', header: 'Departamento', sortable: true, hidden: true }, { id: 'provincia', header: 'Provincia', hidden: true }, { id: 'distrito', header: 'Distrito', hidden: true }, { id: 'ubigeo', header: 'Ubigeo', hidden: true },
-    { id: 'latitud', header: 'Latitud', hidden: true }, { id: 'longitud', header: 'Longitud', hidden: true }, { id: 'marcaInactiva', header: 'Marca inactiva', type: 'boolean', hidden: true },
+    { id: 'latitud', header: 'Latitud', hidden: true }, { id: 'longitud', header: 'Longitud', hidden: true }, { id: 'marcaInactiva', header: 'Marca inactiva', type: 'boolean', hidden: true }, { id: 'marcaImagen', header: 'Logo de la marca', type: 'image', hidden: true, screenOnly: true },
   ],
   hiddenBy: 'marcaInactiva', notices: [OCULTO_POR_MARCA],
   shortcuts: [{ module: 'bloqueos', label: 'Bloqueos' }],
@@ -175,7 +175,7 @@ export const BLOQUEOS: ResourceDef = {
     { id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' }, { id: 'localId', label: 'Local', type: 'select', lookup: 'locales', field: 'alcance' },
     { id: 'situacion', label: 'Situación', type: 'select', options: Object.entries(SITUACION).map(([value, x]) => ({ value, label: x.label })) }, ESTADO,
   ],
-  card: { title: 'motivo', subtitle: 'marca', qualifier: 'marca', fields: ['desde', 'hasta'], footer: { field: 'aplicaA', state: 'situacion', empty: 'Todos los locales' } },
+  card: { title: 'motivo', subtitle: 'marca', qualifier: 'marca', fields: ['desde'], footer: { status: true, field: 'aplicaA', state: 'situacion', empty: 'Todos los locales' } },
   columns: [
     { id: 'motivo', header: 'Motivo', sortable: true, cell: { below: ['marca'] } }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'id', header: 'ID', type: 'number', sortable: true, hidden: true },
     { id: 'desde', header: 'Desde', type: 'date', sortable: true, cell: { header: 'Fechas', join: ['hasta'], separator: ' – ' } }, { id: 'hasta', header: 'Hasta', type: 'date' },

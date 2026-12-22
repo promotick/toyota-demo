@@ -40,12 +40,12 @@ import { ValueComponent } from './value.component';
     } @else { <ng-container [ngTemplateOutlet]="data" /> }
 
     <ng-template #data>
-      <div class="grid grid-cols-[minmax(0,1fr)] gap-4" [class]="only() && groups().length > 1 ? 'lg:grid-cols-2 lg:items-start' : ''">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-4" [class]="only() && !stack() && groups().length > 1 ? 'lg:grid-cols-2 lg:items-start ' + (beside() ? 'lg:grid-rows-[repeat(var(--beside),auto)_1fr]' : '') : ''" [style.--beside]="beside() - 1">
         @if (!only() && image(); as src) { <app-image class="w-full rounded-md" [style.aspect-ratio]="imageRatio()" [src]="src" /> }
         @if (!only() && def().toggle && groups().length > 1) { <app-status class="justify-self-start" [active]="!!row()['estado']" [hidden]="hidden()" /> }
         @for (n of notices(); track n.title) { <zc-alert [tone]="n.tone" [title]="n.title">{{ n.text(row()) }}</zc-alert> }
         @for (g of groups(); track g.title) {
-          <app-group-card [heading]="g.title" [icon]="g.icon" [class]="only() && !g.columns.length ? 'lg:col-span-full' : ''">
+          <app-group-card [heading]="g.title" [icon]="g.icon" [class]="!only() ? '' : !g.columns.length ? 'lg:col-span-full' : beside() && g.blocks.length ? 'lg:col-start-2 lg:row-start-1 lg:[grid-row-end:span_var(--span)]' : beside() ? 'lg:col-start-1' : ''" [style.--span]="beside()">
             @if (editing() && g.section) { <a groupAside zcButton variant="ghost" size="icon" class="shrink-0" [routerLink]="editing()!.concat(g.section)" queryParamsHandling="merge" [attr.aria-label]="'Editar ' + g.title.toLowerCase()"><zc-icon name="s:pen" /></a> }
             @if (g.columns.length) { <dl class="m-0 grid grid-cols-[minmax(0,1fr)] gap-3 p-3">
               @if (!only() && def().toggle && groups().length === 1) { <div class="{{ rowClass }}"><dt class="text-body-sm text-muted">Estado</dt><dd class="m-0"><app-status [active]="!!row()['estado']" [hidden]="hidden()" /></dd></div> }
@@ -87,6 +87,8 @@ export class ResourceDetailComponent {
   readonly startTab = input('datos');
   /** En la página del registro: solo estos grupos, sin pestañas y a dos columnas. */
   readonly only = input<readonly string[] | null>(null);
+  /** Con `only`, una tarjeta debajo de otra. */
+  readonly stack = input(false);
   /** Enlace que edita un grupo, al que se le suma su sección. Sin él, no se ofrece. */
   readonly editing = input<unknown[] | null>(null);
   readonly tabChange = output<string>();
@@ -105,7 +107,7 @@ export class ResourceDetailComponent {
   readonly changed = resource({ params: () => (this.changes().length ? String(this.row()['modulo']) : undefined), loader: async ({ params }) => { const d = await this.lookup(params); return d && applyProgram(d, this.program); } });
   readonly errors = computed(() => (this.def().detail?.errors ? (this.values()['errores'] as ImportRowError[] | undefined) ?? null : null));
   readonly hidden = computed(() => { const k = this.def().hiddenBy; return !!k && !!this.row()[k]; });
-  readonly notices = computed(() => (this.def().notices ?? []).filter(n => n.when(this.row())));
+  readonly notices = computed(() => (this.only() ? [] : this.def().notices ?? []).filter(n => n.when(this.row())));
   /** La proporción con la que la verá el participante. */
   readonly imageRatio = computed(() => { const s = formFields(this.def()).find(f => f.id === this.def().card.image)?.space; return s ? ratioOf(s) : 16 / 9; });
   readonly image = computed(() => { const k = this.def().card.image; const v = k ? this.row()[k] : null; return typeof v === 'string' ? v : ''; });
@@ -114,6 +116,8 @@ export class ResourceDetailComponent {
   itemFields(id: string) { return formFields(this.def()).find(f => f.id === id)?.fields ?? []; }
   private readonly points = computed(() => new Map(this.groups().flatMap(g => g.blocks).filter(b => b.type === 'map').map(b => { const v = this.values()[b.id]; const { lat, lng } = (v ?? {}) as LatLng; return [b.id, latLngOk(v) ? [{ name: String(this.row()[this.def().card.title]), lat, lng }] : null] as const; })));
   point(id: string) { return this.points().get(id); }
+  /** En la página, la tarjeta del mapa va a la derecha y las demás se apilan a su izquierda: cuántas son. */
+  readonly beside = computed(() => { const g = this.groups(); return this.only() && g.length > 2 && g.filter(x => x.columns.length && x.blocks.some(b => b.type === 'map')).length === 1 ? g.length - 1 : 0; });
   /** `blocks`: contactos y mapas, que ocupan todo el ancho y no van como dato con etiqueta. */
   readonly groups = computed<{ title: string; icon?: IconName; section?: string; columns: ColumnDef[]; blocks: ColumnDef[] }[]>(() => {
     const { detail, columns } = this.def();
@@ -121,7 +125,9 @@ export class ResourceDetailComponent {
     // Los datos extra aparecen al llegar el registro completo: antes se verían como vacíos.
     const known = [...columns, ...(this.only() || this.record.hasValue() ? detail.extra ?? [] : [])];
     const block = (c: ColumnDef) => c.type === 'records' || c.type === 'map';
+    // En la página, la cabecera y las pestañas ya dicen la situación y las cantidades.
+    const hub = this.def().hub; const shown = new Set([hub?.status, ...(hub?.hide ?? []), ...(hub?.counts ?? []).map(c => c.field)]);
     const only = this.only(); const sections = new Set(this.def().form?.sections.map(s => s.id));
-    return detail.groups.filter(g => !only || only.includes(g.title)).map(g => { const all = g.fields.flatMap(id => known.find(c => c.id === id) ?? []); return { title: g.title, icon: g.icon, section: g.section && sections.has(g.section) ? g.section : undefined, columns: all.filter(c => !block(c) && !(c.optional && isEmpty(this.values()[c.id]))), blocks: all.filter(block) }; }).filter(g => g.columns.length || g.blocks.length);
+    return detail.groups.filter(g => !only || only.includes(g.title)).map(g => { const all = g.fields.filter(id => !only || !shown.has(id)).flatMap(id => known.find(c => c.id === id) ?? []); return { title: g.title, icon: g.icon, section: g.section && sections.has(g.section) ? g.section : undefined, columns: all.filter(c => !block(c) && !(c.optional && isEmpty(this.values()[c.id]))), blocks: all.filter(block) }; }).filter(g => g.columns.length || g.blocks.length);
   });
 }

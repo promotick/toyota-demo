@@ -21,10 +21,10 @@ describe('definiciones de recursos', () => {
     it(`${d.module}: tarjeta, orden y filtros apuntan a columnas que existen`, () => {
       const cols = d.columns.map(c => c.id);
       expect(new Set(cols).size).toBe(cols.length);
-      const { title, titleExtra, subtitle, image, thumb, meta, fields, footer } = d.card;
-      expect(cols).toEqual(expect.arrayContaining([title, titleExtra, subtitle, image, thumb, meta, footer?.field, footer?.extra, ...fields].filter(Boolean)));
+      const { heading, initials, title, titleExtra, subtitle, image, thumb, meta, fields, footer } = d.card;
+      expect(cols).toEqual(expect.arrayContaining([heading, typeof initials === 'string' ? initials : undefined, title, titleExtra, subtitle, image, thumb, meta, footer?.field, footer?.extra, ...fields].filter(Boolean)));
       // Estructura de la tarjeta: sin ID y sin un dato suelto.
-      expect(fields).not.toContain('id'); expect(fields.length % 2).toBe(0);
+      expect(fields).not.toContain('id'); /* Un rango ocupa las dos columnas. */ const dates = fields.filter(x => { const c = d.columns.find(y => y.id === x); return c?.type === 'date' && d.columns.find(y => y.id === c.cell?.join?.[0])?.type === 'date'; }).length; expect((fields.length + dates) % 2).toBe(0);
       expect(d.columns.find(c => c.id === d.sort.id) ?? { sortable: true }).toBeTruthy();
       const ids = formFields(d).map(f => f.id);
       expect(new Set(ids).size).toBe(ids.length);

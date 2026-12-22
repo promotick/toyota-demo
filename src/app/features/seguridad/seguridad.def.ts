@@ -6,9 +6,9 @@ export const USUARIOS: ResourceDef = {
   module: 'usuarios', titulo: 'Usuarios', singular: 'usuario', plural: 'usuarios', nuevo: 'Nuevo usuario', icon: 's:user-rounded', view: 'table', toggle: true, sort: { id: 'nombre', desc: false },
   search: { placeholder: 'Nombre o correo', fields: ['nombre', 'correo'] },
   filters: [{ id: 'rolId', label: 'Rol', type: 'select', lookup: 'roles' }, { id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
-  card: { title: 'nombre', subtitle: 'correo', meta: 'rol', fields: [], footer: { field: 'ultimoIngreso', label: 'Último ingreso', empty: 'Aún no ingresa' } },
+  card: { title: 'nombre', initials: true, subtitle: 'correo', fields: ['rol', 'ultimoIngreso'], footer: { status: true } },
   changes: true,
-  columns: [{ id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Usuario', below: ['correo'] } }, { id: 'correo', header: 'Correo', sortable: true }, { id: 'rol', header: 'Rol', sortable: true, ref: { module: 'roles', id: 'rolId' } }, { id: 'ultimoIngreso', header: 'Último ingreso', type: 'datetime', sortable: true }],
+  columns: [{ id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Usuario', below: ['correo'] } }, { id: 'correo', header: 'Correo', sortable: true }, { id: 'rol', header: 'Rol', sortable: true, ref: { module: 'roles', id: 'rolId' } }, { id: 'ultimoIngreso', header: 'Último ingreso', type: 'datetime', empty: 'Aún no ingresa', sortable: true }],
   form: { sections: [{ title: 'Datos del usuario', description: 'Al crearlo, recibe un correo para definir su contraseña.', fields: [
     { id: 'nombre', label: 'Nombre completo', type: 'text', required: true, maxLength: 80 }, { id: 'correo', label: 'Correo', type: 'email', required: true, maxLength: 120, lockedOnEdit: true }, { id: 'rolId', label: 'Rol', type: 'select', lookup: 'roles', required: true },
   ] }] },

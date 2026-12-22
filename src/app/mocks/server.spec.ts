@@ -377,7 +377,7 @@ describe('marcas, locales, bloqueos y beneficios como los muestra la webview', (
   const upload = (p: string, rows: (string | number)[][]) => { const f = new FormData(); f.set('excelfile', new Blob([toXlsx(rows)]), 'a.xlsx'); return post(p + '/subir-excel', f); };
 
   it('el local hereda el horario de su marca hasta que tiene uno propio', async () => {
-    const l = await get('/beneficios/locales/1'); expect(l).toMatchObject({ horarioTexto: 'Lun - Dom: 10:00 - 21:00', horarioOrigen: 'El de la marca', zona: 'Miraflores, Lima, Lima', departamentoId: 15 });
+    const l = await get('/beneficios/locales/1'); expect(l).toMatchObject({ horarioTexto: 'Lun - Dom: 10:00 - 21:00', horarioOrigen: 'El de la marca', zona: 'Miraflores, Lima', departamentoId: 15 });
     const own = { ...l, horarioPropio: true, horario: [{ dia: 1, abre: '09:00', cierra: '18:00' }, { dia: 2, abre: '09:00', cierra: '18:00' }, { dia: 6, abre: '18:00', cierra: '02:00' }] };
     expect((await post('/beneficios/locales/actualizar', { ...own, horario: [] })).data.campos.horario).toBeTruthy();
     expect((await post('/beneficios/locales/actualizar', own)).status).toBe(200);

@@ -314,6 +314,12 @@ export class ResourceListPage {
   readonly subtitleOf = (r: Row) => { const c = this.column(this.def().card.subtitle); return c && r[c.id] ? textOf(c, r[c.id], this.fmt) : ''; };
   readonly listOf = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
   readonly cardFields = computed(() => this.def().card.fields.flatMap(id => this.def().columns.find(c => c.id === id) ?? []));
+  /** Fecha final del rango que empieza en esta columna. */
+  readonly rangeEnd = (c: ColumnDef) => { const end = c.type === 'date' ? this.cells().get(c.id)?.join[0] : undefined; return end?.type === 'date' ? end : null; };
+  readonly rangeText = (r: Row, c: ColumnDef, end: ColumnDef) => (this.str(r[c.id]) ? this.fmt.dateRange(this.str(r[c.id]), this.str(r[end.id])) : '—');
+  readonly headingOf = (r: Row) => this.str(r[this.column(this.def().card.heading)?.id ?? '']) || this.titleOf(r);
+  /** El segundo nombre no cuenta: «Ana María Rojas» es AR. */
+  readonly initialsOf = (r: Row) => { const { initials, titleExtra } = this.def().card; return typeof initials === 'string' ? this.str(r[initials]) : titleExtra ? `${this.nameOf(r).split(' ')[0]} ${this.str(r[titleExtra])}` : this.nameOf(r); };
   readonly rowId = (r: Row) => String(r.id);
   readonly nameOf = (r: Row) => { const c = this.def().columns.find(x => x.id === this.def().card.title); return c ? textOf(c, r[c.id], this.fmt) : String(r.id); };
   readonly titleOf = (r: Row) => { const extra = this.def().card.titleExtra; return [this.nameOf(r), extra ? this.str(r[extra]) : ''].filter(Boolean).join(' '); };

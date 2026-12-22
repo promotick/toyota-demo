@@ -43,39 +43,43 @@ export const EVENTOS: ResourceDef = {
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true, hidden: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'titulo', header: 'Título', sortable: true, cell: { header: 'Evento', image: 'imagen', below: ['lugar'] } }, { id: 'lugar', header: 'Lugar' },
     { id: 'zona', header: 'Distrito', hidden: true }, { id: 'fechaHora', header: 'Fecha y hora', type: 'datetime', sortable: true }, { id: 'modalidad', header: 'Modalidad', type: 'state', states: MODALIDAD }, { id: 'situacion', header: 'Situación', type: 'state', states: SITUACION },
-    { id: 'inscripciones', header: 'Inscritos', type: 'number', sortable: true, count: { module: 'inscripciones', filter: 'eventoId' } }, { id: 'cupo', header: 'Cupo', empty: 'En otra página' }, { id: 'fechaSorteo', header: 'Fecha del sorteo', type: 'datetime', sortable: true, hidden: true, optional: true },
+    { id: 'inscripciones', header: 'Inscritos', type: 'number', sortable: true, count: { module: 'inscripciones', filter: 'eventoId' } }, { id: 'cupo', header: 'Cupo', empty: 'En otra página', optional: true }, { id: 'fechaSorteo', header: 'Fecha del sorteo', type: 'datetime', sortable: true, hidden: true, optional: true },
     { id: 'enlace', header: 'Enlace de inscripción', type: 'link', hidden: true, optional: true }, { id: 'descripcion', header: 'Descripción', type: 'note', hidden: true },
   ],
   detail: {
     groups: [
-      { title: 'Evento', icon: 's:calendar', fields: ['fechaHora', 'privado', 'id', 'descripcion'] },
-      { title: 'Ubicación', icon: 's:map-point', fields: ['lugar', 'direccion', 'zona', 'comoLlegar', 'ubicacion'] },
-      { title: 'Inscripción', icon: 's:ticket', fields: ['situacion', 'modalidad', 'enlace', 'inscripciones', 'cupo', 'maxAcompanantes', 'formatoEntrada', 'fechaSorteo', 'sorteadoEn', 'sorteadoPor'] },
-      { title: 'Términos y condiciones', icon: 's:document', fields: ['terminos'] },
+      { title: 'Evento', icon: 's:calendar', section: 'datos', fields: ['descripcion', 'privado', 'id'] },
+      { title: 'Fecha y lugar', icon: 's:map-point', section: 'lugar', fields: ['fechaHora', 'lugar', 'direccion', 'zona', 'comoLlegar', 'ubicacion'] },
+      { title: 'Inscripción', icon: 's:ticket', section: 'inscripcion', fields: ['situacion', 'modalidad', 'enlace', 'inscripciones', 'cupo', 'maxAcompanantes', 'formatoEntrada', 'fechaSorteo', 'sorteadoEn', 'sorteadoPor'] },
+      { title: 'Términos y condiciones', icon: 's:document', section: 'terminos', fields: ['terminos'] },
     ],
     extra: [
       { id: 'direccion', header: 'Dirección', optional: true }, { id: 'comoLlegar', header: 'Cómo llegar', type: 'note', optional: true }, { id: 'ubicacion', header: 'Ubicación en el mapa', type: 'map' },
       { id: 'privado', header: 'Evento privado', type: 'boolean' }, { id: 'maxAcompanantes', header: 'Acompañantes por persona', type: 'number', optional: true }, { id: 'formatoEntrada', header: 'Entrada', type: 'state', states: FORMATO, optional: true },
-      { id: 'sorteadoEn', header: 'Se sorteó', type: 'datetime', optional: true }, { id: 'sorteadoPor', header: 'Lo sorteó', optional: true }, { id: 'terminos', header: 'Texto', type: 'note' },
+      { id: 'sorteadoEn', header: 'Se sorteó', type: 'datetime', optional: true }, { id: 'sorteadoPor', header: 'Lo sorteó', optional: true }, { id: 'terminos', header: 'Texto', type: 'note', empty: 'Sin términos y condiciones' },
     ],
+  },
+  hub: {
+    photo: 'imagen', status: 'situacion', facts: ['fechaHora', 'lugar'], counts: [{ field: 'inscripciones', tab: 'inscritos' }],
+    tabs: [{ id: 'inscritos', label: 'Inscritos', list: { module: 'inscripciones', columns: ['participante', 'codigo', 'situacion', 'acompanantes', 'fecha'], filter: 'situacion', when: r => r['modalidad'] !== 'externo' } }],
   },
   endpoints: { save: '/beneficios/eventos/actualizar' },
   form: {
     page: true,
     sections: [
-      { title: 'Datos del evento', step: 'Evento', fields: [
+      { id: 'datos', title: 'Datos del evento', step: 'Evento', fields: [
         { id: 'titulo', label: 'Título', type: 'text', required: true, maxLength: 80, wide: true }, { id: 'descripcion', label: 'Descripción', type: 'textarea', required: true, maxLength: 1000, wide: true },
         { id: 'imagen', label: 'Imagen del evento', type: 'image', space: FOTO, required: true, wide: true },
         { id: 'privado', label: 'Evento privado', type: 'switch', wide: true, hint: 'Muestra la etiqueta «Evento privado». No limita quién lo ve.' },
       ] },
-      { title: 'Fecha y lugar', step: 'Evento', fields: [
+      { id: 'lugar', title: 'Fecha y lugar', step: 'Evento', fields: [
         { id: 'fechaHora', label: 'Fecha y hora del evento', type: 'datetime', required: true, wide: true }, { id: 'lugar', label: 'Lugar', type: 'text', required: true, maxLength: 100, wide: true, hint: 'Ej. Explanada del estadio.' },
         { id: 'direccion', label: 'Dirección', type: 'text', maxLength: 160, wide: true, hint: 'Calle y número, o una referencia.' },
         { id: 'ubigeo', label: 'Departamento, provincia y distrito', type: 'ubigeo', required: true, wide: true },
         { id: 'ubicacion', label: 'Ubicación en el mapa', type: 'location', centerFrom: 'ubigeo', wide: true },
         { id: 'comoLlegar', label: 'Cómo llegar', type: 'textarea', maxLength: 500, wide: true, hint: 'Puerta de ingreso, estacionamiento o transporte. Servirá para el correo a los inscritos.' },
       ] },
-      { title: 'Inscripción', step: 'Inscripción', fields: [
+      { id: 'inscripcion', title: 'Inscripción', step: 'Inscripción', fields: [
         { id: 'modalidad', label: 'Modalidad', type: 'select', options: opciones(MODALIDAD), required: true, wide: true, hint: 'Sorteo: se inscriben y luego se elige a los ganadores al azar. Entrada directa: la reciben al inscribirse, hasta agotar.' },
         { id: 'enlace', label: 'Enlace de inscripción', type: 'url', required: true, maxLength: 300, wide: true, showIf: es('externo') },
         { id: 'fechaSorteo', label: 'Fecha y hora del sorteo', type: 'datetime', required: true, wide: true, showIf: es('sorteo'), hint: 'La inscripción cierra en ese momento.' },
@@ -84,7 +88,7 @@ export const EVENTOS: ResourceDef = {
         { id: 'maxAcompanantes', label: 'Acompañantes por persona', type: 'integer', min: 0, max: 10, required: true, initial: 0, showIf: propia, hint: 'Con 0, la entrada es individual.' },
         { id: 'formatoEntrada', label: 'Formato de la entrada', type: 'select', options: opciones(FORMATO), required: true, initial: 'qr', showIf: propia },
       ] },
-      { title: 'Términos y condiciones', step: 'Inscripción', fields: [{ id: 'terminos', label: 'Términos y condiciones', type: 'textarea', maxLength: 2000, wide: true, hint: 'Una condición por línea.' }] },
+      { id: 'terminos', title: 'Términos y condiciones', step: 'Inscripción', fields: [{ id: 'terminos', label: 'Términos y condiciones', type: 'textarea', maxLength: 2000, wide: true, hint: 'Una condición por línea.' }] },
     ],
     rules: [{ field: 'fechaSorteo', message: 'El sorteo debe ser antes del evento.', valid: v => v['modalidad'] !== 'sorteo' || !v['fechaHora'] || String(v['fechaSorteo']) < String(v['fechaHora']) }],
   },
@@ -116,7 +120,7 @@ export const INSCRIPCIONES: ResourceDef = {
     { id: 'participanteId', label: 'Participante', type: 'record', module: 'participantes', name: ['nombres', 'apellidoPaterno'] },
   ],
   totals: [{ id: 'inscripciones', label: 'Inscripciones', op: 'count' }, { id: 'entradas', label: 'Entradas entregadas', op: 'sum', field: 'entradas' }],
-  card: { title: 'codigo', subtitle: 'evento', fields: ['participante', 'acompanantes'], footer: { field: 'fecha', state: 'situacion', label: '', empty: '—' } },
+  card: { title: 'codigo', heading: 'participante', initials: 'participante', subtitle: 'evento', fields: ['codigo', 'acompanantes'], footer: { field: 'fecha', dateOnly: true, state: 'situacion', label: '', empty: '—' } },
   cancel: { when: r => r['situacion'] !== 'anulada' && r['situacion'] !== 'no-seleccionado' && r['vigente'] === true, reason: 'Solo se anulan inscripciones vigentes de eventos que no han pasado.', note: 'La persona pierde su lugar y no podrá inscribirse otra vez. Sus entradas quedan libres.' },
   columns: [
     { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Inscripción', below: ['evento'] } }, { id: 'evento', header: 'Evento', sortable: true, ref: { module: 'eventos', id: 'eventoId' } },

@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, resource, signal, viewChild } from '@angular/core';
+import { NgComponentOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, Type, afterNextRender, computed, effect, inject, input, resource, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { AlertComponent } from '@zonacards/ui/alert';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { IconComponent } from '@zonacards/ui/icon';
 import { PageHeaderComponent } from '@zonacards/ui/page-header';
@@ -14,13 +16,15 @@ import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
 import { AppError, errorMessage } from '../../core/http/app-error';
 import { RemoteImageComponent } from '../ui/remote-image.component';
+import { CancelDialogComponent } from './cancel-dialog.component';
+import { ResourceActivityComponent } from './resource-activity.component';
 import { ResourceApi } from './resource-api.service';
 import { ResourceDetailComponent } from './resource-detail.component';
 import { ResourceHistoryComponent } from './resource-history.component';
 import { ResourceHubListComponent } from './resource-hub-list.component';
 import { ResourceMemory } from './resource-memory';
 import { ResourcePanel } from './resource-panel';
-import { HubTab, ResourceDef } from './resource.model';
+import { HubTab, ResourceDef, Row } from './resource.model';
 import { applyProgram, hasHistory } from './resource.util';
 import { SheetLinks } from './sheet-links';
 import { SheetPanelComponent } from './sheet-panel.component';
@@ -28,28 +32,33 @@ import { SheetStack } from './sheet-stack';
 import { StateChange } from './state-change.service';
 import { StateDialogComponent } from './state-dialog.component';
 import { StatusBadgeComponent } from './status-badge.component';
-import { textOf } from './value.component';
+import { ValueComponent, textOf } from './value.component';
 
 /** Página de un registro del que dependen otros (`hub`): quién es, sus datos por tarjetas y un listado por módulo. La pestaña vive en la URL. */
 @Component({
   selector: 'app-resource-hub',
-  imports: [RouterLink, RouterOutlet, ButtonDirective, IconComponent, PageHeaderComponent, RemoteImageComponent, ResourceDetailComponent, ResourceHistoryComponent, ResourceHubListComponent, SheetPanelComponent, SkeletonComponent, StateComponent, StateDialogComponent, StatusBadgeComponent, TabPanelDirective, TabsComponent],
+  imports: [NgComponentOutlet, RouterLink, RouterOutlet, AlertComponent, ButtonDirective, CancelDialogComponent, IconComponent, PageHeaderComponent, RemoteImageComponent, ResourceActivityComponent, ResourceDetailComponent, ResourceHistoryComponent, ResourceHubListComponent, SheetPanelComponent, SkeletonComponent, StateComponent, StateDialogComponent, StatusBadgeComponent, TabPanelDirective, TabsComponent, ValueComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ResourcePanel, SheetLinks, SheetStack],
   template: `
     @if (record.hasValue()) {
       @let r = record.value();
       <div class="mx-auto grid w-full max-w-(--content-max) grid-cols-[minmax(0,1fr)] gap-6">
-        <zc-page-header [title]="name()" [subtitle]="facts()" [crumbs]="crumbs()" [live]="false">
-          @if (hub().image; as img) { <app-image zcHeaderLead class="size-16 rounded-full border border-border" [src]="str(r[img])" /> }
-          <div zcHeaderMeta class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body-sm">
+        <zc-page-header class="max-md:[&_div:has(>[data-accion])]:flex-wrap" [title]="name()" [subtitle]="facts()" [crumbs]="crumbs()" [live]="false">
+          @if (hub().image; as img) { <app-image zcHeaderLead class="size-16 rounded-full border border-border" [src]="str(r[img])" [name]="name()" /> }
+          @if (hub().initials) { <app-image zcHeaderLead class="size-16 rounded-full border border-border text-title-sm" [name]="name()" /> }
+          @if (hub().photo; as img) { <app-image zcHeaderLead class="h-16 w-20 rounded-md border border-border" [src]="str(r[img])" /> }
+          <div zcHeaderMeta class="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-body-sm">
             @if (def().toggle) { <app-status [active]="!!r['estado']" /> }
+            @if (status(); as s) { <app-value [column]="s" [value]="r[s.id]" /> }
           </div>
-          @if (canEdit()) {
+          @if (canChange()) {
             @if (def().toggle) { <button type="button" zcButton variant="outline" [disabled]="working()" (click)="toggle()">{{ r['estado'] ? 'Desactivar' : 'Activar' }}</button> }
-            <a zcButton [routerLink]="[base(), r.id]" [queryParams]="{ volver: router.url }"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a>
+            @for (a of actions(); track a.id) { <button type="button" zcButton data-accion class="md:order-last max-md:order-first max-md:basis-full!" (click)="startAction(a.id)"><zc-icon [name]="a.icon" [size]="16" />{{ a.label(r) }}</button> }
+            @if (canEdit()) { <a zcButton [variant]="actions().length ? 'outline' : 'primary'" [routerLink]="[base(), r.id]" [queryParams]="{ volver: router.url }"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
           }
         </zc-page-header>
+        @for (n of notices(); track n.title) { <zc-alert [tone]="n.tone" [title]="n.title">{{ n.text(r) }}</zc-alert> }
         <zc-tabs class="[&_[role=tab]_.num]:bg-surface-2 [&_[role=tab]_.num]:text-fg" [tabs]="tabs()" [label]="'Secciones de ' + name()" [value]="active()" (valueChange)="$event && $event !== active() ? select($event) : null">
           @for (t of tabs(); track t.value) {
             <div [zcTabPanel]="t.value" class="pt-2">
@@ -57,7 +66,7 @@ import { textOf } from './value.component';
                 @if (t.value === 'historial') { <app-resource-history class="max-w-(--content-narrow)" [def]="def()" [rowId]="r.id" /> }
                 @else {
                   <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
-                    @if (groups().length) { <app-resource-detail [def]="def()" [row]="r" [only]="groups()" [editing]="canEdit() ? [base(), r.id, 'detalle', 'editar'] : null" /> }
+                    @if (groups().length) { <div class="grid grid-cols-[minmax(0,1fr)] gap-4" [class]="recent() ? 'lg:grid-cols-2 lg:items-start' : ''"><app-resource-detail [stack]="recent()" [def]="def()" [row]="r" [only]="groups()" [editing]="canEdit() ? [base(), r.id, 'detalle', 'editar'] : null" />@if (recent()) { <app-resource-activity [def]="def()" [rowId]="r.id" /> }</div> }
                     @if (tab()?.list; as list) { @for (l of [list]; track l.module) { <app-hub-list [owner]="def()" [row]="r" [list]="l" [version]="version()" /> } }
                   </div>
                 }
@@ -72,9 +81,15 @@ import { textOf } from './value.component';
       </zc-state>
     } @else { <div class="grid gap-4" aria-busy="true"><zc-skeleton variant="block" class="h-24" /><zc-skeleton variant="block" class="h-64" /></div> }
     <app-sheet-panel>
-      @if (stack.sheet(); as s) { <a zcButton variant="outline" [routerLink]="s.home" [queryParams]="{ ficha: s.row.id }">Ir a {{ s.def.titulo }}</a> }
+      @if (stack.sheet(); as s) {
+        @if (canCancel(s.def, s.row)) { <button type="button" zcButton variant="outline" [disabled]="working()" (click)="cancel(s.def, s.row)">Anular {{ s.def.singular }}</button> }
+        @if (s.def.hub) { <a zcButton variant="outline" [routerLink]="[s.home, s.row.id, 'detalle']">Ver página completa</a> }
+        @else { <a zcButton variant="outline" [routerLink]="s.home" [queryParams]="{ ficha: s.row.id }">Ir a {{ s.def.titulo }}</a> }
+      }
     </app-sheet-panel>
     <app-state-dialog />
+    <app-cancel-dialog />
+    @if (action(); as a) { <ng-container *ngComponentOutlet="a.type; inputs: a.inputs" /> }
     <!-- Editar una tarjeta o registrar algo de este registro, en el panel lateral. -->
     <router-outlet />`,
 })
@@ -94,14 +109,15 @@ export class ResourceHubPage {
   readonly def = computed(() => applyProgram(this.resourceDef(), this.program));
   readonly hub = computed(() => this.def().hub!);
   readonly base = computed(() => routeOf(moduleById(this.def().module)));
-  readonly canEdit = computed(() => !!this.def().form && this.session.can(this.def().module, 'editar'));
+  readonly canChange = computed(() => this.session.can(this.def().module, 'editar'));
+  readonly canEdit = computed(() => !!this.def().form && this.canChange());
   readonly record = resource({
     params: () => ({ def: this.def(), id: this.id() }),
     loader: ({ params }) => (/^\d+$/.test(params.id) ? this.api.get(params.def, Number(params.id)) : Promise.reject(new AppError(404, 'El registro no existe o fue retirado.', ''))),
   });
   readonly loadError = computed(() => { const e = this.record.error(); return e instanceof AppError ? e : new AppError(500, errorMessage(e), ''); });
   readonly str = (v: unknown) => (typeof v === 'string' ? v : null);
-  readonly name = computed(() => (this.record.hasValue() ? String(this.record.value()[this.def().card.title] ?? '') : ''));
+  readonly name = computed(() => (this.record.hasValue() ? [this.def().card.title, this.def().card.titleExtra].flatMap(k => (k ? this.str(this.record.value()![k]) ?? [] : [])).join(' ') : ''));
   readonly crumbs = computed(() => [{ label: 'Inicio', link: '/' }, { label: this.def().titulo, link: this.base() }, { label: this.name() }]);
   private read(id: string) { const c = [...this.def().columns, ...(this.def().detail?.extra ?? [])].find(x => x.id === id); const v = this.record.hasValue() ? this.record.value()[id] : null; return { label: c?.header ?? '', value: c && v !== null && v !== undefined && v !== '' ? textOf(c, v, this.fmt) : '' }; }
   readonly facts = computed(() => this.hub().facts.map(f => this.read(f).value).filter(Boolean).join(' · '));
@@ -109,7 +125,7 @@ export class ResourceHubPage {
   private countOf(tab: string) { const c = this.hub().counts.find(x => x.tab === tab); const n = c && this.record.hasValue() ? this.record.value()[c.field] : undefined; return typeof n === 'number' ? { count: n } : {}; }
 
   /** Un listado que la persona no puede ver no aparece; si la pestaña tenía además datos, quedan solos. */
-  private readonly own = computed(() => this.hub().tabs.map((t): HubTab => (t.list && !this.session.can(t.list.module) ? { ...t, label: t.list.without ?? t.label, list: undefined } : t)).filter(t => t.list || t.groups?.length));
+  private readonly own = computed(() => this.hub().tabs.map((t): HubTab => (t.list && (!this.session.can(t.list.module) || (this.record.hasValue() && t.list.when?.(this.record.value()) === false)) ? { ...t, label: t.list.without ?? t.label, list: undefined } : t)).filter(t => t.list || t.groups?.length));
   readonly tabs = computed<ZcTab[]>(() => [{ value: 'general', label: 'General' }, ...this.own().map(t => ({ value: t.id, label: t.label, ...this.countOf(t.id) })), ...(hasHistory(this.def()) ? [{ value: 'historial', label: 'Historial' }] : [])]);
   readonly active = computed(() => { const t = this.tabId(); return this.tabs().some(x => x.value === t) ? t! : 'general'; });
   readonly tab = computed(() => this.own().find(t => t.id === this.active()));
@@ -125,6 +141,30 @@ export class ResourceHubPage {
     this.working.set(true);
     try { await this.api.toggle(d, r.id, on, also.map(x => x.module)); this.toast.success(`Se ${on ? 'activó' : 'desactivó'} «${this.name()}»`, this.change.alsoText(also)); this.refresh(); }
     catch (e) { this.toast.error('No se pudo cambiar el estado', { text: errorMessage(e) + (e instanceof AppError && e.reference ? ` Ref. ${e.reference}` : '') }); }
+    finally { this.working.set(false); }
+  }
+  /** Lo más reciente, junto a los datos. */
+  readonly recent = computed(() => !!this.def().detail?.activity && this.active() === 'general');
+  readonly status = computed(() => this.def().columns.find(c => c.id === this.hub().status) ?? null);
+  readonly notices = computed(() => (this.record.hasValue() ? (this.def().notices ?? []).filter(n => n.when(this.record.value()!)) : []));
+  // Acciones propias del recurso: cada una trae su diálogo al usarse.
+  readonly actions = computed(() => (this.record.hasValue() ? (this.def().actions ?? []).filter(a => a.when(this.record.value()!)) : []));
+  readonly action = signal<{ type: Type<unknown>; inputs: Record<string, unknown> } | null>(null);
+  async startAction(id: string) {
+    const a = this.def().actions?.find(x => x.id === id); const row = this.record.value(); if (!a || !row) return;
+    try { const type = await a.load(); this.action.set({ type, inputs: { def: this.def(), row, done: (changed: boolean) => { this.action.set(null); if (changed) this.refresh(); } } }); }
+    catch (e) { this.toast.error('No se pudo abrir', { text: errorMessage(e) }); }
+  }
+  /** Anular algo de este registro desde su ficha, sin ir a su módulo. */
+  private readonly cancelDialog = viewChild.required(CancelDialogComponent);
+  canCancel(d: ResourceDef, r: Row) { return !!d.cancel && this.session.can(d.module, 'anular') && d.cancel.when(r); }
+  async cancel(d: ResourceDef, r: Row) {
+    const what = `«${String(r[d.card.title])}»`; const reason = await this.cancelDialog().ask(`¿Anular ${what}?`, d.cancel!.note, 'Anular'); if (!reason) return;
+    this.working.set(true);
+    try {
+      const { errores } = await this.api.cancel(d, [r.id], reason);
+      if (errores.length) this.toast.error('No se pudo anular', { text: errores[0].mensaje }); else { this.toast.success(`Se anuló ${what}`); this.refresh(); await this.stack.refresh(d.module, r.id); }
+    } catch (e) { this.toast.error('No se pudo anular', { text: errorMessage(e) + (e instanceof AppError && e.reference ? ` Ref. ${e.reference}` : '') }); }
     finally { this.working.set(false); }
   }
   private refresh() { this.record.reload(); this.version.update(n => n + 1); }
