@@ -23,9 +23,9 @@ export const PARTICIPANTES: ResourceDef = {
   // El año y el mes de cada última visita o canje son para el reporte; aquí la pestaña Actividad da la fecha exacta.
   related: [{ module: 'reporte-canjeados', filter: 'participanteId', title: 'Beneficios canjeados en los últimos 12 meses', months: 12, show: { title: 'promocion', detail: 'marca', date: 'fecha', link: { module: 'beneficios', id: 'promocionId' } } }],
   detail: { activity: true, groups: [
-    { title: 'Contacto', fields: ['email', 'movil', 'tipoDocumento', 'nroDocumento', 'vin'] },
-    { title: 'Uso del programa', fields: ['catalogo', 'visitas', 'categoriaVisita', 'marcaVisita', 'canjes', 'categoriaCanje', 'marcaCanje'] },
-    { title: 'Registro', fields: ['fechaRegistro', 'usuario', 'id', 'aceptaTyc', 'aceptaDatos'] },
+    { title: 'Contacto', icon: 's:user-rounded', fields: ['email', 'movil', 'tipoDocumento', 'nroDocumento', 'vin'] },
+    { title: 'Uso del programa', icon: 's:chart-2', fields: ['catalogo', 'visitas', 'categoriaVisita', 'marcaVisita', 'canjes', 'categoriaCanje', 'marcaCanje'] },
+    { title: 'Registro', icon: 's:user-check', fields: ['estadoTexto', 'fechaRegistro', 'usuario', 'id', 'aceptaTyc', 'aceptaDatos'] },
   ] },
 };
 

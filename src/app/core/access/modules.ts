@@ -70,6 +70,10 @@ export const MODULES: readonly AppModule[] = [
 
   { id: 'usuarios', path: '/seguridad/usuarios', grupo: G.seg, nombre: 'Usuarios', alta: 'Nuevo usuario', icon: 's:user-rounded', acciones: CRUD },
   { id: 'roles', path: '/seguridad/roles', grupo: G.seg, nombre: 'Roles y permisos', alta: 'Nuevo rol', icon: 's:shield-keyhole', acciones: CRUD },
+  // Se llama «cambios» y no «actividad»: esa pestaña de las fichas son visitas y canjes.
+  { id: 'cambios', path: '/seguridad/cambios', grupo: G.seg, nombre: 'Registro de cambios', icon: 's:history', acciones: REPORT },
+  { id: 'importaciones', path: '/seguridad/importaciones', dentroDe: 'cambios', grupo: G.seg, nombre: 'Registro de importaciones', icon: 's:upload-minimalistic', acciones: REPORT },
+  { id: 'descargas', path: '/seguridad/descargas', dentroDe: 'cambios', grupo: G.seg, nombre: 'Registro de descargas', icon: 's:download-minimalistic', acciones: REPORT },
   { id: 'menus', path: '/seguridad/menus', grupo: G.seg, nombre: 'Menú', icon: 's:hamburger-menu', acciones: ['ver', 'editar'] },
 ];
 

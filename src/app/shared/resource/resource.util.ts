@@ -9,7 +9,7 @@ export function endpointsOf(def: Pick<ResourceDef, 'module' | 'endpoints'>, apiB
   const b = apiBase + moduleById(def.module).path;
   const conv: ResourceEndpoints = {
     list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, toggleMany: `${b}/actualizar-estados`, history: id => `${b}/${id}/historial`, activity: id => `${b}/${id}/actividad`, related: id => `${b}/${id}/relacionados`, impact: `${b}/impacto-estado`, images: `${b}/cargar-imagenes`,
-    exportXlsx: `${b}/descargar-excel`, importXlsx: `${b}/subir-excel`, importErrors: `${b}/descargar-excel-error`,
+    exportXlsx: `${b}/descargar-excel`, importXlsx: `${b}/subir-excel`, importErrors: `${b}/descargar-excel-error`, imports: `${b}/importaciones`, importErrorsOf: id => `${b}/importaciones/${id}/errores`,
   };
   const own = Object.fromEntries(Object.entries(def.endpoints ?? {}).map(([k, v]) => [k, typeof v === 'string' ? apiBase + v : v]));
   return { ...conv, ...own };
@@ -29,13 +29,13 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
     singular,
     plural: o.titulo?.toLowerCase() ?? def.plural,
     nuevo: def.nuevo && (o.nuevo ?? def.nuevo),
-    columns: def.columns.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header), ref: c.ref && !off.has(c.ref.module) ? c.ref : undefined, cell: c.cell && { ...c.cell, header: c.cell.header && tag('celda.' + c.id, c.cell.header) } })),
+    columns: def.columns.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header), ref: c.ref && !off.has(c.ref.module ?? '') ? c.ref : undefined, cell: c.cell && { ...c.cell, header: c.cell.header && tag('celda.' + c.id, c.cell.header) } })),
     related: def.related?.filter(x => !off.has(x.module)),
     dependents: def.dependents?.filter(x => !off.has(x.module)),
     card: { ...def.card, fields: def.card.fields.filter(f => def.columns.some(c => c.id === f && keep(c))) },
     detail: def.detail && { ...def.detail, extra: def.detail.extra?.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header) })) },
     totals: def.totals?.filter(t => !t.field || !hidden.has(t.field)).map(t => ({ ...t, label: tag('total.' + t.id, t.label) })),
-    filters: def.filters?.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label) })),
+    filters: def.filters?.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label), ...(f.options ? { options: f.options.filter(x => !x.module || !off.has(x.module)) } : {}) })),
     form: def.form && {
       ...def.form,
       sections: def.form.sections

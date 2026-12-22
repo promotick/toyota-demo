@@ -50,10 +50,10 @@ export const BENEFICIOS: ResourceDef = {
   detail: {
     activity: true,
     groups: [
-      { title: 'La oferta', fields: ['valor', 'marca', 'categoria', 'catalogo', 'localizacion', 'stock', 'tope'] },
-      { title: 'Vigencia y canje', fields: ['campania', 'inicioCampania', 'finCampania', 'canjeable', 'tipoCanjeTexto', 'vigenciaCupon', 'precargado', 'reutilizable'] },
-      { title: 'Textos', fields: ['subtitulo', 'beneficios', 'condiciones', 'indicaciones'] },
-      { title: 'Datos internos', fields: ['id', 'tipoBeneficioTexto', 'subvencionado'] },
+      { title: 'La oferta', icon: 's:gift', fields: ['valor', 'marca', 'categoria', 'catalogo', 'localizacion', 'stock', 'tope'] },
+      { title: 'Vigencia y canje', icon: 's:calendar', fields: ['campania', 'inicioCampania', 'finCampania', 'canjeable', 'tipoCanjeTexto', 'vigenciaCupon', 'precargado', 'reutilizable'] },
+      { title: 'Textos', icon: 's:document', fields: ['subtitulo', 'beneficios', 'condiciones', 'indicaciones'] },
+      { title: 'Datos internos', icon: 's:info-circle', fields: ['id', 'tipoBeneficioTexto', 'subvencionado'] },
     ],
     extra: [
       { id: 'stock', header: 'Stock', type: 'number', empty: 'Ilimitado' }, { id: 'tope', header: 'Tope del beneficio', type: 'money', empty: 'Sin tope' }, { id: 'vigenciaCupon', header: 'Vigencia del cupón, en días', type: 'number' },

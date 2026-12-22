@@ -5,7 +5,7 @@ import { ProgramConfig } from '../core/config/program-config';
 import { RESOURCES } from '../features/registry';
 import { bodyProblems } from '../shared/resource/form-builder';
 import { imageKind } from '../shared/resource/image-kind';
-import { ColumnDef, FieldChange, FieldDef, DependentDef, FilterDef, ImportColumn, ImportRowError, RelatedGroup, RelatedItem, ResourceDef, TotalDef } from '../shared/resource/resource.model';
+import { ChangeAction, ColumnDef, DependentDef, FieldChange, FieldDef, FilterDef, ImportColumn, ImportRowError, RelatedGroup, RelatedItem, ResourceDef, TotalDef } from '../shared/resource/resource.model';
 import { applyProgram, formFields, hasHistory, isEmpty, parseRange, relatedFilters } from '../shared/resource/resource.util';
 import { listArchive } from './archive';
 import { DemoDb } from './db';
@@ -28,7 +28,7 @@ const SAME_STORE = 'Esta marca ya tiene un local con ese nombre.';
 export function requiredAction(method: string, tail: string, hasId: boolean): Action | null {
   if (method === 'POST' && /^listar/.test(tail)) return 'ver';
   if (method === 'GET' && /^\d+(\/(historial|actividad|relacionados))?$/.test(tail)) return 'ver';
-  if (method === 'GET' && tail === 'descargar-excel-error') return 'importar';
+  if (method === 'GET' && (tail === 'descargar-excel-error' || /^importaciones(\/\d+\/errores)?$/.test(tail))) return 'importar';
   if (method === 'GET' && /^descargar-/.test(tail)) return 'exportar';
   if (method === 'POST' && (tail === 'subir-excel' || /^cargar-archivo-/.test(tail))) return 'importar';
   if (method === 'POST' && (tail === 'actualizar-estado' || tail === 'actualizar-estados' || tail === 'impacto-estado' || tail === 'cargar-imagenes')) return 'editar';
@@ -72,6 +72,8 @@ export class DemoServer {
       return json(s === 'vacio' ? [] : this.search(String(texto ?? '').slice(0, 80), this.permissions(user)));
     }
     m = /^\/opciones\/([a-z]+)$/.exec(path);
+    // Los nombres de las personas del panel solo llegan a quien los usa para filtrar.
+    if (m?.[1] === 'usuarios' && !this.permissions(user)['cambios']?.includes('ver')) return fail(403, 'Tu rol no permite esta acción.');
     if (m && req.method === 'GET') { const l = this.db.lookup(m[1]); return l ? json(l) : fail(404, 'La lista no existe.'); }
 
     const mod = moduleForUrl(path);
@@ -137,29 +139,41 @@ export class DemoServer {
       const b = body as { start?: number; length?: number; busqueda?: string; filtros?: Record<string, string>; orden?: { campo: string; desc: boolean } };
       const found = this.query(def, rows, b.busqueda ?? '', b.filtros ?? {}, b.orden ?? { campo: def.sort.id, desc: def.sort.desc });
       const start = Math.max(0, Number(b.start) || 0); const length = Math.min(100, Math.max(1, Number(b.length) || 25));
-      return json({ data: found.slice(start, start + length), recordsTotal: rows.length, recordsFiltered: found.length, ...(def.totals ? { totales: this.totals(def.totals, found) } : {}) });
+      return json({ data: found.slice(start, start + length).map(r => (mod.id === 'importaciones' ? { ...r, errores: undefined } : r)), recordsTotal: rows.length, recordsFiltered: found.length, ...(def.totals ? { totales: this.totals(def.totals, found) } : {}) });
     }
-    if (tail === 'descargar-excel-error') return this.xlsx([['Fila', 'Columna', 'Qué corregir'], ...(this.lastErrors.get(mod.id) ?? []).map(e => [e.fila, e.columna, e.mensaje])]);
+    // El historial de la pantalla de importar: solo lo de este módulo.
+    const past = /^importaciones(?:\/(\d+)\/errores)?$/.exec(tail);
+    if (past && table) {
+      const mine = this.db.tables.importaciones.filter(x => x['modulo'] === table);
+      if (!past[1]) return json(mine.slice(-5).reverse().map(({ id, fecha, usuario, archivo, total, correctos, conError }) => ({ id, fecha, usuario, archivo, total, correctos, conError })));
+      const i = mine.find(x => x.id === Number(past[1])); return i ? this.errorsXlsx(i['errores'] as ImportRowError[]) : fail(404, 'La importación no existe.');
+    }
+    const failed = mod.id === 'importaciones' && /^descargar-errores\/(\d+)$/.exec(tail);
+    if (failed) { const i = this.rowsFor(mod.id, user).find(x => x.id === Number(failed[1])); return i ? this.errorsXlsx(i['errores'] as ImportRowError[]) : fail(404, 'La importación no existe.'); }
+    if (tail === 'descargar-excel-error') return this.errorsXlsx(this.lastErrors.get(mod.id) ?? []);
     if (tail === 'descargar-excel') {
       const filters = Object.fromEntries([...url.searchParams].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]));
       const o = url.searchParams.get('orden') ?? '';
       const list = url.searchParams.get('ids'); const ids = list === null ? null : new Set(list.split(',').map(Number));
       if (ids && ids.size > BULK_MAX) return fail(422, TOO_MANY);
       const rows = this.query(def, this.rowsFor(mod.id, user), url.searchParams.get('busqueda') ?? '', filters, { campo: o.replace(/^-/, ''), desc: o.startsWith('-') }).filter(r => !ids || ids.has(r.id));
+      this.logDownload(mod.id, this.contentName(def), rows.length, user, this.filterText(def, url.searchParams.get('busqueda') ?? '', filters, ids?.size ?? 0));
       const cols: ColumnDef[] = [...def.columns.filter(c => !c.screenOnly), ...(def.toggle ? [{ id: 'estado', header: 'Estado' }] : [])];
       return this.xlsx([cols.map(c => c.header), ...rows.map(r => cols.map(c => this.cell(c, r[c.id])))]);
     }
     const dl = /^descargar-excel-(precargado|reutilizables)\/(\d+)$/.exec(tail);
     if (dl) {
       const key = dl[1] === 'precargado' ? 'precarga' : 'reutilizables';
-      return this.xlsx([['ID beneficio', 'Código', 'Vence'], ...this.db.tables[key].filter(c => c['beneficioId'] === Number(dl[2])).map(c => [Number(dl[2]), String(c['codigo']), String(c['vence'])])]);
+      const coupons = this.db.tables[key].filter(c => c['beneficioId'] === Number(dl[2])); const of = this.db.find('beneficios', dl[2]);
+      this.logDownload(mod.id, `${this.defs.get(key)!.titulo}: ${of?.['titulo'] ?? 'Registro retirado'}`, coupons.length, user, null);
+      return this.xlsx([['ID beneficio', 'Código', 'Vence'], ...coupons.map(c => [Number(dl[2]), String(c['codigo']), String(c['vence'])])]);
     }
     if (tail === 'subir-excel') return this.importXlsx(mod.id, def, await req.formData(), user);
     if (/^\d+$/.test(tail)) { const r = this.rowsFor(mod.id, user).find(x => x.id === Number(tail)); return r ? json(r) : fail(404, 'El registro no existe o fue retirado.'); }
     const rel = /^(\d+)\/relacionados$/.exec(tail);
     if (rel) {
       const r = this.db.rows(mod.id).find(x => x.id === Number(rel[1]));
-      return !def.related && !def.changes ? fail(404, 'La dirección no existe.') : r ? json(this.related(def, r, this.permissions(user))) : fail(404, 'El registro no existe o fue retirado.');
+      return !def.related && !def.changes ? fail(404, 'La dirección no existe.') : r ? json(this.related(def, r, user)) : fail(404, 'El registro no existe o fue retirado.');
     }
     if (!table) return fail(404, 'La dirección no existe.');
     const sub = /^(\d+)\/(historial|actividad)$/.exec(tail);
@@ -178,8 +192,31 @@ export class DemoServer {
 
   /** El nombre de cada participante solo llega a quien puede ver Participantes. */
   private rowsFor(module: string, user: Rec): Rec[] {
+    if (module === 'cambios') return this.changeLog(user);
+    if (module === 'descargas') return this.db.tables.descargas.filter(x => this.sees(user, String(x['modulo'])));
+    if (module === 'importaciones') return this.db.tables.importaciones.filter(i => this.sees(user, String(i['modulo']))).map(i => ({ ...i, moduloTexto: this.defs.get(String(i['modulo']))?.titulo, resultado: !i['conError'] ? 'completa' : i['correctos'] ? 'parcial' : 'fallida' }));
     const rows = this.db.rows(module);
     return !module.startsWith('reporte-') || this.permissions(user)['participantes']?.includes('ver') ? rows : rows.map(r => ('participante' in r ? { ...r, participante: null } : r));
+  }
+  private sees(user: Rec, id: string) { return !this.program.modulos.desactivados.includes(id) && !!this.permissions(user)[id]?.includes('ver'); }
+  private nameOf(d: ResourceDef, x: Rec) { return [x[d.card.title], d.card.titleExtra ? x[d.card.titleExtra] : ''].filter(Boolean).join(' '); }
+  /** Los cambios de todos los módulos que la persona puede ver. Una importación es una sola fila, sin importar cuántos registros creó. */
+  private changeLog(user: Rec): Rec[] {
+    const groups = new Map<string, Rec[]>();
+    for (const h of this.db.tables.historial) if (this.sees(user, String(h['tabla']))) {
+      const key = h['accion'] === 'importar' ? [h['tabla'], h['usuarioId'], h['fecha']].join('|') : String(h.id); const g = groups.get(key);
+      if (g) g.push(h); else groups.set(key, [h]);
+    }
+    const full = new Map<string, Map<number, Rec>>();
+    const find = (d: ResourceDef, id: number) => { if (!full.has(d.module)) full.set(d.module, new Map(this.db.rows(d.module).map(r => [r.id, r]))); return full.get(d.module)!.get(id); };
+    return [...groups.values()].map(g => {
+      const h = g[0]; const d = this.defs.get(String(h['tabla']))!; const r = find(d, Number(h['registro'])); const fields = formFields(d); const q = d.card.qualifier;
+      const cambios = (h['cambios'] as FieldChange[]).filter(c => fields.some(f => f.id === c.campo));
+      return {
+        id: h.id, fecha: h['fecha'], usuario: h['usuario'], usuarioId: h['usuarioId'], accion: h['accion'], modulo: d.module, moduloTexto: d.titulo, registroId: g.length === 1 && r ? r.id : null,
+        registro: g.length > 1 ? `${g.length} ${d.plural}` : r ? this.nameOf(d, r) + (q && r[q] ? ` (${r[q]})` : '') : 'Registro retirado', resumen: cambios.map(c => fields.find(f => f.id === c.campo)!.label).join(', ') || null, cambios,
+      };
+    });
   }
   private idsOf(v: unknown) { return Array.isArray(v) ? [...new Set(v.map(Number))] : []; }
   /** Registros activos de otro módulo que dependen de estos. */
@@ -198,22 +235,22 @@ export class DemoServer {
   }
 
   /** Los 5 primeros registros ligados de cada módulo que la persona puede ver, y cuántos hay en total. */
-  private related(def: ResourceDef, r: Rec, can: Permissions): RelatedGroup[] {
-    const sees = (id: string) => !this.program.modulos.desactivados.includes(id) && !!can[id]?.includes('ver');
-    const name = (d: ResourceDef, x: Rec) => [x[d.card.title], d.card.titleExtra ? x[d.card.titleExtra] : ''].filter(Boolean).join(' ');
+  private related(def: ResourceDef, r: Rec, user: Rec): RelatedGroup[] {
+    const sees = (id: string) => this.sees(user, id);
     const groups = (def.related ?? []).filter(g => sees(g.module)).map(g => {
       const d = this.defs.get(g.module)!; const s = g.show ?? {};
       const found = this.query(d, this.db.rows(g.module), '', relatedFilters(g, r, this.db.today), { campo: d.sort.id, desc: d.sort.desc });
       const registros = found.slice(0, 5).map((x): RelatedItem => ({
-        ...(s.link ? (sees(s.link.module) ? { modulo: s.link.module, id: Number(x[s.link.id]) } : {}) : { modulo: g.module, id: x.id }), titulo: s.title ? String(x[s.title]) : name(d, x),
-        detalle: s.detail === undefined ? this.detail(d, x) : s.detail ? String(this.cell(d.columns.find(c => c.id === s.detail)!, x[s.detail])) : '', ...(s.date ? { fecha: String(x[s.date]) } : {}), ...(d.toggle ? { estado: !!x['estado'] } : {}),
+        ...(s.link ? (sees(s.link.module) ? { modulo: s.link.module, id: Number(x[s.link.id]) } : {}) : { modulo: g.module, id: x.id }), titulo: s.title ? String(x[s.title]) : this.nameOf(d, x),
+        detalle: s.detail === undefined ? this.detail(d, x) : s.detail ? String(this.cell(d.columns.find(c => c.id === s.detail)!, x[s.detail])) : '', ...(s.date ? { fecha: String(x[s.date]) } : {}), ...(d.toggle ? { estado: !!x['estado'] } : {}), ...(!s.link && (d.card.image ?? d.card.thumb) ? { imagen: this.str(x[(d.card.image ?? d.card.thumb)!]) || null } : {}),
       }));
       return { grupo: g.module, total: found.length, registros };
     });
     if (!def.changes) return groups;
     const verbs = { crear: 'Creó', importar: 'Importó', editar: 'Editó', activar: 'Activó', desactivar: 'Desactivó' };
-    const all = this.db.changesBy(String(r['nombre']), sees);
-    const registros = all.slice(0, 5).map((c): RelatedItem => { const d = this.defs.get(c.tabla)!; const x = this.db.find(c.tabla, c.registro); return { ...(x ? { modulo: c.tabla, id: c.registro } : {}), titulo: x ? name(d, x) : 'Registro retirado', detalle: `${verbs[c.accion]} ${d.singular}`, fecha: c.fecha }; });
+    // Las mismas filas que el registro de cambios filtrado por esta persona: la cantidad y «Ver todo» coinciden.
+    const log = this.defs.get('cambios')!; const all = this.query(log, this.changeLog(user), '', { usuarioId: String(r.id) }, { campo: 'fecha', desc: true });
+    const registros = all.slice(0, 5).map((c): RelatedItem => { const d = this.defs.get(String(c['modulo']))!; return { ...(c['registroId'] ? { modulo: d.module, id: Number(c['registroId']) } : {}), titulo: String(c['registro']), detalle: `${verbs[c['accion'] as ChangeAction]} ${c['registroId'] ? d.singular : d.plural}`, fecha: String(c['fecha']) }; });
     return [...groups, { grupo: 'cambios', total: all.length, registros }];
   }
 
@@ -258,6 +295,23 @@ export class DemoServer {
     if (typeof v === 'boolean') return v ? 'Sí' : 'No';
     return typeof v === 'number' ? v : Array.isArray(v) ? v.join(', ') : String(v);
   }
+  // ---- Registro de descargas ----
+  private logDownload(modulo: string, contenido: string, filas: number, user: Rec, filtros: string | null) {
+    this.db.tables.descargas.push({ id: this.db.nextId('descargas'), fecha: this.db.now(), usuario: user['nombre'], usuarioId: user.id, modulo, contenido, filas, filtros }); this.db.save();
+  }
+  private contentName(d: ResourceDef) { const v = d.views?.find(x => x.module === d.module); return v ? `${d.titulo}: ${v.label.toLowerCase()}` : d.titulo; }
+  /** Los filtros como se leen en pantalla. Con registros elegidos a mano, los filtros no dicen qué salió: solo cuántos. */
+  private filterText(def: ResourceDef, q: string, filters: Record<string, string>, picked: number): string | null {
+    if (picked) return 'Registros elegidos a mano';
+    const day = (d: string) => d.split('-').reverse().join('/');
+    const text = (f: FilterDef, v: string) => {
+      if (f.type === 'daterange') { const r = parseRange(v); return r ? `${day(r.from)} al ${day(r.to)}` : v; }
+      if (f.type === 'record') { const d = this.defs.get(f.module!); const r = d && this.db.rows(d.module).find(x => x.id === Number(v)); return r ? this.nameOf(d, r) : v; }
+      return f.lookup ? this.db.lookup(f.lookup)?.find(o => String(o.value) === v)?.label ?? v : f.options?.find(o => o.value === v)?.label ?? v;
+    };
+    return [...(q ? [`Búsqueda: «${q}»`] : []), ...(def.filters ?? []).filter(f => filters[f.id]).map(f => `${f.label}: ${text(f, filters[f.id])}`)].join(' · ') || null;
+  }
+  private errorsXlsx(list: readonly ImportRowError[]) { return this.xlsx([['Fila', 'Columna', 'Qué corregir'], ...list.map(e => [e.fila, e.columna, e.mensaje])]); }
   private xlsx(rows: (string | number)[][]) { return new Response(toXlsx(rows), { headers: { 'Content-Type': MIME.xlsx } }); }
 
   private toggle(def: ResourceDef, table: keyof Tables, body: Record<string, unknown>, user: Rec) {
@@ -281,7 +335,7 @@ export class DemoServer {
     const r = this.db.find(table, id);
     if (!r || !def.toggle) return { status: 404, mensaje: 'El registro no existe o fue retirado.' };
     if (table === 'usuarios' && r.id === user.id && !on) return { status: 409, mensaje: 'No puedes desactivar tu propio usuario.' };
-    if (r['estado'] !== on) { r['estado'] = on; this.db.log(table, r.id, String(user['nombre']), on ? 'activar' : 'desactivar'); }
+    if (r['estado'] !== on) { r['estado'] = on; this.db.log(table, r.id, user, on ? 'activar' : 'desactivar'); }
     return null;
   }
 
@@ -307,7 +361,7 @@ export class DemoServer {
     if (prev) {
       const changes = this.changes(fields, prev, clean);
       Object.assign(prev, clean);
-      if (changes.length) this.db.log(table, prev.id, String(user['nombre']), 'editar', changes);
+      if (changes.length) this.db.log(table, prev.id, user, 'editar', changes);
       this.db.save(); return json({ id: prev.id });
     }
     // Un duplicado conserva las imágenes que no se cambiaron.
@@ -316,7 +370,7 @@ export class DemoServer {
     const copied = Array.isArray(from?.imagenes) ? from.imagenes : [];
     const id = this.db.nextId(table);
     this.db.tables[table].push({ id, ...Object.fromEntries(fields.filter(f => f.type === 'image').map(f => [f.id, copied.includes(f.id) ? source?.[f.id] ?? null : null])), ...clean, ...(def.toggle ? { estado: true } : {}), ...(table === 'usuarios' ? { clave: '', ultimoIngreso: null } : {}) });
-    this.db.log(table, id, String(user['nombre']), 'crear');
+    this.db.log(table, id, user, 'crear');
     this.db.save();
     return json({ id }, 201);
   }
@@ -344,7 +398,7 @@ export class DemoServer {
       next[f.id] = await toDataUrl(file);
     }
     Object.assign(r, next);
-    if (Object.keys(next).length) this.db.log(table, r.id, String(user['nombre']), 'editar', Object.keys(next).map(campo => ({ campo, antes: null, despues: null })));
+    if (Object.keys(next).length) this.db.log(table, r.id, user, 'editar', Object.keys(next).map(campo => ({ campo, antes: null, despues: null })));
     this.db.save();
     return new Response(null, { status: 204 });
   }
@@ -365,7 +419,7 @@ export class DemoServer {
     if (!archive) {
       const c = check(file.name, file.size);
       const mensaje = c.mensaje ?? ((await imageKind(file)) ? '' : 'No es una imagen JPG, PNG o WebP válida.');
-      if (!mensaje && c.b && !review) { c.b[c.key] = await toDataUrl(file); this.db.log('beneficios', c.b.id, String(user['nombre']), 'editar', [{ campo: c.key, antes: null, despues: null }]); this.db.save(); }
+      if (!mensaje && c.b && !review) { c.b[c.key] = await toDataUrl(file); this.db.log('beneficios', c.b.id, user, 'editar', [{ campo: c.key, antes: null, despues: null }]); this.db.save(); }
       return json({ resultados: [{ archivo: file.name, ok: !mensaje, mensaje: mensaje || okText }], guardado: !review });
     }
     if (!comprimidos.some(x => file.name.toLowerCase().endsWith(x))) return fail(422, `Usa un archivo ${comprimidos.join(' o ')}.`);
@@ -395,7 +449,8 @@ export class DemoServer {
     if (!res.rows.length) return fail(422, 'El archivo no tiene filas con datos.');
     const review = form.get('validar') === '1';
     let id = this.db.nextId(table);
-    if (!review) for (const v of good) { this.db.tables[table].push({ id, ...this.fromImport(module, v) } as Rec); this.db.log(table, id++, String(user['nombre']), 'importar'); }
+    if (!review) for (const v of good) { this.db.tables[table].push({ id, ...this.fromImport(module, v) } as Rec); this.db.log(table, id++, user, 'importar'); }
+    if (!review) this.db.tables.importaciones.push({ id: this.db.nextId('importaciones'), fecha: this.db.now(), usuario: user['nombre'], usuarioId: user.id, modulo: table, archivo: file instanceof File ? file.name : 'archivo.xlsx', total: res.rows.length, correctos: good.length, conError: errores.length, errores });
     this.lastErrors.set(module, errores); this.db.save();
     return json({ total: res.rows.length, correctos: good.length, conError: errores.length, errores: errores.slice(0, 200), guardado: !review });
   }

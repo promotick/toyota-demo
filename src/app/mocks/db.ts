@@ -5,7 +5,7 @@ import { ActivitySummary, ChangeAction, ChangeEntry, FieldChange } from '../shar
 import { DEMO_USERS } from './demo-users';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables } from './seed';
 
-const KEY = 'demo-db-v7';
+const KEY = 'demo-db-v10';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const year = (d?: string) => (d ? Number(d.slice(0, 4)) : null);
 const month = (d?: string) => (d ? MONTHS[Number(d.slice(5, 7)) - 1] : null);
@@ -30,13 +30,13 @@ export class DemoDb {
   /** Fecha y hora en la zona del programa, sin importar la del equipo. */
   now() { return `${this.today}T${new Intl.DateTimeFormat('en-GB', { timeZone: this.zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())}`; }
   /** Anota un cambio. Guardar los datos y subir sus imágenes son dos envíos pero una sola acción de la persona: se juntan. */
-  log(tabla: keyof Tables, registro: number, usuario: string, accion: ChangeAction, cambios: FieldChange[] = []) {
+  log(tabla: keyof Tables, registro: number, user: Rec, accion: ChangeAction, cambios: FieldChange[] = []) {
     const last = this.tables.historial.at(-1); const images = cambios.every(c => c.campo.startsWith('imagen')) && cambios.length > 0;
-    if (images && last?.['tabla'] === tabla && last['registro'] === registro && last['usuario'] === usuario && (last['accion'] === 'crear' || last['accion'] === 'editar') && Date.now() - Number(last['ms']) < 30_000) {
+    if (images && last?.['tabla'] === tabla && last['registro'] === registro && last['usuarioId'] === user.id && (last['accion'] === 'crear' || last['accion'] === 'editar') && Date.now() - Number(last['ms']) < 30_000) {
       if (last['accion'] === 'editar') (last['cambios'] as FieldChange[]).push(...cambios);
       return;
     }
-    this.tables.historial.push({ id: this.nextId('historial'), tabla, registro, fecha: this.now(), usuario, accion, cambios, ms: Date.now() });
+    this.tables.historial.push({ id: this.nextId('historial'), tabla, registro, fecha: this.now(), usuario: user['nombre'], usuarioId: user.id, accion, cambios, ms: Date.now() });
   }
   history(tabla: keyof Tables, r: Rec): ChangeEntry[] {
     const list = this.tables.historial.filter(h => h['tabla'] === tabla && h['registro'] === r.id).map(h => ({ id: h.id, fecha: String(h['fecha']), usuario: String(h['usuario']), accion: h['accion'] as ChangeAction, cambios: h['cambios'] as FieldChange[] }));
@@ -58,12 +58,6 @@ export class DemoDb {
     };
   }
 
-  /** Lo que una persona cambió desde el panel, de lo más reciente a lo más antiguo. */
-  changesBy(usuario: string, canSee: (tabla: string) => boolean) {
-    return this.tables.historial.filter(h => h['usuario'] === usuario && canSee(String(h['tabla']))).sort((a, b) => String(b['fecha']).localeCompare(String(a['fecha'])) || b.id - a.id)
-      .map(h => ({ tabla: h['tabla'] as keyof Tables, registro: Number(h['registro']), accion: h['accion'] as ChangeAction, fecha: String(h['fecha']) }));
-  }
-
   find(t: keyof Tables, id: unknown) { return this.tables[t].find(x => x.id === Number(id)); }
   private name(t: keyof Tables, id: unknown, k = 'nombre') { return (this.find(t, id)?.[k] as string | undefined) ?? null; }
   nextId(t: keyof Tables) { return Math.max(0, ...this.tables[t].map(x => x.id)) + 1; }
@@ -72,7 +66,7 @@ export class DemoDb {
     const list = (rows: readonly Rec[], k = 'nombre') => rows.map(x => ({ value: x.id, label: String(x[k]) }));
     if (name === 'localizaciones') return LOCALIZACIONES.map(l => ({ value: l.id, label: l.nombre }));
     if (name === 'beneficios') return this.tables.beneficios.map(b => ({ value: b.id, label: `${b['titulo']} (${this.name('marcas', b['marcaId'])})` }));
-    if (name === 'catalogos' || name === 'categorias' || name === 'marcas' || name === 'roles') return list(this.tables[name]);
+    if (name === 'catalogos' || name === 'categorias' || name === 'marcas' || name === 'roles' || name === 'usuarios') return list(this.tables[name]);
     return null;
   }
 

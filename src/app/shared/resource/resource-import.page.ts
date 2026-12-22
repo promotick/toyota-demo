@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AlertComponent } from '@zonacards/ui/alert';
 import { ButtonDirective } from '@zonacards/ui/button';
@@ -14,6 +14,7 @@ import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
 import { AppError, errorMessage } from '../../core/http/app-error';
+import { ImportHistoryComponent } from './import-history.component';
 import { ResourceApi } from './resource-api.service';
 import { ImportRowError, ImportSummary, LookupName, ResourceDef } from './resource.model';
 import { applyProgram } from './resource.util';
@@ -22,7 +23,7 @@ import { warnOnUnload } from './resource-memory';
 /** Carga por Excel: plantilla con instrucciones, listas de IDs, revisión del archivo y, solo al confirmar, importación. */
 @Component({
   selector: 'app-resource-import',
-  imports: [RouterLink, AlertComponent, ButtonDirective, DataTableComponent, FileUploadComponent, IconComponent, PageHeaderComponent],
+  imports: [RouterLink, AlertComponent, ButtonDirective, DataTableComponent, FileUploadComponent, IconComponent, ImportHistoryComponent, PageHeaderComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="mx-auto grid w-full max-w-(--content-narrow) grid-cols-[minmax(0,1fr)] gap-6">
@@ -69,6 +70,7 @@ import { warnOnUnload } from './resource-memory';
           @if (s.errores.length) { <zc-data-table caption="Filas con errores" [data]="s.errores" [columns]="errorColumns" [rowId]="errorId" [toolbar]="false" /> }
         }
       </div>
+      <app-import-history [def]="def()" />
     </div>`,
 })
 export class ResourceImportPage implements HasUnsavedChanges {
@@ -78,6 +80,7 @@ export class ResourceImportPage implements HasUnsavedChanges {
   private readonly program = inject(PROGRAM);
   private readonly t = injectTranslate();
   private readonly fmt = inject(FormatService);
+  private readonly past = viewChild(ImportHistoryComponent);
   readonly maxMb = this.program.archivos.excelMaxMb;
   readonly resourceDef = input.required<ResourceDef>();
   /** La carga es un módulo propio del menú (Carga de participantes): se llega desde otro listado, que la persona podría no ver. */
@@ -150,7 +153,7 @@ export class ResourceImportPage implements HasUnsavedChanges {
       if (this.file() !== f) return; // se quitó o se cambió mientras se revisaba
       // Solo un «guardado: false» explícito es una revisión: así nunca se ofrece importar dos veces.
       const s = { ...r, guardado: r.guardado !== false };
-      this.summary.set(s);
+      this.summary.set(s); if (s.guardado) this.past()?.reload();
       mark({ status: s.correctos ? 'done' : 'error', progress: 100, message: `${this.fmt.number(s.correctos)} de ${this.rows(s.total)}` });
     } catch (e) {
       if (this.file() !== f) return;

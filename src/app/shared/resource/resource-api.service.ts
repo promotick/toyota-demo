@@ -4,7 +4,7 @@ import { downloadBlob, exportFileName, MIME } from '@zonacards/ui/core';
 import { firstValueFrom } from 'rxjs';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
-import { ActivitySummary, BulkResult, ChangeEntry, Impact, ImportSummary, ListResponse, LookupName, LookupOption, RelatedGroup, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { ActivitySummary, BulkResult, ChangeEntry, Impact, ImportRecord, ImportSummary, ListResponse, LookupName, LookupOption, RelatedGroup, ResourceDef, ResourceQuery, Row } from './resource.model';
 import { endpointsOf, toExportParams, toListBody } from './resource.util';
 
 /** Única puerta HTTP de los recursos. Si el backend cambia de contrato, se adapta aquí y no en las pantallas. */
@@ -28,6 +28,9 @@ export class ResourceApi {
   history(def: () => ResourceDef, id: () => number) { return httpResource<ChangeEntry[]>(() => endpointsOf(def(), this.base).history(id())); }
   activity(def: () => ResourceDef, id: () => number) { return httpResource<ActivitySummary>(() => endpointsOf(def(), this.base).activity(id())); }
 
+  /** Las últimas importaciones de un módulo, para quien puede importar en él. */
+  imports(def: () => ResourceDef) { return httpResource<ImportRecord[]>(() => endpointsOf(def(), this.base).imports); }
+  importErrorsOf(def: ResourceDef, id: number) { return this.download(endpointsOf(def, this.base).importErrorsOf(id), `errores ${def.titulo} ${id}`); }
   related(def: () => ResourceDef, id: () => number) { return httpResource<RelatedGroup[]>(() => endpointsOf(def(), this.base).related(id())); }
 
   get(def: Pick<ResourceDef, 'module' | 'endpoints'>, id: number) { return firstValueFrom(this.http.get<Row>(endpointsOf(def, this.base).detail(id))); }

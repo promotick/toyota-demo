@@ -38,7 +38,7 @@ describe('relaciones y celdas', () => {
   for (const d of RESOURCES.filter(x => x.columns.length)) it(`${d.module}: apuntan a módulos, filtros y columnas que existen`, () => {
     const cols = d.columns.map(c => c.id);
     for (const c of d.columns) {
-      if (c.ref) expect(by(c.ref.module), c.id).toBeTruthy();
+      if (c.ref?.module) expect(by(c.ref.module), c.id).toBeTruthy();
       if (c.count) expect(by(c.count.module).filters?.map(f => f.id), c.id).toContain(c.count.filter);
       if (c.cell) expect(cols).toEqual(expect.arrayContaining([c.cell.image, ...(c.cell.join ?? []), ...(c.cell.below ?? [])].filter(Boolean)));
     }
@@ -129,7 +129,7 @@ describe('acciones de la búsqueda global', () => {
 describe('vistas de un mismo listado', () => {
   it('comparten filtros y título, y cada módulo existe', () => {
     for (const d of RESOURCES.filter(r => r.views)) for (const v of d.views!) {
-      const o = RESOURCES.find(r => r.module === v.module)!; expect(o.titulo).toBe(d.titulo); expect(o.filters).toEqual(d.filters); expect(o.views).toBe(d.views);
+      const o = RESOURCES.find(r => r.module === v.module)!; expect(o.titulo).toBe(d.titulo); for (const f of o.filters!) { const same = d.filters!.find(x => x.id === f.id); if (same) expect(same).toEqual(f); } expect(o.views).toBe(d.views);
     }
   });
 });

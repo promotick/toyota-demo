@@ -243,6 +243,55 @@ describe('datos', () => {
       expect(h.at(-1)!.accion).toBe('crear'); expect(f).toEqual([...f].sort().reverse()); expect(f[0].slice(0, 10) <= db.today).toBe(true);
     }
   });
+  it('el registro de cambios junta todos los módulos, filtra por persona y solo muestra lo que se puede ver', async () => {
+    const list = async (filtros: object = {}) => (await call('POST', '/seguridad/cambios/listar', { start: 0, length: 100, filtros })).data;
+    const before = (await list()).recordsFiltered;
+    await call('POST', '/administracion/catalogos/guardar', { id: 1, nombre: 'Socios' });
+    const all = await list(); expect(all.recordsFiltered).toBe(before + 1); const [top] = all.data;
+    expect(top).toMatchObject({ accion: 'editar', modulo: 'catalogos', registro: 'Socios', registroId: 1, usuario: user('Administrador').nombre, cambios: [{ campo: 'nombre', antes: 'Clientes', despues: 'Socios' }] });
+    expect(all.data.map((x: any) => x.fecha)).toEqual(all.data.map((x: any) => x.fecha).sort().reverse());
+    // Una importación es una sola fila y no enlaza a un registro.
+    expect((await list({ accion: 'importar' })).data).toMatchObject([{ registro: '12 VIN', registroId: null, modulo: 'vin' }, { registroId: null, modulo: 'precarga' }]);
+    // La ficha de una persona cuenta lo mismo que el registro filtrado por ella, aunque cambie de nombre.
+    const { data: u } = await call('GET', '/seguridad/usuarios/2'); await call('POST', '/seguridad/usuarios/guardar', { ...u, nombre: 'Otro Nombre' });
+    const mine = (await list({ usuarioId: '2' })).recordsFiltered; const rel = (await call('GET', '/seguridad/usuarios/2/relacionados')).data;
+    expect(mine).toBeGreaterThan(5); expect(rel.find((g: any) => g.grupo === 'cambios').total).toBe(mine);
+    // Quien no ve un módulo tampoco ve sus cambios.
+    const { data: r } = await call('GET', '/seguridad/roles/2'); await call('POST', '/seguridad/roles/guardar', { ...r, permisos: { catalogos: ['ver'], cambios: ['ver'] } });
+    await login('Marketing'); expect(new Set((await list()).data.map((x: any) => x.modulo))).toEqual(new Set(['catalogos']));
+    expect((await call('GET', '/opciones/usuarios')).status).toBe(200); expect((await call('GET', '/seguridad/cambios/descargar-excel')).status).toBe(403);
+    await login('Consulta'); expect((await call('POST', '/seguridad/cambios/listar', {})).status).toBe(403); expect((await call('GET', '/opciones/usuarios')).status).toBe(403);
+  });
+  it('guarda cada importación confirmada con sus errores, y cada quien ve solo las de sus módulos', async () => {
+    const send = (validar: boolean) => { const f = new FormData(); f.append('excelfile', new File([toXlsx([['VIN *', 'ID catálogo *'], ['JTDBR32E720123456', 1], ['CORTO', 1]])], 'lote.xlsx')); if (validar) f.append('validar', '1'); return call('POST', '/administracion/vin/subir-excel', f); };
+    const past = async () => (await call('GET', '/administracion/vin/importaciones')).data as any[];
+    const n = (await past()).length; await send(true); expect(await past()).toHaveLength(n); await send(false);
+    const [last] = await past(); expect(last).toMatchObject({ archivo: 'lote.xlsx', total: 2, correctos: 1, conError: 1, usuario: user('Administrador').nombre }); expect(last.errores).toBeUndefined();
+    expect((await call('GET', `/administracion/vin/importaciones/${last.id}/errores`)).status).toBe(200);
+    // Los errores de una importación no se piden desde otro módulo.
+    expect((await call('GET', `/beneficios/marcas/importaciones/${last.id}/errores`)).status).toBe(404);
+    const all = (await call('POST', '/seguridad/importaciones/listar', { filtros: { modulo: 'vin' } })).data; expect(all.data[0]).toMatchObject({ archivo: 'lote.xlsx', resultado: 'parcial' }); expect(all.data[0].errores).toBeUndefined();
+    expect((await call('GET', '/seguridad/importaciones/' + last.id)).data.errores).toMatchObject([{ fila: 3, columna: 'VIN' }]);
+    expect((await call('GET', '/seguridad/importaciones/descargar-errores/' + last.id)).status).toBe(200);
+    const { data: r } = await call('GET', '/seguridad/roles/2'); await call('POST', '/seguridad/roles/guardar', { ...r, permisos: { marcas: ['ver', 'importar'], importaciones: ['ver', 'exportar'] } });
+    await login('Marketing'); expect((await call('POST', '/seguridad/importaciones/listar', {})).data.data).toEqual([]); expect((await call('GET', '/seguridad/importaciones/descargar-errores/' + last.id)).status).toBe(404);
+    expect((await call('GET', '/administracion/vin/importaciones')).status).toBe(403);
+    await login('Consulta'); expect((await call('GET', '/administracion/vin/importaciones')).status).toBe(403);
+  });
+  it('anota cada Excel que sale, con sus filas y filtros, y no lo que se rechaza', async () => {
+    const list = async () => (await call('POST', '/seguridad/descargas/listar', { start: 0, length: 100 })).data.data as any[]; const n = (await list()).length;
+    await call('GET', '/administracion/vin/descargar-excel?f.catalogoId=1&busqueda=DEMO'); const total = (await call('POST', '/administracion/vin/listar', { busqueda: 'DEMO', filtros: { catalogoId: '1' } })).data.recordsFiltered;
+    expect((await list())[0]).toMatchObject({ modulo: 'vin', contenido: 'VIN', filas: total, filtros: 'Búsqueda: «DEMO» · Catálogo: Clientes', usuario: user('Administrador').nombre });
+    await call('GET', '/reportes/consumos/descargar-excel?f.periodo=2026-01-01~2026-01-31&f.participanteId=5'); expect((await list())[0]).toMatchObject({ contenido: 'Canjes: montos', filtros: expect.stringMatching(/^Periodo: 01\/01\/2026 al 31\/01\/2026 · Participante: \D+$/) });
+    await call('GET', '/beneficios/marcas/descargar-excel?ids=1,2'); expect((await list())[0]).toMatchObject({ filas: 2, filtros: 'Registros elegidos a mano' });
+    await call('GET', '/beneficios/descargar-excel-precargado/1'); expect((await list())[0]).toMatchObject({ modulo: 'beneficios', filas: 30, contenido: expect.stringMatching(/^Cupones de un solo uso: /) });
+    expect(await list()).toHaveLength(n + 4);
+    // Lo que no salió no se anota: sin permiso o con demasiados registros.
+    await call('GET', '/beneficios/marcas/descargar-excel?ids=' + Array.from({ length: 501 }, (_, i) => i + 1).join(',')); await login('Consulta'); await call('GET', '/seguridad/descargas/descargar-excel');
+    await login('Administrador'); expect(await list()).toHaveLength(n + 4);
+    // Descargar este registro también queda anotado.
+    await call('GET', '/seguridad/descargas/descargar-excel'); expect((await list())[0]).toMatchObject({ contenido: 'Registro de cambios: descargas', filas: n + 4 });
+  });
   it('la actividad cuadra con el listado, no revela participantes y respeta permisos', async () => {
     const p = (await call('POST', '/participantes/listar', { start: 0, length: 1, orden: { campo: 'canjes', desc: true } })).data.data[0];
     const a = (await call('GET', `/participantes/${p.id}/actividad`)).data;

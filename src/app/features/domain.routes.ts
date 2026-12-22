@@ -8,7 +8,7 @@ import { PRECARGA, REUTILIZABLES } from './beneficios/cupones.def';
 import { CATEGORIAS, EVENTOS, LOCALES, MARCAS, VIN } from './beneficios/maestros.def';
 import { CARGA_PARTICIPANTES, PARTICIPANTES } from './participantes/participantes.def';
 import { REPORTES } from './reportes/reportes.def';
-import { MENUS, ROLES, USUARIOS } from './seguridad/seguridad.def';
+import { CAMBIOS, DESCARGAS, IMPORTACIONES, MENUS, ROLES, USUARIOS } from './seguridad/seguridad.def';
 
 export const DOMAIN_ROUTES: Routes = [
   {
@@ -16,6 +16,6 @@ export const DOMAIN_ROUTES: Routes = [
     canMatch: [moduleEnabled('participantes-carga')], canActivate: [actionGuard('participantes-carga', 'importar')], canDeactivate: [unsavedChangesGuard],
     loadComponent: () => import('../shared/resource/resource-import.page').then(m => m.ResourceImportPage),
   },
-  ...[BANNERS, CATALOGOS, BENEFICIOS, REUTILIZABLES, PRECARGA, CATEGORIAS, MARCAS, LOCALES, EVENTOS, VIN, PARTICIPANTES, ...Object.values(REPORTES), USUARIOS, ROLES, MENUS].flatMap(resourceRoutes),
+  ...[BANNERS, CATALOGOS, BENEFICIOS, REUTILIZABLES, PRECARGA, CATEGORIAS, MARCAS, LOCALES, EVENTOS, VIN, PARTICIPANTES, ...Object.values(REPORTES), USUARIOS, ROLES, CAMBIOS, IMPORTACIONES, DESCARGAS, MENUS].flatMap(resourceRoutes),
   { path: '**', title: 'No encontrada', data: { kind: '404' }, loadComponent: () => import('./sistema/system-page.component').then(m => m.SystemPage) },
 ];

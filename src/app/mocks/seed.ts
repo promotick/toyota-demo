@@ -9,6 +9,10 @@ export interface Tables {
   reutilizables: Rec[]; precarga: Rec[]; participantes: Rec[]; usuarios: Rec[]; roles: Rec[]; menus: Rec[];
   /** Cambios hechos desde el panel: {tabla, registro, fecha, usuario, accion, cambios}. */
   historial: Rec[];
+  /** Excel importados: {fecha, usuario, modulo, archivo, total, correctos, conError, errores}. */
+  importaciones: Rec[];
+  /** Excel descargados: {fecha, usuario, modulo, contenido, filas, filtros}. */
+  descargas: Rec[];
 }
 export interface Visit { p: number; b: number; fecha: string; hora: string; dispositivo: string }
 export interface Redemption extends Visit { cupon: string; consumo: number }
@@ -118,15 +122,33 @@ export function seedTables(today: string): Tables {
   const menus: Rec[] = MODULES.map((m, i) => ({ id: i + 1, modulo: m.id, nombre: m.nombre, grupo: m.grupo, orden: (i + 1) * 10, url: m.path, estado: true }));
   const data = { catalogos, categorias, marcas, locales, eventos, vin, banners, beneficios, reutilizables, precarga, participantes, usuarios, roles, menus };
   // Algunos cambios de muestra que cuadran con los datos de arriba. El alta de cada registro la completa `DemoDb.history`.
-  const historial: Rec[] = []; const [admin, marketing] = DEMO_USERS.map(u => u.nombre);
-  const log = (tabla: string, registro: number, fecha: string, usuario: string, accion: string, cambios: object[] = []) => historial.push({ id: historial.length + 1, tabla, registro, fecha, usuario, accion, cambios });
+  const historial: Rec[] = []; const [admin, marketing] = usuarios;
+  const log = (tabla: string, registro: number, fecha: string, user: Rec, accion: string, cambios: object[] = []) => historial.push({ id: historial.length + 1, tabla, registro, fecha, usuario: user['nombre'], usuarioId: user.id, accion, cambios });
   for (const b of beneficios.filter(x => x['estado'])) {
     const fin = b['finCampania'] as string;
     if (b.id % 3 === 1) log('beneficios', b.id, `${addDays(today, -40 - b.id)}T10:${pad(12 + b.id)}`, marketing, 'editar', [{ campo: 'finCampania', antes: addDays(fin, -30), despues: fin }]);
     if (b['stock']) log('beneficios', b.id, `${addDays(today, -5 - b.id)}T16:${pad(10 + b.id)}`, b.id % 2 ? marketing : admin, 'editar', [{ campo: 'stock', antes: Number(b['stock']) + 100, despues: b['stock'] }, { campo: 'condiciones', antes: null, despues: null }]);
   }
-  for (const [tabla, rows] of Object.entries(data)) for (const x of rows) if (x['estado'] === false) log(tabla, x.id, `${today}T07:${pad(x.id % 60)}`, admin, 'desactivar');
-  return { ...data, historial };
+  log('banners', 6, `${addDays(today, -12)}T11:20`, marketing, 'crear'); log('eventos', 1, `${addDays(today, -6)}T15:05`, marketing, 'crear');
+  log('eventos', 1, `${addDays(today, -1)}T10:42`, marketing, 'editar', [{ campo: 'fechaHora', antes: `${addDays(today, 19)}T09:30`, despues: eventos[0]['fechaHora'] }]);
+  log('roles', 2, `${addDays(today, -3)}T09:18`, admin, 'editar', [{ campo: 'permisos', antes: null, despues: null }]);
+  for (const v of vin.slice(-12)) log('vin', v.id, `${addDays(today, -3)}T17:31`, marketing, 'importar');
+  for (const c of precarga.slice(-15)) log('precarga', c.id, `${addDays(today, -26)}T09:44`, admin, 'importar');
+  const carga = (id: number, days: number, hora: string, user: Rec, modulo: string, archivo: string, correctos: number, errores: object[] = []): Rec => ({ id, fecha: `${addDays(today, -days)}T${hora}`, usuario: user['nombre'], usuarioId: user.id, modulo, archivo, total: correctos + errores.length, correctos, conError: errores.length, errores });
+  const importaciones: Rec[] = [
+    carga(1, 26, '09:44', admin, 'precarga', 'cupones-un-solo-uso.xlsx', 15),
+    carga(2, 3, '17:31', marketing, 'vin', 'vin-nuevos-clientes.xlsx', 12, [{ fila: 5, columna: 'VIN', mensaje: 'Ya está registrado.' }, { fila: 9, columna: 'ID catálogo', mensaje: 'No existe el ID 8.' }]),
+  ];
+  const baja = (id: number, days: number, hora: string, user: Rec, modulo: string, contenido: string, filas: number, filtros: string | null = null): Rec => ({ id, fecha: `${addDays(today, -days)}T${hora}`, usuario: user['nombre'], usuarioId: user.id, modulo, contenido, filas, filtros });
+  const descargas: Rec[] = [
+    baja(1, 24, '18:02', admin, 'usuarios', 'Usuarios', 4), baja(2, 9, '11:37', usuarios[2], 'locales', 'Locales', 33), baja(3, 4, '16:20', marketing, 'marcas', 'Marcas', 13, 'Estado: Activo'),
+  ];
+  // Desactivados en días distintos, después de su alta.
+  for (const [tabla, rows] of Object.entries(data)) for (const x of rows) if (x['estado'] === false) {
+    const day = addDays(today, -1 - ((x.id * 7) % 24)); const from = tabla === 'participantes' ? String(x['fechaRegistro']) : '';
+    log(tabla, x.id, `${day > from ? day : from}T${day > from ? pad(9 + (x.id % 9)) : '07'}:${pad((x.id * 13) % 60)}`, tabla === 'usuarios' || x.id % 2 ? admin : marketing, 'desactivar');
+  }
+  return { ...data, historial, importaciones, descargas };
 }
 
 /** Beneficio que dejó de canjearse. */

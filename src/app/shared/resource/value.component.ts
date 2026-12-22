@@ -70,12 +70,12 @@ export class ValueComponent {
   readonly text = computed(() => textOf(this.column(), this.value(), this.fmt));
   readonly state = computed(() => this.column().states?.[String(this.value())]);
   readonly links = computed<{ text: string; ref?: SheetRef; path?: string; query?: Record<string, string>; label?: string }[]>(() => {
-    const { ref, count, header } = this.column(); const r = this.row(); const target = ref ?? count;
-    if (!r || !target || !this.session.can(target.module)) return [];
+    const { ref, count, header } = this.column(); const r = this.row(); const module = ref ? ref.module ?? String(r?.[ref.from] ?? '') : count?.module;
+    if (!r || !module || !this.session.can(module)) return [];
     if (count) return Number(this.value()) > 0 ? [{ text: this.text(), path: routeOf(moduleById(count.module)), query: { ['f.' + count.filter]: String(r.id) }, label: `${header}: ver ${this.text()}` }] : [];
     const ids = [r[ref!.id]].flat(); const texts = [this.value()].flat().map(String);
     // Una lista enlaza solo si cada nombre trae su ID.
-    return ids.length === texts.length && ids.every(i => typeof i === 'number') ? ids.map((id, i) => ({ text: texts[i], ref: { module: ref!.module, id: id as number } })) : [];
+    return ids.length === texts.length && ids.every(i => typeof i === 'number') ? ids.map((id, i) => ({ text: texts[i], ref: { module, id: id as number } })) : [];
   });
   readonly safeUrl = computed(() => (isWebUrl(this.value()) ? String(this.value()) : null));
   readonly host = computed(() => { const u = this.safeUrl(); return u ? new URL(u).host.replace(/^www\./, '') : ''; });

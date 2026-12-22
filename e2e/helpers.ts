@@ -26,5 +26,5 @@ export const SCREENS = [
   '/dashboard', '/administracion/banners', '/administracion/banners/1', '/administracion/catalogos', '/administracion/catalogos/registrar', '/beneficios/lista', '/beneficios/lista/registrar', '/beneficios/lista/1', '/beneficios/beneficios-reutilizables', '/beneficios/precarga-cupones',
   '/beneficios/lista/imagenes', '/beneficios/categorias', '/beneficios/marcas', '/beneficios/marcas/importar', '/beneficios/locales', '/beneficios/eventos', '/beneficios/eventos/1', '/administracion/vin',
   '/participantes/lista', '/participantes/lista/importar', '/reportes/participantes', '/reportes/consumos', '/reportes/canjes', '/reportes/beneficios-visitados', '/reportes/beneficios-canjeados', '/reportes/intentos', '/reportes/visitas',
-  '/seguridad/usuarios', '/seguridad/usuarios/registrar', '/seguridad/roles', '/seguridad/roles/2', '/seguridad/menus', '/cuenta', '/no-existe',
+  '/seguridad/usuarios', '/seguridad/usuarios/registrar', '/seguridad/roles', '/seguridad/roles/2', '/seguridad/cambios', '/seguridad/importaciones', '/seguridad/descargas', '/seguridad/menus', '/cuenta', '/no-existe',
 ];

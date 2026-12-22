@@ -16,5 +16,7 @@ export class FormatService {
     const day = v.slice(0, 10);
     return isIsoDate(day) ? formatDate(isoToDate(day), 'medium', { timeZone: 'UTC' }) : v;
   }
+  /** «Diciembre 2026», de "aaaa-mm". */
+  month(v: string) { const [y, m] = v.split('-').map(Number); const name = new Intl.DateTimeFormat('es', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 1))); return `${name[0].toUpperCase()}${name.slice(1)} ${y}`; }
   dateTime(v: string) { return v.length > 10 ? `${this.date(v)}, ${v.slice(11, 16)}` : this.date(v); }
 }

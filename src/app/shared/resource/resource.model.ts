@@ -5,7 +5,7 @@ import { IconName } from '@zonacards/ui/icon';
 export type Row = Record<string, unknown> & { id: number };
 
 /** Listas de referencia: GET {api}/opciones/{nombre}. */
-export type LookupName = 'catalogos' | 'categorias' | 'marcas' | 'localizaciones' | 'roles' | 'beneficios';
+export type LookupName = 'catalogos' | 'categorias' | 'marcas' | 'localizaciones' | 'roles' | 'beneficios' | 'usuarios';
 export interface LookupOption { value: number; label: string }
 
 /**
@@ -32,8 +32,8 @@ export interface ColumnDef {
   wide?: boolean;
   /** Solo en pantalla: el Excel no la lleva. */
   screenOnly?: boolean;
-  /** El dato es el nombre de un registro de otro módulo: enlaza a su ficha. `id` es el campo de la fila con su ID (o sus ID, en listas). */
-  ref?: { module: string; id: string };
+  /** El dato es el nombre de un registro de otro módulo: enlaza a su ficha. `id` es el campo de la fila con su ID (o sus ID, en listas). Si el módulo cambia en cada fila, `from` es el campo que lo dice. */
+  ref?: { id: string } & ({ module: string; from?: undefined } | { module?: undefined; from: string });
   /** El dato cuenta registros de otro módulo: enlaza a su listado, filtrado por este registro. */
   count?: { module: string; filter: string };
 }
@@ -62,7 +62,8 @@ export interface FilterDef {
   type: 'select' | 'daterange' | 'record';
   /** En `record`: campos del registro de `module` que forman su nombre. */
   name?: readonly string[];
-  options?: readonly { value: string; label: string }[];
+  /** Una opción con `module` desaparece si el programa no usa ese módulo. */
+  options?: readonly { value: string; label: string; module?: string }[];
   lookup?: LookupName;
   /** Campo que filtra, si no se llama igual que el filtro. */
   field?: string;
@@ -139,6 +140,8 @@ export interface ResourceEndpoints {
   exportXlsx: string;
   importXlsx: string;
   importErrors: string;
+  imports: string;
+  importErrorsOf: (id: number) => string;
 }
 
 export interface RowDownload { id: string; label: string; path: (row: Row) => string; when?: (row: Row) => boolean }
@@ -173,7 +176,7 @@ export interface TotalDef { id: string; label: string; op: 'count' | 'sum' | 'di
  * Ficha de un registro. `groups` ordena sus datos de lo más a lo menos importante; sin grupos se listan todas las columnas.
  * `extra` son datos que no están en el listado: se piden con el registro completo. `activity` agrega la pestaña de visitas y canjes.
  */
-export interface DetailDef { groups: readonly { title: string; fields: readonly string[] }[]; extra?: readonly ColumnDef[]; activity?: boolean }
+export interface DetailDef { groups: readonly { title: string; icon?: IconName; fields: readonly string[] }[]; extra?: readonly ColumnDef[]; activity?: boolean; /** La fila es un cambio de otro registro (`modulo` y `cambios`): muestra el antes y el después. */ changes?: boolean; /** La fila es una importación: muestra sus `errores`, que llegan con el registro completo (`extra`). */ errors?: boolean }
 
 export interface ResourceDef {
   /** id del módulo (core/access/modules.ts): da la ruta, el prefijo de la API y los permisos. */
@@ -236,10 +239,12 @@ export interface ActivityItem { tipo: 'visita' | 'canje'; fecha: string; detalle
 export interface ActivitySummary { desde: string; visitas: number; canjes: number; descuento: number; recientes: ActivityItem[] }
 
 /** Sin `modulo` e `id`, la persona no puede abrirlo y se lee como texto. */
-export interface RelatedItem { modulo?: string; id?: number; titulo: string; detalle?: string; fecha?: string; estado?: boolean }
+export interface RelatedItem { modulo?: string; id?: number; titulo: string; detalle?: string; fecha?: string; estado?: boolean; imagen?: string | null }
 /** `grupo` es el módulo relacionado, o «cambios». Los que la persona no puede ver no llegan. */
 export interface RelatedGroup { grupo: string; total: number; registros: RelatedItem[] }
 
+/** Una importación confirmada. Las revisiones no se guardan. */
+export interface ImportRecord { id: number; fecha: string; usuario: string; archivo: string; total: number; correctos: number; conError: number }
 export interface ImportRowError { fila: number; columna: string; mensaje: string }
 /** `guardado` es false solo cuando fue una revisión (`validar=1`). */
 export interface ImportSummary { total: number; correctos: number; conError: number; errores: ImportRowError[]; guardado: boolean }

@@ -1,41 +1,21 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { ButtonDirective } from '@zonacards/ui/button';
-import { IconComponent, IconName } from '@zonacards/ui/icon';
+import { IconComponent } from '@zonacards/ui/icon';
 import { SkeletonComponent } from '@zonacards/ui/skeleton';
 import { StateComponent } from '@zonacards/ui/state';
 import { FormatService } from '../../core/format/format.service';
 import { AppError } from '../../core/http/app-error';
+import { GroupCardComponent } from '../ui/group-card.component';
+import { CHANGE_ACTIONS, ChangeListComponent } from './change-list.component';
 import { ResourceApi } from './resource-api.service';
-import { ChangeAction, ChangeEntry, FieldChange, FieldDef, ResourceDef } from './resource.model';
-import { formFields, isEmpty } from './resource.util';
+import { ChangeEntry, ResourceDef } from './resource.model';
 
-const ACTIONS: Record<ChangeAction, { icon: IconName; text: string }> = {
-  crear: { icon: 's:add', text: 'Registro creado' }, importar: { icon: 's:upload-minimalistic', text: 'Creado desde un Excel' }, editar: { icon: 's:pen', text: 'Datos editados' },
-  activar: { icon: 's:check-circle', text: 'Activado' }, desactivar: { icon: 's:close-circle', text: 'Desactivado' },
-};
-/** De estos se dice que cambiaron, pero no su valor: no se leen bien en una línea. */
-const NO_VALUE: Partial<Record<FieldDef['type'], string>> = { textarea: 'Texto actualizado', image: 'Imagen actualizada', permissions: 'Permisos actualizados' };
-
-/** Un valor del historial como lo ve quien edita: opción por su nombre, fecha y monto con el formato del país. */
-export function changeText(f: FieldDef | undefined, v: unknown, fmt: FormatService): string {
-  if (isEmpty(v)) return 'Sin dato';
-  if (typeof v === 'boolean') return v ? 'Sí' : 'No';
-  if (Array.isArray(v)) return v.join(', ');
-  switch (f?.type) {
-    case 'select': return f.options?.find(o => o.value === v)?.label ?? String(v);
-    case 'date': return fmt.date(String(v));
-    case 'datetime': return fmt.dateTime(String(v));
-    case 'money': return fmt.money(Number(v));
-    case 'percent': return `${fmt.number(Number(v))} %`;
-    case 'integer': case 'decimal': return fmt.number(Number(v));
-    default: return String(v);
-  }
-}
-
+const MANY = 8;
 /** Quién cambió qué y cuándo, del cambio más reciente al más antiguo. */
 @Component({
   selector: 'app-resource-history',
-  imports: [ButtonDirective, IconComponent, SkeletonComponent, StateComponent],
+  imports: [NgTemplateOutlet, ButtonDirective, ChangeListComponent, GroupCardComponent, IconComponent, SkeletonComponent, StateComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0' },
   template: `
@@ -48,30 +28,27 @@ export function changeText(f: FieldDef | undefined, v: unknown, fmt: FormatServi
     } @else if (!items().length) {
       <zc-state icon="s:history" title="Sin cambios registrados" text="Aquí verás quién edita este registro y qué cambia." />
     } @else {
-      <ol class="m-0 grid list-none grid-cols-[minmax(0,1fr)] p-0" aria-label="Historial de cambios">
-        @for (it of items(); track it.id; let last = $last) {
+      @if (months(); as list) {
+        <div class="grid grid-cols-[minmax(0,1fr)] gap-4">
+          @for (m of list; track m.key) { <app-group-card [heading]="m.label" [count]="m.count"><div class="p-3 pb-0"><ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{ $implicit: m.items, label: 'Cambios de ' + m.label }" /></div></app-group-card> }
+        </div>
+      } @else { <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{ $implicit: items(), label: 'Historial de cambios' }" /> }
+    }
+    <ng-template #line let-list let-label="label">
+      <ol class="m-0 grid list-none grid-cols-[minmax(0,1fr)] p-0" [attr.aria-label]="label">
+        @for (it of list; track it.id; let last = $last) {
           <li class="relative grid grid-cols-[36px_minmax(0,1fr)] gap-3 pb-5">
             @if (!last) { <span class="absolute top-10 bottom-1 left-[17px] w-0.5 bg-border" aria-hidden="true"></span> }
             <span class="grid size-9 place-items-center rounded-full bg-surface-2" aria-hidden="true"><zc-icon [name]="it.icon" [size]="16" /></span>
             <div class="grid min-w-0 gap-0.5 pt-1.5">
               <span class="font-medium">{{ it.title }}</span>
               <span class="break-words text-caption text-muted">{{ it.who }} · <time [attr.datetime]="it.iso">{{ it.when }}</time></span>
-              @if (it.changes.length) {
-                <dl class="m-0 mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md bg-surface-2 p-3 text-body-sm">
-                  @for (c of it.changes; track c.id) {
-                    <div class="min-w-0"><dt class="text-caption text-muted">{{ c.label }}</dt>
-                      <dd class="m-0 break-words">
-                        @if (c.note) { {{ c.note }} }
-                        @else { <span class="sr-only">Antes: </span><span class="text-muted">{{ c.before }}</span> <span class="mx-1.5" aria-hidden="true">→</span><span class="sr-only">. Ahora:</span> <span class="font-medium">{{ c.after }}</span> }
-                      </dd></div>
-                  }
-                </dl>
-              }
+              <app-change-list class="mt-2" [def]="def()" [changes]="it.changes" />
             </div>
           </li>
         }
       </ol>
-    }`,
+    </ng-template>`,
 })
 export class ResourceHistoryComponent {
   private readonly fmt = inject(FormatService);
@@ -80,14 +57,12 @@ export class ResourceHistoryComponent {
   readonly res = inject(ResourceApi).history(this.def, this.rowId);
   readonly error = computed(() => (this.res.error() as AppError | undefined) ?? null);
   readonly items = computed(() => (this.res.hasValue() ? this.res.value() : []).map((e: ChangeEntry) => ({
-    id: e.id, icon: ACTIONS[e.accion]?.icon ?? 's:pen', title: ACTIONS[e.accion]?.text ?? 'Datos editados', who: e.usuario, iso: e.fecha, when: this.fmt.dateTime(e.fecha), changes: this.changes(e.cambios),
+    id: e.id, icon: CHANGE_ACTIONS[e.accion]?.icon ?? 's:pen', title: CHANGE_ACTIONS[e.accion]?.title ?? 'Datos editados', who: e.usuario, iso: e.fecha, when: this.fmt.dateTime(e.fecha), changes: e.cambios,
   })));
-  /** Un campo que el programa oculta tampoco aparece aquí. */
-  private changes(list: readonly FieldChange[]) {
-    const fields = formFields(this.def());
-    return list.flatMap(c => {
-      const f = fields.find(x => x.id === c.campo);
-      return f ? [{ id: c.campo, label: f.label, note: NO_VALUE[f.type] ?? '', before: changeText(f, c.antes, this.fmt), after: changeText(f, c.despues, this.fmt) }] : [];
-    });
-  }
+  /** Con pocos cambios basta la línea de tiempo; con muchos, una tarjeta por mes. */
+  readonly months = computed(() => {
+    const list = this.items(); if (list.length <= MANY) return null;
+    const keys = [...new Set(list.map(i => i.iso.slice(0, 7)))];
+    return keys.map(key => { const items = list.filter(i => i.iso.startsWith(key)); return { key, label: this.fmt.month(key), count: this.fmt.number(items.length), items }; });
+  });
 }
