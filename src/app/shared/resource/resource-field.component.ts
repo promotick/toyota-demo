@@ -20,12 +20,12 @@ import { FieldDef } from './resource.model';
   selector: 'app-resource-field',
   imports: [ReactiveFormsModule, DateFieldComponent, DateTimeFieldComponent, FieldComponent, InputDirective, MoneyFieldComponent, NumberFieldComponent, SelectComponent, SwitchComponent, ImageFieldComponent, PermissionsFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block min-w-0', '[class.md:col-span-2]': 'field().wide' },
+  host: { class: 'block min-w-0', '[class.@lg:col-span-2]': 'field().wide' },
   template: `
     @let f = field();
     @let c = control();
     @if (f.type === 'switch') {
-      <div class="grid min-w-0 gap-1" [class.md:pt-6]="beside()">
+      <div class="grid min-w-0 gap-1" [class.@lg:pt-6]="beside()">
         <zc-switch [formControl]="$any(c)" [description]="f.hint ?? ''">{{ f.label }}</zc-switch>
         @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
       </div>

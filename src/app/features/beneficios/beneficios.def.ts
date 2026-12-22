@@ -46,6 +46,7 @@ export const BENEFICIOS: ResourceDef = {
     { id: 'reutilizables', label: 'Descargar cupones reutilizables', path: r => `/beneficios/descargar-excel-reutilizables/${r.id}`, when: r => r['reutilizable'] === true },
   ],
   form: {
+    page: true,
     sections: [
       { title: 'Información general', fields: [
         { id: 'titulo', label: 'Título', type: 'text', required: true, maxLength: 80, wide: true },

@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, linkedSignal, resource, signal, untracked } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { CARD } from '@zonacards/ui/card';
 import { DateRangeValue, NARROW_QUERY, injectMedia } from '@zonacards/ui/core';
@@ -31,6 +31,7 @@ import { AppError, errorMessage } from '../../core/http/app-error';
 import { RemoteImageComponent } from '../ui/remote-image.component';
 import { ResourceApi } from './resource-api.service';
 import { FilterDef, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { ResourcePanel } from './resource-panel';
 import { PAGE_SIZES, applyProgram, defaultFilters, parseQuery, parseRange, rangeText, toQueryParams } from './resource.util';
 import { StatusBadgeComponent } from './status-badge.component';
 import { ValueComponent, textOf } from './value.component';
@@ -42,11 +43,12 @@ import { ValueComponent, textOf } from './value.component';
 @Component({
   selector: 'app-resource-list',
   imports: [
-    ...CARD, NgTemplateOutlet, RouterLink, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
+    ...CARD, NgTemplateOutlet, RouterLink, RouterOutlet, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
     SelectComponent, SkeletonComponent, StateComponent, CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, FilterBarComponent, FilterMainDirective,
     RowActionsDirective, TableViewDirective, TooltipDirective, RemoteImageComponent, StatusBadgeComponent, ValueComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [ResourcePanel],
   templateUrl: './resource-list.page.html',
 })
 export class ResourceListPage {
@@ -119,13 +121,24 @@ export class ResourceListPage {
       const last = Math.max(1, Math.ceil(this.res.value().recordsFiltered / this.query().size));
       if (this.query().page > last) untracked(() => this.update({ page: last }, true));
     });
+    inject(ResourcePanel).saved.pipe(takeUntilDestroyed()).subscribe(e => void this.onSaved(e));
     inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
   }
 
+  /** En móvil, editar cambia solo su tarjeta: recargar perdería lo acumulado con «Cargar más». */
+  private async onSaved({ id, created }: { id: number; created: boolean }) {
+    if (this.narrow() && !created) {
+      try { const row = await this.api.get(this.def(), id); this.accumulated.update(a => a.map(x => (x.id === id ? { ...x, ...row } : x))); return; } catch { /* se recarga completo */ }
+    }
+    if (this.narrow() && this.morePage() > 1) this.morePage.set(1); else this.res.reload();
+  }
+
+  /** Con el formulario abierto en el panel, la consulta cambia sin cerrarlo. */
+  private get here() { return this.route.firstChild ?? this.route; }
   /** Cambia la consulta en la URL. Cambiar un filtro vuelve a la página 1. */
   update(patch: Partial<ResourceQuery>, replace = false) {
     const next = { ...this.query(), page: 1, ...patch };
-    void this.router.navigate([], { relativeTo: this.route, replaceUrl: replace, queryParams: toQueryParams(this.def(), next, this.today), queryParamsHandling: 'merge' });
+    void this.router.navigate([], { relativeTo: this.here, replaceUrl: replace, queryParams: toQueryParams(this.def(), next, this.today), queryParamsHandling: 'merge' });
   }
   setView(v: DataViewMode) {
     const value = v === this.def().view ? null : v === 'table' ? 'tabla' : 'tarjetas';
@@ -195,6 +208,9 @@ export class ResourceListPage {
     }));
     return d.toggle ? [...cols, { id: 'estado', header: 'Estado', value: r => (r['estado'] ? 'Activo' : 'Inactivo') }] : cols;
   });
+  private readonly column = (id?: string) => this.def().columns.find(c => c.id === id) ?? null;
+  readonly cardMeta = computed(() => this.column(this.def().card.meta));
+  readonly cardLink = computed(() => this.column(this.def().card.link?.field));
   readonly cardFields = computed(() => this.def().card.fields.flatMap(id => this.def().columns.find(c => c.id === id) ?? []));
   readonly rowId = (r: Row) => String(r.id);
   readonly nameOf = (r: Row) => { const c = this.def().columns.find(x => x.id === this.def().card.title); return c ? textOf(c, r[c.id], this.fmt) : String(r.id); };
@@ -214,7 +230,7 @@ export class ResourceListPage {
   }
   onMenu(i: ZcMenuItem, r: Row) {
     if (i.id === 'ver') this.openDetail(r);
-    else if (i.id === 'editar') void this.router.navigate([this.base(), r.id]);
+    else if (i.id === 'editar') void this.router.navigate(this.nameLink(r), { queryParamsHandling: 'preserve' });
     else if (i.id === 'estado') void this.toggle(r);
     else { const d = this.def().downloads?.find(x => 'd:' + x.id === i.id); if (d) void this.run(() => this.api.download(d.path(r), `${d.id} ${this.titleOf(r)}`)); }
   }

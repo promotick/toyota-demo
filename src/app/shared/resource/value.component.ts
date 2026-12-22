@@ -36,7 +36,7 @@ export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
         @case ('boolean') { <zc-badge [tone]="value() ? 'success' : 'neutral'" [icon]="value() ? 's:check-circle' : 's:close-circle'">{{ text() }}</zc-badge> }
         @case ('link') {
           @if (safeUrl(); as url) {
-            <a [href]="url" target="_blank" rel="noopener noreferrer" class="relative inline-flex max-w-[220px] min-w-0 items-center gap-1 text-fg underline underline-offset-2">
+            <a [href]="url" target="_blank" rel="noopener noreferrer" class="relative inline-flex min-h-6 max-w-[220px] min-w-0 items-center gap-1 text-fg underline underline-offset-2">
               <span class="truncate">{{ host() }}</span><zc-icon name="l:external-link" [size]="16" class="shrink-0" /><span class="sr-only">(se abre en otra pestaña)</span>
             </a>
           } @else { <span class="break-words">{{ text() }}</span> }

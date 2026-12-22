@@ -16,7 +16,7 @@ export const ROLES: ResourceDef = {
   search: { placeholder: 'Nombre del rol', fields: ['nombre', 'descripcion'] },
   card: { title: 'nombre', subtitle: 'descripcion', fields: ['usuarios', 'modulos'] },
   columns: [{ id: 'nombre', header: 'Nombre', sortable: true }, { id: 'descripcion', header: 'Descripción' }, { id: 'usuarios', header: 'Usuarios', type: 'number' }, { id: 'modulos', header: 'Módulos', type: 'number' }],
-  form: { sections: [
+  form: { page: true, sections: [
     { title: 'Datos del rol', fields: [{ id: 'nombre', label: 'Nombre del rol', type: 'text', required: true, maxLength: 40 }, { id: 'descripcion', label: 'Descripción', type: 'text', maxLength: 120 }] },
     { title: 'Permisos por módulo', description: 'El menú y el acceso por URL salen de aquí.', fields: [{ id: 'permisos', label: 'Permisos', type: 'permissions', required: true, wide: true }] },
   ] },

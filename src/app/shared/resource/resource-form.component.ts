@@ -10,6 +10,8 @@ import { formFields } from './resource.util';
 
 export interface FormSubmit { body: Record<string, unknown>; files: Record<string, File> }
 
+let seq = 0;
+
 /** Formulario dibujado desde la definición: secciones, campos condicionales, reglas entre campos y resumen de errores. */
 @Component({
   selector: 'app-resource-form',
@@ -17,21 +19,22 @@ export interface FormSubmit { body: Record<string, unknown>; files: Record<strin
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0' },
   template: `
-    <form [formGroup]="form" novalidate class="grid grid-cols-[minmax(0,1fr)] gap-6" (ngSubmit)="submit()">
+    <form [id]="formId" [formGroup]="form" novalidate class="grid grid-cols-[minmax(0,1fr)] gap-6" (ngSubmit)="submit()">
       <zc-form-summary [errors]="errors()" />
       <ng-content />
       @for (s of sections(); track s.title) {
-        <section class="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-lg border border-border bg-surface p-4 md:p-6" [attr.aria-label]="s.title">
-          <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div>
-          <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-x-5 gap-y-5 md:grid-cols-2">
+        <section class="@container grid grid-cols-[minmax(0,1fr)] gap-4" [class]="panel() ? '' : 'rounded-lg border border-border bg-surface p-4 md:p-6'" [attr.aria-label]="s.title">
+          @if (!panel() || sections().length > 1) { <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div> }
+          @else if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }
+          <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-x-5 gap-y-5 @lg:grid-cols-2">
             @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [beside]="besideField(s, f)" /> }
           </div>
         </section>
       }
-      <div class="sticky bottom-0 z-(--z-sticky) -mx-(--margin-page) flex flex-wrap items-center justify-end gap-3 border-t border-border bg-bg px-(--margin-page) py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
+      @if (!panel()) { <div class="sticky bottom-0 z-(--z-sticky) -mx-(--margin-page) flex flex-wrap items-center justify-end gap-3 border-t border-border bg-bg px-(--margin-page) py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
         <button type="button" zcButton variant="outline" [disabled]="busy()" (click)="cancel.emit()">Cancelar</button>
         <button type="submit" zcButton [disabled]="busy()" [attr.aria-busy]="busy() || null">{{ busy() ? 'Guardando…' : submitLabel() }}</button>
-      </div>
+      </div> }
     </form>`,
 })
 export class ResourceFormComponent implements OnInit {
@@ -40,6 +43,9 @@ export class ResourceFormComponent implements OnInit {
   readonly row = input<Row | null>(null);
   readonly busy = input(false);
   readonly submitLabel = input.required<string>();
+  /** En el panel lateral: sin tarjetas, y los botones van en el pie del panel (`form` + `formId`). */
+  readonly panel = input(false);
+  readonly formId = `form-${++seq}`;
   readonly save = output<FormSubmit>();
   readonly cancel = output<void>();
 

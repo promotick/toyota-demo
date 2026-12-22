@@ -11,7 +11,7 @@
     @if (mobileActions().length === 1) {
       <button zcButton variant="outline" class="md:hidden" [disabled]="downloading()" (click)="onMobileAction(mobileActions()[0])"><zc-icon [name]="mobileActions()[0].icon!" [size]="16" />{{ mobileActions()[0].label }}</button>
     } @else if (mobileActions().length) { <zc-menu class="md:hidden" label="Más acciones" triggerVariant="outline" [items]="mobileActions()" (select)="onMobileAction($event)" /> }
-    @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
+    @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']" queryParamsHandling="preserve"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
   </zc-page-header>
 
   <zc-filter-bar [searchLabel]="'Buscar ' + def().plural" [searchPlaceholder]="def().search.placeholder" [query]="search()" (queryChange)="onSearch($event)"
@@ -41,7 +41,7 @@
     </div>
   } @else if (!total() && !filtered()) {
     <zc-state [icon]="def().icon" [title]="'Aún no hay ' + def().plural" [text]="canCreate() ? 'Registra el primer dato o impórtalo desde Excel.' : 'Aparecerán aquí cuando existan.'">
-      @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
+      @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']" queryParamsHandling="preserve"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
     </zc-state>
   } @else {
     <zc-data-view [view]="view()" (viewChange)="setView($event)">
@@ -96,12 +96,24 @@
     <button type="button" zcCardLead class="absolute inset-0 cursor-pointer rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" [attr.aria-label]="'Ver detalle de ' + rowLabel(r)" (click)="openDetail(r)"></button>
     @if (def().card.image; as img) { <app-image zcCardMedia class="aspect-video" [src]="str(r[img]) || null" /> }
     <zc-menu zcCardAside class="relative" [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" />
-    @if (def().toggle) { <div class="flex"><app-status [active]="!!r['estado']" /></div> }
-    <dl class="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
-      @for (c of cardFields(); track c.id) {
-        <div class="min-w-0"><dt class="text-caption text-muted">{{ c.header }}</dt><dd class="m-0 min-w-0 font-medium"><app-value [column]="c" [value]="r[c.id]" [clamp]="true" /></dd></div>
-      }
-    </dl>
+    @if (def().toggle || cardMeta()) {
+      <div class="flex items-center justify-between gap-3">
+        @if (def().toggle) { <app-status [active]="!!r['estado']" /> }
+        @if (cardMeta(); as c) { <span class="flex min-w-0 items-baseline gap-1 text-body-sm text-muted">{{ c.header }} <app-value class="font-medium text-fg" [column]="c" [value]="r[c.id]" [clamp]="true" /></span> }
+      </div>
+    }
+    @if (cardFields().length) {
+      <dl class="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
+        @for (c of cardFields(); track c.id) {
+          <div class="min-w-0"><dt class="text-caption text-muted">{{ c.header }}</dt><dd class="m-0 min-w-0 font-medium"><app-value [column]="c" [value]="r[c.id]" [clamp]="true" /></dd></div>
+        }
+      </dl>
+    }
+    @if (cardLink(); as c) {
+      <div class="flex min-h-6 min-w-0 items-center border-t border-border pt-3 text-body-sm">
+        @if (r[c.id]) { <app-value class="font-medium" [column]="c" [value]="r[c.id]" [clamp]="true" /> } @else { <span class="text-muted">{{ def().card.link!.empty }}</span> }
+      </div>
+    }
   </zc-card>
 </ng-template>
 
@@ -120,7 +132,10 @@
     </div>
   }
   <div zcOverlayFooter>
-    @if (editable() && detail()) { <a zcButton [routerLink]="nameLink(detail()!)"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
+    @if (editable() && detail()) { <a zcButton [routerLink]="nameLink(detail()!)" queryParamsHandling="preserve" (click)="detailOpen.set(false)"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
     @else { <button zcButton variant="outline" (click)="detailOpen.set(false)">Cerrar detalle</button> }
   </div>
 </zc-drawer>
+
+<!-- Registrar y editar, en el panel lateral. -->
+<router-outlet />

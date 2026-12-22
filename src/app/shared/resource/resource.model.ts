@@ -65,7 +65,12 @@ export interface FormRule {
   valid: (v: Record<string, unknown>) => boolean;
 }
 
-export interface FormDef { sections: readonly FormSection[]; rules?: readonly FormRule[] }
+export interface FormDef {
+  /** Formulario largo o ancho: página propia. Sin esto se abre sobre el listado: en el panel lateral o, con un solo campo, en un modal. */
+  page?: boolean;
+  sections: readonly FormSection[];
+  rules?: readonly FormRule[];
+}
 
 /** `decimal` se valida como texto en el motor de Excel y como número en la API. */
 export type ImportColumn = BulkColumn & { decimal?: boolean; lookup?: LookupName };
@@ -104,7 +109,7 @@ export interface ResourceDef {
   icon: IconName;
   columns: readonly ColumnDef[];
   /** Tarjeta (siempre en móvil): título, subtítulo, foto y los datos clave. */
-  card: { title: string; /** Columna que completa el nombre, p. ej. el apellido. */ titleExtra?: string; subtitle?: string; image?: string; fields: readonly string[] };
+  card: { title: string; /** Columna que completa el nombre, p. ej. el apellido. */ titleExtra?: string; subtitle?: string; image?: string; fields: readonly string[]; /** Dato corto junto al estado, p. ej. «Orden 1». */ meta?: string; /** Enlace al pie de la tarjeta y el texto que lo reemplaza cuando no hay. */ link?: { field: string; empty: string } };
   view: 'cards' | 'table';
   search: { placeholder: string; fields: readonly string[] };
   filters?: readonly FilterDef[];

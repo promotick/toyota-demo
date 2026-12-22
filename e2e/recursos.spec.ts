@@ -10,6 +10,7 @@ const pick = async (page: Page, field: string, option: string) => { await page.g
 test('crear, buscar, editar y desactivar una marca', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas');
   await page.getByRole('link', { name: 'Nueva marca' }).click();
+  await expect(page.getByRole('textbox', { name: /^Nombre/ })).toBeFocused();
   await page.getByRole('button', { name: /^Registrar/ }).click();
   await expect(page.getByText('Este dato es obligatorio.').first()).toBeVisible();
   await page.getByRole('textbox', { name: /^Nombre/ }).fill('Brasa Norte');
@@ -36,9 +37,19 @@ test('abrir un registro muestra su detalle y desde ahí se edita', async ({ page
   await expect(page).toHaveURL(/banners$/);
   await panel.getByRole('link', { name: 'Editar banner' }).click();
   await expect(page).toHaveURL(/banners\/3$/);
+  await expect(page.getByRole('dialog', { name: 'Editar banner' }).getByRole('textbox', { name: /^Nombre/ })).toHaveValue('Cuida tu auto');
   await page.goto('/beneficios/marcas');
   await page.getByRole('cell').getByRole('button', { name: 'Brasa Norte', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('link', { name: 'Editar marca' })).toBeVisible();
+});
+test('un formulario de un solo campo se guarda con Enter', async ({ page }) => {
+  await login(page, 'Administrador', '/administracion/catalogos');
+  await page.getByRole('link', { name: 'Nuevo catálogo' }).click();
+  const modal = page.getByRole('dialog', { name: 'Nuevo catálogo' });
+  await expect(modal.getByRole('textbox', { name: /^Nombre/ })).toBeFocused();
+  await page.keyboard.type('Flotas'); await page.keyboard.press('Enter');
+  await expect(modal).toHaveCount(0); await expect(page).toHaveURL(/catalogos$/);
+  await expect(page.getByText('4 catálogos').first()).toBeVisible();
 });
 test('un archivo que no es imagen se rechaza aunque diga .png', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas/registrar');
@@ -48,9 +59,29 @@ test('un archivo que no es imagen se rechaza aunque diga .png', async ({ page })
 test('salir con cambios sin guardar pide confirmación', async ({ page }) => {
   await login(page, 'Administrador', '/administracion/catalogos/1');
   await page.getByRole('textbox', { name: /^Nombre/ }).fill('Otro nombre');
+  const panel = page.getByRole('dialog', { name: 'Editar catálogo' }); const ask = page.getByRole('alertdialog');
+  await panel.getByRole('button', { name: 'Cerrar' }).click();
+  await ask.getByRole('button').first().click();
+  await expect(ask).toHaveCount(0); await expect(page).toHaveURL(/catalogos\/1$/);
+  await expect(panel.getByRole('textbox', { name: /^Nombre/ })).toHaveValue('Otro nombre');
+  await page.keyboard.press('Escape'); await ask.getByRole('button').last().click();
+  await expect(panel).toHaveCount(0); await expect(page).toHaveURL(/catalogos$/);
+  // Con página propia, el mismo aviso.
+  await page.goto('/seguridad/roles/2'); await page.getByRole('textbox', { name: /^Nombre/ }).fill('Otro rol');
   await page.getByRole('link', { name: 'Dashboard' }).click();
-  await expect(page.getByRole('alertdialog').or(page.getByRole('dialog'))).toBeVisible();
-  await expect(page).toHaveURL(/catalogos\/1/);
+  await expect(ask).toBeVisible(); await expect(page).toHaveURL(/roles\/2$/);
+});
+test('el panel de edición conserva filtros, posición y actualiza el listado', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/marcas?vista=tarjetas&sort=nombre');
+  const card = page.getByRole('button', { name: /^Acciones de marca/ }).last(); await card.scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => scrollY); expect(y).toBeGreaterThan(100);
+  await card.click(); await page.getByRole('menuitem', { name: 'Editar marca' }).click();
+  const panel = page.getByRole('dialog', { name: 'Editar marca' });
+  await panel.getByRole('textbox', { name: /^Nombre/ }).fill('Marca renombrada');
+  await panel.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(panel).toHaveCount(0); await expect(page).toHaveURL(/marcas\?vista=tarjetas/);
+  await expect(page.getByRole('button', { name: 'Ver detalle de marca Marca renombrada' })).toHaveCount(1);
+  expect(Math.abs((await page.evaluate(() => scrollY)) - y)).toBeLessThan(60);
 });
 test('los campos del beneficio dependen del tipo y del stock', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/lista/registrar');

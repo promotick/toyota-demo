@@ -4,7 +4,7 @@ export const BANNERS: ResourceDef = {
   module: 'banners', titulo: 'Banners', singular: 'banner', plural: 'banners', nuevo: 'Nuevo banner', icon: 's:gallery', view: 'cards', toggle: true, sort: { id: 'orden', desc: false },
   search: { placeholder: 'Nombre del banner', fields: ['nombre'] },
   filters: [{ id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' }],
-  card: { title: 'nombre', subtitle: 'catalogo', image: 'imagen', fields: ['orden', 'tieneUrl', 'url'] },
+  card: { title: 'nombre', subtitle: 'catalogo', image: 'imagen', fields: [], meta: 'orden', link: { field: 'url', empty: 'Sin enlace' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'catalogo', header: 'Catálogo' },
     { id: 'orden', header: 'Orden', type: 'number', sortable: true }, { id: 'tieneUrl', header: '¿Tiene URL?', type: 'boolean' }, { id: 'url', header: 'URL', type: 'link' }, { id: 'urlExterno', header: '¿URL externo?', type: 'boolean' },

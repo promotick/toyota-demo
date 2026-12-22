@@ -24,7 +24,7 @@ export const appConfig = (program: ProgramConfig): ApplicationConfig => ({
   providers: [
     { provide: PROGRAM, useValue: program },
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ scrollPositionRestoration: 'top' })),
+    provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ scrollPositionRestoration: 'enabled' })),
     { provide: TitleStrategy, useClass: ProgramTitleStrategy },
     provideHttpClient(withInterceptors([apiInterceptor, errorInterceptor])),
     provideTransloco({ config: { availableLangs: ['es'], defaultLang: 'es', fallbackLang: 'es', prodMode: !isDevMode() }, loader: ZcTranslocoLoader }),
