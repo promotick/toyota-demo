@@ -1,10 +1,10 @@
 import { ColumnDef, ResourceDef } from '../../shared/resource/resource.model';
 
-/** Las 25 columnas de Participantes y de su reporte. «Estado» la dibuja el interruptor cuando el recurso lo tiene. */
+/** Las 26 columnas de Participantes y de su reporte. «Estado» la dibuja el interruptor cuando el recurso lo tiene. */
 export const COLUMNAS_PARTICIPANTE: readonly ColumnDef[] = [
-  { id: 'id', header: 'ID participante', type: 'number', sortable: true }, { id: 'nombres', header: 'Nombres', sortable: true }, { id: 'apellidoPaterno', header: 'Apellido paterno', sortable: true },
-  { id: 'tipoDocumento', header: 'Tipo documento' }, { id: 'nroDocumento', header: 'Nro. documento' }, { id: 'usuario', header: 'Usuario', hidden: true }, { id: 'email', header: 'Email' }, { id: 'movil', header: 'Móvil', hidden: true },
-  { id: 'vin', header: 'VIN', module: 'vin' }, { id: 'fechaRegistro', header: 'Fecha registro', type: 'date', sortable: true },
+  { id: 'id', header: 'ID participante', type: 'number', sortable: true }, { id: 'nombres', header: 'Nombres', sortable: true, cell: { header: 'Participante', join: ['apellidoPaterno'], below: ['email'] } }, { id: 'apellidoPaterno', header: 'Apellido paterno', sortable: true },
+  { id: 'tipoDocumento', header: 'Tipo documento', cell: { header: 'Documento', join: ['nroDocumento'] } }, { id: 'nroDocumento', header: 'Nro. documento' }, { id: 'usuario', header: 'Usuario', hidden: true }, { id: 'email', header: 'Email' }, { id: 'movil', header: 'Móvil', hidden: true },
+  { id: 'catalogo', header: 'Catálogo', ref: { module: 'catalogos', id: 'catalogoId' } }, { id: 'vin', header: 'VIN', module: 'vin', ref: { module: 'vin', id: 'vinId' } }, { id: 'fechaRegistro', header: 'Fecha registro', type: 'date', sortable: true },
   { id: 'aceptaTyc', header: 'Acepta TyC', type: 'boolean', hidden: true }, { id: 'aceptaDatos', header: 'Acepta uso de datos', type: 'boolean', hidden: true },
   { id: 'anioCrea', header: 'Año crea', hidden: true }, { id: 'mesCrea', header: 'Mes crea', hidden: true },
   { id: 'visitas', header: 'Visitas acumuladas', type: 'number', sortable: true }, { id: 'anioVisita', header: 'Año última visita', hidden: true }, { id: 'mesVisita', header: 'Mes última visita', hidden: true },
@@ -15,14 +15,16 @@ export const COLUMNAS_PARTICIPANTE: readonly ColumnDef[] = [
 
 export const PARTICIPANTES: ResourceDef = {
   module: 'participantes', titulo: 'Participantes', singular: 'participante', plural: 'participantes', icon: 's:users-group-rounded', view: 'table', toggle: true, sort: { id: 'id', desc: true },
-  search: { placeholder: 'Usuario, nombres o email', fields: ['usuario', 'nombres', 'apellidoPaterno', 'email'] },
-  filters: [{ id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
+  search: { placeholder: 'Nombre, documento o email', fields: ['nombres', 'apellidoPaterno', 'nroDocumento', 'usuario', 'email'] },
+  filters: [{ id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' }, { id: 'vinId', label: 'VIN', type: 'record', module: 'vin', name: ['vin'] }, { id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
   card: { title: 'nombres', titleExtra: 'apellidoPaterno', subtitle: 'email', meta: 'nroDocumento', metaLabel: 'Doc.', fields: ['visitas', 'canjes'], footer: { field: 'vin', label: 'VIN', empty: 'No registrado' } },
+  uploads: [{ module: 'participantes-carga', label: 'Importar Excel' }],
   columns: COLUMNAS_PARTICIPANTE,
   // El año y el mes de cada última visita o canje son para el reporte; aquí la pestaña Actividad da la fecha exacta.
+  related: [{ module: 'reporte-canjeados', filter: 'participanteId', title: 'Beneficios canjeados en los últimos 12 meses', months: 12, show: { title: 'promocion', detail: 'marca', date: 'fecha', link: { module: 'beneficios', id: 'promocionId' } } }],
   detail: { activity: true, groups: [
     { title: 'Contacto', fields: ['email', 'movil', 'tipoDocumento', 'nroDocumento', 'vin'] },
-    { title: 'Uso del programa', fields: ['visitas', 'categoriaVisita', 'marcaVisita', 'canjes', 'categoriaCanje', 'marcaCanje'] },
+    { title: 'Uso del programa', fields: ['catalogo', 'visitas', 'categoriaVisita', 'marcaVisita', 'canjes', 'categoriaCanje', 'marcaCanje'] },
     { title: 'Registro', fields: ['fechaRegistro', 'usuario', 'id', 'aceptaTyc', 'aceptaDatos'] },
   ] },
 };

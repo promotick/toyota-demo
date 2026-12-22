@@ -12,7 +12,7 @@ import { MENUS, ROLES, USUARIOS } from './seguridad/seguridad.def';
 
 export const DOMAIN_ROUTES: Routes = [
   {
-    path: 'participantes/importar', title: 'Carga de participantes', data: { resourceDef: CARGA_PARTICIPANTES, listModule: 'participantes' },
+    path: 'participantes/lista/importar', title: 'Importar participantes', data: { resourceDef: CARGA_PARTICIPANTES, listModule: 'participantes' },
     canMatch: [moduleEnabled('participantes-carga')], canActivate: [actionGuard('participantes-carga', 'importar')], canDeactivate: [unsavedChangesGuard],
     loadComponent: () => import('../shared/resource/resource-import.page').then(m => m.ResourceImportPage),
   },

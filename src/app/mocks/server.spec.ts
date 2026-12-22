@@ -8,6 +8,7 @@ import toyota from '../../../public/config/program.json';
 import { listArchive } from './archive';
 import { DemoDb } from './db';
 import { DEMO_USERS } from './demo-users';
+import { seedEvents, seedTables } from './seed';
 import { DemoServer } from './server';
 
 const program = toyota as unknown as ProgramConfig;
@@ -143,6 +144,66 @@ describe('datos', () => {
     const img = new FormData(); img.append('archivo', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], '1.png')); img.append('validar', '1');
     expect((await call('POST', '/beneficios/carga-imagenes/cargar-archivo-imagen', img)).data).toMatchObject({ resultados: [{ ok: true, mensaje: 'Lista' }], guardado: false });
     expect(await imagen()).toBe(old);
+  });
+  it('cambia el estado de varios: lo que falla vuelve con su motivo y no detiene al resto', async () => {
+    const r = await call('POST', '/seguridad/usuarios/actualizar-estados', { ids: [1, 2, 3, 3, 99], estado: 0 });
+    expect(r.data.actualizados).toEqual([2, 3]); expect(r.data.errores.map((e: any) => e.id)).toEqual([1, 99]);
+    expect((await call('GET', '/seguridad/usuarios/2/historial')).data[0].accion).toBe('desactivar');
+    expect((await call('POST', '/seguridad/usuarios/actualizar-estados', { ids: [], estado: 0 })).status).toBe(400);
+    expect((await call('POST', '/administracion/vin/actualizar-estados', { ids: Array.from({ length: 501 }, (_, i) => i + 1), estado: 0 })).status).toBe(422);
+  });
+  it('Consulta no cambia estados en bloque', async () => { await login('Consulta'); expect((await call('POST', '/beneficios/marcas/actualizar-estados', { ids: [1], estado: 0 })).status).toBe(403); });
+  it('relacionados: el total es el del listado filtrado y respeta los permisos', async () => {
+    const get = async (p: string) => (await call('GET', p + '/relacionados')).data as { grupo: string; total: number; registros: any[] }[];
+    const rol = await get('/seguridad/roles/2'); expect(rol[0]).toMatchObject({ grupo: 'usuarios', total: 2 });
+    const marca = await get('/beneficios/marcas/4'); const n = (g: string) => marca.find(x => x.grupo === g)!.total;
+    expect(n('locales')).toBe((await call('POST', '/beneficios/locales/listar', { length: 1, filtros: { marcaId: '4' } })).data.recordsFiltered);
+    expect(n('beneficios')).toBe((await call('GET', '/beneficios/marcas/4')).data.beneficios); expect(marca.every(g => g.registros.length <= 5)).toBe(true);
+    const vin = (await call('GET', '/participantes/7')).data.vinId; expect((await get('/administracion/vin/' + vin))[0].registros[0].id).toBe(7);
+    expect((await get('/seguridad/usuarios/1'))[0].grupo).toBe('cambios');
+    // La ficha de un beneficio no dice quién canjeó.
+    expect(JSON.stringify((await get('/beneficios/4')).find(g => g.grupo === 'reporte-canjes'))).not.toMatch(/"P-\d|participante/);
+    expect((await call('GET', '/seguridad/menus/1/relacionados')).status).toBe(404);
+    await login('Consulta'); expect((await call('GET', '/seguridad/roles/2/relacionados')).status).toBe(403);
+  });
+  it('desactivar avisa qué depende del registro y solo lo cambia si se pide', async () => {
+    const marca = async () => (await call('GET', '/beneficios/marcas/4')).data.estado; const activos = async () => (await call('POST', '/beneficios/listar', { length: 100, filtros: { marcaId: '4' } })).data.data.filter((b: any) => b.estado).length;
+    const n = await activos(); expect(n).toBeGreaterThan(0);
+    const impacto = (await call('POST', '/beneficios/marcas/impacto-estado', { ids: [4] })).data; expect(impacto.find((x: any) => x.modulo === 'beneficios').total).toBe(n);
+    expect((await call('POST', '/beneficios/marcas/actualizar-estado', { id: 4, estado: 0, incluir: ['usuarios'] })).status).toBe(422); expect(await marca()).toBeTruthy();
+    await call('POST', '/beneficios/marcas/actualizar-estado', { id: 4, estado: 0 }); expect(await activos()).toBe(n);
+    await call('POST', '/beneficios/marcas/actualizar-estado', { id: 4, estado: 1 });
+    await call('POST', '/beneficios/marcas/actualizar-estados', { ids: [4], estado: 0, incluir: ['beneficios'] }); expect(await activos()).toBe(0); expect(await marca()).toBeFalsy();
+    await login('Consulta'); expect((await call('POST', '/beneficios/marcas/impacto-estado', { ids: [4] })).status).toBe(403);
+  });
+  it('encuentra participantes por documento y canjes por su cupón', async () => {
+    expect((await call('POST', '/participantes/listar', { busqueda: '00000240' })).data.recordsFiltered).toBe(1);
+    const hits = (await call('POST', '/buscar', { texto: 'CUP-000300' })).data; expect(hits).toHaveLength(1); expect(hits[0]).toMatchObject({ modulo: 'reporte-canjes', id: 300 }); expect(hits[0].detalle).toContain('CUP-000300');
+    // Por nombre de promoción se llega al beneficio, no a cada canje.
+    expect((await call('POST', '/buscar', { texto: 'latte' })).data.every((h: any) => h.modulo !== 'reporte-canjes')).toBe(true);
+  });
+  it('nadie visita ni canjea un beneficio fuera de su campaña', async () => {
+    const beneficios = (await call('POST', '/beneficios/listar', { length: 100 })).data.data as any[]; const canjes: any[] = [];
+    for (let start = 0, total = 1; start < total; start += 100) { const p = (await call('POST', '/reportes/canjes/listar', { start, length: 100 })).data; total = p.recordsFiltered; canjes.push(...p.data); }
+    expect(canjes.length).toBeGreaterThan(50); const by = new Map(beneficios.map(b => [b.id, b]));
+    for (const c of canjes) { const b = by.get(c.promocionId); expect(c.fecha >= b.inicioCampania && c.fecha <= b.finCampania).toBe(true); }
+  });
+  it('la situación de una campaña sale de sus fechas y el filtro coincide con lo que se ve', async () => {
+    const list = async (filtros: Record<string, string>) => (await call('POST', '/beneficios/listar', { length: 100, filtros })).data.data as any[];
+    const all = await list({}); const today = new DemoDb('America/Lima', store).today;
+    for (const s of ['programada', 'vigente', 'por-vencer', 'vencida']) { const some = await list({ situacion: s }); expect(some.length).toBeGreaterThan(0); expect(some.map(b => b.id)).toEqual(all.filter(b => b.campania === s).map(b => b.id)); }
+    for (const b of all) expect([b.finCampania < today, b.inicioCampania > today]).toEqual([b.campania === 'vencida', b.campania === 'programada']);
+    const aviso = (await call('GET', '/obtenerAvisosDashboard')).data.find((a: any) => a.tipo === 'campanias-por-vencer'); expect(aviso.total).toBe((await list({ situacion: 'por-vencer', estado: '1' })).length);
+  });
+  it('duplicar conserva las imágenes que no se cambiaron', async () => {
+    const { id, ...b } = (await call('GET', '/beneficios/1')).data; const body = { ...b, inicioCampania: '2030-01-01', finCampania: '2030-02-01' };
+    const r = await call('POST', '/beneficios/guardar', { ...body, copiaDe: { id, imagenes: ['imagen'] } }); expect(r.status).toBe(201);
+    const copy = (await call('GET', '/beneficios/' + r.data.id)).data; expect(copy).toMatchObject({ titulo: b.titulo, imagen: b.imagen, imagenDetalle: null, campania: 'programada' });
+    expect((await call('POST', '/beneficios/guardar', { ...body, copiaDe: { id: 9999, imagenes: [] } })).status).toBe(422);
+  });
+  it('hoy solo tiene lo que ya ocurrió y los cupones no cambian de número durante el día', () => {
+    const today = '2026-12-22'; const at = (h: string) => seedEvents(seedTables(today), today, h); const noon = at('12:00'); const night = at('23:59');
+    expect(noon.visitas.filter(v => v.fecha === today).every(v => v.hora <= '12:00')).toBe(true); expect(noon.canjes).toEqual(night.canjes.slice(0, noon.canjes.length)); expect(night.visitas.length).toBeGreaterThan(noon.visitas.length);
   });
   it('un local puede repetir nombre entre marcas, no dentro de la misma', async () => {
     const l = (await call('GET', '/beneficios/locales/1')).data; const body = { nombre: l.nombre.toUpperCase(), marcaId: l.marcaId, direccion: 'Calle 1', latitud: '-12.1', longitud: '-77.1' };

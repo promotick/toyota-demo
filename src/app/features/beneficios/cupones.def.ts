@@ -7,8 +7,8 @@ export const REUTILIZABLES: ResourceDef = {
   search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'], global: ['codigo'] },
   card: { title: 'codigo', subtitle: 'beneficio', fields: ['usos', 'limite'], footer: { field: 'vence', label: 'Vence', empty: 'Sin vencimiento' } },
   columns: [
-    { id: 'codigo', header: 'Código', sortable: true }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true }, { id: 'beneficio', header: 'Beneficio' },
-    { id: 'usos', header: 'Usos', type: 'number', sortable: true }, { id: 'limite', header: 'Límite de usos', type: 'number' }, { id: 'vence', header: 'Vence', type: 'date', sortable: true },
+    { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Cupón', below: ['beneficio'] } }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true }, { id: 'beneficio', header: 'Beneficio', ref: { module: 'beneficios', id: 'beneficioId' } },
+    { id: 'usos', header: 'Usos', type: 'number', sortable: true, cell: { join: ['limite'], separator: ' de ' } }, { id: 'limite', header: 'Límite de usos', type: 'number' }, { id: 'vence', header: 'Vence', type: 'date', sortable: true },
   ],
   filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'disponibilidad', label: 'Disponibilidad', type: 'select', options: [{ value: 'disponible', label: 'Disponible' }, { value: 'por-agotarse', label: 'Por agotarse' }, { value: 'agotado', label: 'Agotado' }, { value: 'vencido', label: 'Vencido' }] }],
   importer: {
@@ -23,11 +23,11 @@ export const REUTILIZABLES: ResourceDef = {
 };
 
 export const PRECARGA: ResourceDef = {
-  module: 'precarga', titulo: 'Precarga de cupones', singular: 'cupón', plural: 'cupones', icon: 's:ticket', view: 'table', sort: { id: 'id', desc: true },
+  module: 'precarga', titulo: 'Cupones de un solo uso', singular: 'cupón', plural: 'cupones', icon: 's:ticket', view: 'table', sort: { id: 'id', desc: true },
   search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'], global: ['codigo'] },
   card: { title: 'codigo', subtitle: 'beneficio', fields: ['situacionTexto', 'vence'] },
   columns: [
-    { id: 'codigo', header: 'Código', sortable: true }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true }, { id: 'beneficio', header: 'Beneficio' },
+    { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Cupón', below: ['beneficio'] } }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true }, { id: 'beneficio', header: 'Beneficio', ref: { module: 'beneficios', id: 'beneficioId' } },
     { id: 'situacionTexto', header: 'Situación' }, { id: 'vence', header: 'Vence', type: 'date', sortable: true },
   ],
   filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'situacion', label: 'Situación', type: 'select', options: ESTADOS }],

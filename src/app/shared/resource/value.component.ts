@@ -1,11 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { BadgeComponent } from '@zonacards/ui/badge';
 import { IconComponent } from '@zonacards/ui/icon';
+import { moduleById, routeOf } from '../../core/access/modules';
+import { SessionService } from '../../core/auth/session.service';
 import { FormatService } from '../../core/format/format.service';
 import { RemoteImageComponent } from '../ui/remote-image.component';
 import { isWebUrl } from './form-builder';
-import { ColumnDef } from './resource.model';
+import { ColumnDef, Row } from './resource.model';
 import { isEmpty } from './resource.util';
+import { SheetLinks, SheetRef } from './sheet-links';
 
 /** Texto de un dato según el tipo de su columna. También lo usan la descarga y el detalle. */
 export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
@@ -17,6 +21,7 @@ export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
     case 'date': return f.date(String(v));
     case 'datetime': return f.dateTime(String(v));
     case 'boolean': return v ? 'Sí' : 'No';
+    case 'state': return c.states?.[String(v)]?.label ?? String(v);
     case 'list': return Array.isArray(v) ? v.join(', ') : String(v);
     default: return String(v);
   }
@@ -25,15 +30,18 @@ export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
 /** Un dato en tabla, tarjeta o detalle. El tipo de la columna decide cómo se dibuja. */
 @Component({
   selector: 'app-value',
-  imports: [BadgeComponent, IconComponent, RemoteImageComponent],
+  imports: [RouterLink, BadgeComponent, IconComponent, RemoteImageComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'min-w-0' },
   template: `
     @if (empty()) { <span class="text-muted">{{ column().empty ?? '—' }}</span> }
-    @else {
+    @else if (links().length) {
+      <span [class]="clamp() ? 'block max-w-[260px] truncate' : ''">@for (l of links(); track $index) {@if (!$first) {<span>, </span>}@if (l.ref; as ref) {<a class="{{ linkClass }}" [href]="sheets.href(ref)" [title]="clamp() ? l.text : ''" (click)="sheets.click($event, ref)">{{ l.text }}</a>} @else {<a class="num {{ linkClass }}" [routerLink]="l.path" [queryParams]="l.query" [attr.aria-label]="l.label">{{ l.text }}</a>}}</span>
+    } @else {
       @switch (column().type) {
         @case ('image') { <app-image [src]="text()" class="h-10 w-16 rounded-sm" /> }
         @case ('boolean') { <zc-badge [tone]="value() ? 'success' : 'neutral'" [icon]="value() ? 's:check-circle' : 's:close-circle'">{{ text() }}</zc-badge> }
+        @case ('state') { <zc-badge [tone]="state()?.tone ?? 'neutral'" [icon]="state()?.icon ?? 's:info-circle'">{{ text() }}</zc-badge> }
         @case ('link') {
           @if (safeUrl(); as url) {
             <a [href]="url" target="_blank" rel="noopener noreferrer" class="relative inline-flex min-h-6 max-w-[220px] min-w-0 items-center gap-1 text-fg underline underline-offset-2">
@@ -43,18 +51,32 @@ export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
         }
         @case ('note') { <span class="break-words whitespace-pre-line">{{ text() }}</span> }
         @case ('datetime') { <span class="num">{{ text() }}</span> }
-        @default { <span class="num" [class]="clamp() ? 'block max-w-[260px] truncate' : 'break-words'" [title]="clamp() ? text() : ''">{{ text() }}</span> }
+        @default { <span class="num" [class]="!clamp() ? 'break-words' : column().wide ? 'line-clamp-2 max-w-[420px] whitespace-normal' : 'block max-w-[260px] truncate'" [title]="clamp() ? text() : ''">{{ text() }}</span> }
       }
     }`,
 })
 export class ValueComponent {
   private readonly fmt = inject(FormatService);
+  private readonly session = inject(SessionService);
+  readonly sheets = inject(SheetLinks);
+  readonly linkClass = 'relative inline-block min-h-6 max-w-full truncate align-bottom leading-6 text-inherit underline decoration-border-strong underline-offset-2 hover:decoration-current';
   readonly column = input.required<ColumnDef>();
   readonly value = input<unknown>();
+  /** Con la fila, un dato que viene de otro módulo enlaza a ese registro, si la persona puede verlo. En tarjetas no se pasa: toda la tarjeta ya abre la ficha. */
+  readonly row = input<Row>();
   /** Una sola línea (tabla y tarjeta). */
   readonly clamp = input(false);
   readonly empty = computed(() => isEmpty(this.value()));
   readonly text = computed(() => textOf(this.column(), this.value(), this.fmt));
+  readonly state = computed(() => this.column().states?.[String(this.value())]);
+  readonly links = computed<{ text: string; ref?: SheetRef; path?: string; query?: Record<string, string>; label?: string }[]>(() => {
+    const { ref, count, header } = this.column(); const r = this.row(); const target = ref ?? count;
+    if (!r || !target || !this.session.can(target.module)) return [];
+    if (count) return Number(this.value()) > 0 ? [{ text: this.text(), path: routeOf(moduleById(count.module)), query: { ['f.' + count.filter]: String(r.id) }, label: `${header}: ver ${this.text()}` }] : [];
+    const ids = [r[ref!.id]].flat(); const texts = [this.value()].flat().map(String);
+    // Una lista enlaza solo si cada nombre trae su ID.
+    return ids.length === texts.length && ids.every(i => typeof i === 'number') ? ids.map((id, i) => ({ text: texts[i], ref: { module: ref!.module, id: id as number } })) : [];
+  });
   readonly safeUrl = computed(() => (isWebUrl(this.value()) ? String(this.value()) : null));
   readonly host = computed(() => { const u = this.safeUrl(); return u ? new URL(u).host.replace(/^www\./, '') : ''; });
 }

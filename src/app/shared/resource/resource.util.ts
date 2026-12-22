@@ -2,13 +2,13 @@ import { isIsoDate } from '@zonacards/ui/core';
 import { previousRange } from '@zonacards/ui/date-range';
 import { moduleById } from '../../core/access/modules';
 import { ProgramConfig } from '../../core/config/program-config';
-import { FieldDef, ResourceDef, ResourceEndpoints, ResourceQuery } from './resource.model';
+import { ColumnDef, FieldDef, RelatedDef, ResourceDef, ResourceEndpoints, ResourceQuery } from './resource.model';
 
 /** Rutas por convención; un recurso solo declara lo que se aparta de ella. */
-export function endpointsOf(def: ResourceDef, apiBase: string): ResourceEndpoints {
+export function endpointsOf(def: Pick<ResourceDef, 'module' | 'endpoints'>, apiBase: string): ResourceEndpoints {
   const b = apiBase + moduleById(def.module).path;
   const conv: ResourceEndpoints = {
-    list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, history: id => `${b}/${id}/historial`, activity: id => `${b}/${id}/actividad`, images: `${b}/cargar-imagenes`,
+    list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, toggleMany: `${b}/actualizar-estados`, history: id => `${b}/${id}/historial`, activity: id => `${b}/${id}/actividad`, related: id => `${b}/${id}/relacionados`, impact: `${b}/impacto-estado`, images: `${b}/cargar-imagenes`,
     exportXlsx: `${b}/descargar-excel`, importXlsx: `${b}/subir-excel`, importErrors: `${b}/descargar-excel-error`,
   };
   const own = Object.fromEntries(Object.entries(def.endpoints ?? {}).map(([k, v]) => [k, typeof v === 'string' ? apiBase + v : v]));
@@ -20,7 +20,7 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
   const o = program.recursos[def.module] ?? {};
   const off = new Set(program.modulos.desactivados);
   const hidden = new Set(o.ocultar ?? []);
-  const keep = (x: { id: string; module?: string }) => !hidden.has(x.id) && !(x.module && off.has(x.module));
+  const keep = (x: { id: string; module?: string; count?: ColumnDef['count'] }) => !hidden.has(x.id) && !(x.module && off.has(x.module)) && !(x.count && off.has(x.count.module));
   const tag = (id: string, label: string) => o.etiquetas?.[id] ?? label;
   const singular = o.singular ?? def.singular;
   return {
@@ -29,7 +29,9 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
     singular,
     plural: o.titulo?.toLowerCase() ?? def.plural,
     nuevo: def.nuevo && (o.nuevo ?? def.nuevo),
-    columns: def.columns.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header) })),
+    columns: def.columns.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header), ref: c.ref && !off.has(c.ref.module) ? c.ref : undefined, cell: c.cell && { ...c.cell, header: c.cell.header && tag('celda.' + c.id, c.cell.header) } })),
+    related: def.related?.filter(x => !off.has(x.module)),
+    dependents: def.dependents?.filter(x => !off.has(x.module)),
     card: { ...def.card, fields: def.card.fields.filter(f => def.columns.some(c => c.id === f && keep(c))) },
     detail: def.detail && { ...def.detail, extra: def.detail.extra?.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header) })) },
     totals: def.totals?.filter(t => !t.field || !hidden.has(t.field)).map(t => ({ ...t, label: tag('total.' + t.id, t.label) })),
@@ -53,6 +55,10 @@ export function monthsAgo(today: string, n: number): string {
   return new Date(Date.UTC(y, m - 1 - n, Math.min(d, last))).toISOString().slice(0, 10);
 }
 
+/** Filtros del listado relacionado, para la fila `r`. Los usan el enlace «Ver todo» y la API simulada: la cantidad y el listado coinciden. */
+export function relatedFilters(rel: RelatedDef, r: Record<string, unknown>, today: string): Record<string, string> {
+  return { [rel.filter]: String(r[rel.from ?? 'id']), ...(rel.months ? { periodo: rangeText(monthsAgo(today, rel.months), today) } : {}) };
+}
 export const rangeText = (from: string, to: string) => `${from}~${to}`;
 const realDate = (v: string | undefined): v is string => { if (!v || !isIsoDate(v)) return false; const d = new Date(v + 'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v); };
 export function parseRange(v: string | undefined): { from: string; to: string } | null {
@@ -80,12 +86,12 @@ export function defaultFilters(def: ResourceDef, today: string): Record<string, 
 export function parseQuery(def: ResourceDef, get: (k: string) => string | null, today: string): ResourceQuery {
   const orden = get('orden') ?? '';
   const sortId = orden.replace(/^-/, '');
-  const sortOk = def.columns.some(c => c.id === sortId && c.sortable);
+  const sortOk = sortChoices(def).some(c => c.id === orden);
   const filters = defaultFilters(def, today);
   for (const f of def.filters ?? []) {
     const v = get('f.' + f.id);
     if (v === null) continue;
-    const ok = f.type === 'daterange' ? parseRange(v) !== null : f.lookup ? /^\d+$/.test(v) : (f.options ?? []).some(o => o.value === v);
+    const ok = f.type === 'daterange' ? parseRange(v) !== null : f.lookup || f.type === 'record' ? /^\d+$/.test(v) : (f.options ?? []).some(o => o.value === v);
     if (ok) filters[f.id] = v;
   }
   const page = Number(get('pagina')); const size = Number(get('filas'));
@@ -122,6 +128,17 @@ export function toExportParams(q: ResourceQuery): Record<string, string> {
   if (q.q) out['busqueda'] = q.q;
   for (const [k, v] of Object.entries(q.filters)) out['f.' + k] = v;
   return out;
+}
+
+/** Opciones de «Ordenar». El ID no le dice nada a la persona: su orden es el de creación. */
+export function sortChoices(def: ResourceDef): { id: string; label: string }[] {
+  const word = (type: string | undefined, desc: boolean) => type === 'date' || type === 'datetime' ? (desc ? 'más recientes' : 'más antiguos')
+    : type === 'number' || type === 'money' || type === 'percent' ? (desc ? 'mayor a menor' : 'menor a mayor') : (desc ? 'Z a A' : 'A a Z');
+  const byId = def.sort.id === 'id' || def.columns.some(c => c.id === 'id' && c.sortable);
+  return [
+    ...(byId ? [{ id: '-id', label: 'Últimos agregados' }, { id: 'id', label: 'Primeros agregados' }] : []),
+    ...def.columns.filter(c => c.sortable && c.id !== 'id').flatMap(c => [false, true].map(desc => ({ id: (desc ? '-' : '') + c.id, label: `${c.header}: ${word(c.type, desc)}` }))),
+  ];
 }
 
 export const formFields = (def: ResourceDef): FieldDef[] => (def.form?.sections ?? []).flatMap(s => s.fields);

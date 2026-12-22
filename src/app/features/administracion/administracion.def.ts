@@ -6,7 +6,7 @@ export const BANNERS: ResourceDef = {
   filters: [{ id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' }],
   card: { title: 'nombre', subtitle: 'catalogo', image: 'imagen', fields: [], meta: 'orden', footer: { field: 'url', empty: 'Sin enlace' } },
   columns: [
-    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'catalogo', header: 'Catálogo' },
+    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Banner', image: 'imagen' } }, { id: 'catalogo', header: 'Catálogo', ref: { module: 'catalogos', id: 'catalogoId' } },
     { id: 'orden', header: 'Orden', type: 'number', sortable: true }, { id: 'url', header: 'Enlace', type: 'link' },
   ],
   endpoints: { save: '/administracion/banners/actualizar-banner' },
@@ -22,6 +22,11 @@ export const CATALOGOS: ResourceDef = {
   module: 'catalogos', titulo: 'Catálogos', singular: 'catálogo', plural: 'catálogos', nuevo: 'Nuevo catálogo', icon: 's:layers', view: 'table', toggle: true, sort: { id: 'id', desc: false },
   search: { placeholder: 'Nombre del catálogo', fields: ['nombre'] },
   card: { title: 'nombre', meta: 'beneficios', fields: [] },
-  columns: [{ id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true }],
+  columns: [{ id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true, count: { module: 'beneficios', filter: 'catalogoId' } }],
+  related: [
+    { module: 'beneficios', filter: 'catalogoId' }, { module: 'categorias', filter: 'catalogoId' }, { module: 'banners', filter: 'catalogoId', show: { detail: '' } },
+    { module: 'participantes', filter: 'catalogoId' }, { module: 'vin', filter: 'catalogoId', show: { detail: '' } },
+  ],
+  dependents: [{ module: 'beneficios', filter: 'catalogoId' }, { module: 'banners', filter: 'catalogoId' }],
   form: { sections: [{ title: 'Datos del catálogo', fields: [{ id: 'nombre', label: 'Nombre de catálogo', type: 'text', required: true, maxLength: 60, wide: true }] }] },
 };

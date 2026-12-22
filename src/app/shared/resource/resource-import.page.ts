@@ -17,6 +17,7 @@ import { AppError, errorMessage } from '../../core/http/app-error';
 import { ResourceApi } from './resource-api.service';
 import { ImportRowError, ImportSummary, LookupName, ResourceDef } from './resource.model';
 import { applyProgram } from './resource.util';
+import { warnOnUnload } from './resource-memory';
 
 /** Carga por Excel: plantilla con instrucciones, listas de IDs, revisión del archivo y, solo al confirmar, importación. */
 @Component({
@@ -25,7 +26,7 @@ import { applyProgram } from './resource.util';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="mx-auto grid w-full max-w-(--content-narrow) grid-cols-[minmax(0,1fr)] gap-6">
-      <zc-page-header [title]="own() ? def().titulo : 'Importar ' + def().plural" [crumbs]="crumbs()" subtitle="Sube un Excel, revisa el resultado y confirma. Nada se guarda antes." [live]="false" />
+      <zc-page-header [title]="'Importar ' + def().plural" [crumbs]="crumbs()" subtitle="Sube un Excel, revisa el resultado y confirma. Nada se guarda antes." [live]="false" />
 
       <section class="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="paso1">
         <h2 id="paso1" class="text-title-sm font-semibold">1. Prepara el archivo</h2>
@@ -79,7 +80,7 @@ export class ResourceImportPage implements HasUnsavedChanges {
   private readonly fmt = inject(FormatService);
   readonly maxMb = this.program.archivos.excelMaxMb;
   readonly resourceDef = input.required<ResourceDef>();
-  /** La carga es un módulo propio del menú (Carga de participantes): no cuelga de un listado con su mismo permiso. */
+  /** La carga es un módulo propio del menú (Carga de participantes): se llega desde otro listado, que la persona podría no ver. */
   readonly listModule = input<string>();
   readonly own = computed(() => !!this.listModule());
   readonly def = computed(() => applyProgram(this.resourceDef(), this.program));
@@ -87,7 +88,7 @@ export class ResourceImportPage implements HasUnsavedChanges {
   readonly listLink = computed(() => routeOf(this.target()));
   readonly listName = computed(() => this.target().nombre.replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()));
   readonly canSeeList = computed(() => this.session.can(this.target().id));
-  readonly crumbs = computed(() => (this.own() ? [] : [{ label: 'Inicio', link: '/' }, { label: this.def().titulo, link: this.listLink() }, { label: 'Importar' }]));
+  readonly crumbs = computed(() => (this.own() && !this.canSeeList() ? [] : [{ label: 'Inicio', link: '/' }, { label: this.own() ? this.target().nombre : this.def().titulo, link: this.listLink() }, { label: 'Importar' }]));
 
   readonly rows = (n: number) => `${this.fmt.number(n)} ${n === 1 ? 'fila' : 'filas'}`;
   readonly items = signal<UploadItem[]>([]);
@@ -106,6 +107,7 @@ export class ResourceImportPage implements HasUnsavedChanges {
   ];
   readonly errorId = (e: ImportRowError) => `${e.fila}-${e.columna}`;
 
+  constructor() { warnOnUnload(() => this.hasUnsavedChanges()); }
   /** Un archivo revisado y sin confirmar se perdería al salir. */
   hasUnsavedChanges() { const s = this.summary(); return this.session.active() && !this.saving() && !!s && !s.guardado && s.correctos > 0; }
   /** Un solo archivo a la vez. Quitarlo descarta su revisión; mientras se importa no se puede cambiar. */

@@ -8,10 +8,18 @@ export type Row = Record<string, unknown> & { id: number };
 export type LookupName = 'catalogos' | 'categorias' | 'marcas' | 'localizaciones' | 'roles' | 'beneficios';
 export interface LookupOption { value: number; label: string }
 
+/**
+ * Celda de tabla que junta varias columnas: `image` a la izquierda, `join` en la misma línea y `below` debajo, en gris.
+ * Las columnas juntadas dejan de verse sueltas (siguen en «Columnas»); el Excel conserva cada dato en la suya.
+ */
+export interface CellDef { header?: string; image?: string; join?: readonly string[]; separator?: string; below?: readonly string[] }
+
 export interface ColumnDef {
   id: string;
   header: string;
-  type?: 'text' | 'number' | 'money' | 'percent' | 'date' | 'datetime' | 'boolean' | 'image' | 'link' | 'list' | 'note';
+  type?: 'text' | 'number' | 'money' | 'percent' | 'date' | 'datetime' | 'boolean' | 'image' | 'link' | 'list' | 'note' | 'state';
+  /** En `state`: cómo se muestra cada valor. */
+  states?: Record<string, { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'; icon: IconName }>;
   sortable?: boolean;
   /** Oculta de entrada; se muestra desde «Columnas». */
   hidden?: boolean;
@@ -19,12 +27,41 @@ export interface ColumnDef {
   empty?: string;
   /** Módulo del que depende el dato: si el programa no lo usa, la columna desaparece. */
   module?: string;
+  cell?: CellDef;
+  /** Texto largo: en tablas y tarjetas ocupa hasta dos líneas en vez de cortarse en una. */
+  wide?: boolean;
+  /** Solo en pantalla: el Excel no la lleva. */
+  screenOnly?: boolean;
+  /** El dato es el nombre de un registro de otro módulo: enlaza a su ficha. `id` es el campo de la fila con su ID (o sus ID, en listas). */
+  ref?: { module: string; id: string };
+  /** El dato cuenta registros de otro módulo: enlaza a su listado, filtrado por este registro. */
+  count?: { module: string; filter: string };
 }
+
+/**
+ * Registros de otro módulo ligados a este. `filter` es el filtro de ese listado que recibe el ID de la fila, o el campo `from`.
+ * `months` acota los reportes a los últimos meses. `show` cambia lo que se lee de cada uno; `link` lo enlaza a otro módulo.
+ */
+export interface RelatedDef {
+  module: string;
+  filter: string;
+  from?: string;
+  title?: string;
+  months?: number;
+  show?: { title?: string; detail?: string; date?: string; link?: { module: string; id: string } };
+}
+
+/** Registros activos de otro módulo que dependen de este: se avisa al desactivarlo y se ofrece desactivarlos también. */
+export interface DependentDef { module: string; filter: string }
+export interface Impact { modulo: string; total: number }
 
 export interface FilterDef {
   id: string;
   label: string;
-  type: 'select' | 'daterange';
+  /** `record`: sin control a la vista; llega por un enlace desde el registro relacionado y se ve como etiqueta. */
+  type: 'select' | 'daterange' | 'record';
+  /** En `record`: campos del registro de `module` que forman su nombre. */
+  name?: readonly string[];
   options?: readonly { value: string; label: string }[];
   lookup?: LookupName;
   /** Campo que filtra, si no se llama igual que el filtro. */
@@ -73,6 +110,8 @@ export interface FormDef {
   page?: boolean;
   sections: readonly FormSection[];
   rules?: readonly FormRule[];
+  /** Se puede duplicar: el alta se abre con los datos de otro registro. `clear` son los campos que se dejan vacíos y `note` dice qué falta. */
+  duplicate?: { clear: readonly string[]; note: string };
 }
 
 /** `decimal` se valida como texto en el motor de Excel y como número en la API. */
@@ -91,8 +130,11 @@ export interface ResourceEndpoints {
   detail: (id: number) => string;
   save: string;
   toggle: string;
+  toggleMany: string;
   history: (id: number) => string;
   activity: (id: number) => string;
+  related: (id: number) => string;
+  impact: string;
   images: string;
   exportXlsx: string;
   importXlsx: string;
@@ -121,7 +163,7 @@ export interface CardDef {
   metaLabel?: string;
   fields: readonly string[];
   /** Una línea al pie: enlace, etiquetas (tipo `list`) o un dato con su etiqueta. `empty` lo reemplaza cuando no hay. */
-  footer?: { field: string; /** Columna que lo completa: mes y año. */ extra?: string; label?: string; empty: string };
+  footer?: { field: string; /** Columna de tipo `state` que va a la izquierda; la etiqueta pasa junto al dato. */ state?: string; /** Columna que lo completa: mes y año. */ extra?: string; label?: string; empty: string };
 }
 
 /** Cifra sobre todo el resultado filtrado, no solo la página. La calcula el servidor y llega en `totales[id]`; si no llega, no se muestra. */
@@ -153,6 +195,15 @@ export interface ResourceDef {
   totals?: readonly TotalDef[];
   sort: { id: string; desc: boolean };
   detail?: DetailDef;
+  /** Pestaña «Relacionados» de la ficha. */
+  related?: readonly RelatedDef[];
+  dependents?: readonly DependentDef[];
+  /** Módulos que son la misma pantalla con otras columnas: se cambia entre ellos sin perder los filtros. Incluye a este. */
+  views?: readonly { module: string; label: string }[];
+  /** Cargas que son un módulo aparte y se abren desde este listado. */
+  uploads?: readonly { module: string; label: string }[];
+  /** Agrega a esa pestaña lo que esta persona cambió en el panel (usuarios). */
+  changes?: boolean;
   /** Tiene estado activo o inactivo con interruptor. */
   toggle?: boolean;
   form?: FormDef;
@@ -173,6 +224,9 @@ export interface ResourceQuery {
 /** Contrato de paginación de DataTables, el mismo del Admin anterior. */
 export interface ListResponse { data: Row[]; recordsTotal: number; recordsFiltered: number; totales?: Record<string, number> }
 
+/** Cambio de estado en bloque: lo que no se pudo vuelve con su motivo y no detiene al resto. */
+export interface BulkResult { actualizados: number[]; errores: { id: number; mensaje: string }[] }
+
 export type ChangeAction = 'crear' | 'importar' | 'editar' | 'activar' | 'desactivar';
 /** Un dato que cambió. Los de listas de referencia llegan con su nombre, no con su ID. */
 export interface FieldChange { campo: string; antes: unknown; despues: unknown }
@@ -180,6 +234,11 @@ export interface ChangeEntry { id: number; fecha: string; usuario: string; accio
 
 export interface ActivityItem { tipo: 'visita' | 'canje'; fecha: string; detalle: string }
 export interface ActivitySummary { desde: string; visitas: number; canjes: number; descuento: number; recientes: ActivityItem[] }
+
+/** Sin `modulo` e `id`, la persona no puede abrirlo y se lee como texto. */
+export interface RelatedItem { modulo?: string; id?: number; titulo: string; detalle?: string; fecha?: string; estado?: boolean }
+/** `grupo` es el módulo relacionado, o «cambios». Los que la persona no puede ver no llegan. */
+export interface RelatedGroup { grupo: string; total: number; registros: RelatedItem[] }
 
 export interface ImportRowError { fila: number; columna: string; mensaje: string }
 /** `guardado` es false solo cuando fue una revisión (`validar=1`). */

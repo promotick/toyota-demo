@@ -7,7 +7,7 @@ import { CARGA_PARTICIPANTES, PARTICIPANTES } from './participantes/participante
 import { REPORTES } from './reportes/reportes.def';
 import { MENUS, ROLES, USUARIOS } from './seguridad/seguridad.def';
 
-/** Todas las definiciones. Solo la usan la API simulada y las pruebas: las rutas cargan cada dominio por separado. */
+/** Todas las definiciones: para abrir la ficha de un módulo desde otro, la API simulada y las pruebas. */
 export const RESOURCES: readonly ResourceDef[] = [
   BANNERS, CATALOGOS, BENEFICIOS, REUTILIZABLES, PRECARGA, CATEGORIAS, MARCAS, LOCALES, EVENTOS, VIN,
   PARTICIPANTES, CARGA_PARTICIPANTES, ...Object.values(REPORTES), USUARIOS, ROLES, MENUS,

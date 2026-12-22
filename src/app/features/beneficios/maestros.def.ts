@@ -5,12 +5,14 @@ const CATALOGO_GUIA = [{ label: 'Catálogos', lookup: 'catalogos' as const }];
 
 export const CATEGORIAS: ResourceDef = {
   module: 'categorias', titulo: 'Categorías', singular: 'categoría', plural: 'categorías', nuevo: 'Nueva categoría', icon: 's:tag', view: 'table', toggle: true, sort: { id: 'orden', desc: false },
-  search: { placeholder: 'Nombre de la categoría', fields: ['nombre'] }, filters: [ESTADO],
+  search: { placeholder: 'Nombre de la categoría', fields: ['nombre'] }, filters: [{ id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos', field: 'catalogoIds' }, ESTADO],
   card: { title: 'nombre', image: 'imagen', meta: 'orden', fields: [], footer: { field: 'catalogos', empty: 'Sin catálogos' } },
   columns: [
-    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' },
-    { id: 'catalogos', header: 'Catálogos', type: 'list' }, { id: 'orden', header: 'Orden', type: 'number', sortable: true },
+    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Categoría', image: 'imagen' } }, { id: 'imagen', header: 'Imagen', type: 'image' },
+    { id: 'catalogos', header: 'Catálogos', type: 'list', ref: { module: 'catalogos', id: 'catalogoIds' } }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true, count: { module: 'beneficios', filter: 'categoriaId' } }, { id: 'orden', header: 'Orden', type: 'number', sortable: true },
   ],
+  related: [{ module: 'beneficios', filter: 'categoriaId' }],
+  dependents: [{ module: 'beneficios', filter: 'categoriaId' }],
   endpoints: { list: '/beneficios/categorias/listar-categorias', save: '/beneficios/categorias/guardar-categoria' },
   form: { sections: [{ title: 'Datos de la categoría', fields: [
     { id: 'nombre', label: 'Nombre de categoría', type: 'text', required: true, maxLength: 60 },
@@ -30,9 +32,15 @@ export const MARCAS: ResourceDef = {
   search: { placeholder: 'Nombre de la marca', fields: ['nombre'] }, filters: [ESTADO, { id: 'conLogo', label: 'Logo', type: 'select', options: [{ value: '1', label: 'Con logo' }, { value: '0', label: 'Sin logo' }] }],
   card: { title: 'nombre', thumb: 'imagen', meta: 'beneficios', fields: [] },
   columns: [
-    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true },
-    { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true },
+    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Marca', image: 'imagen' } },
+    { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true, count: { module: 'beneficios', filter: 'marcaId' } },
+    { id: 'locales', header: 'Locales', type: 'number', sortable: true, count: { module: 'locales', filter: 'marcaId' } },
   ],
+  related: [
+    { module: 'locales', filter: 'marcaId', show: { detail: 'direccion' } }, { module: 'beneficios', filter: 'marcaId', show: { detail: 'categoria' } },
+    { module: 'reporte-canjes', filter: 'marcaId', title: 'Canjes de los últimos 12 meses', months: 12, show: { title: 'promocion', detail: 'cupon', date: 'fecha', link: { module: 'beneficios', id: 'promocionId' } } },
+  ],
+  dependents: [{ module: 'beneficios', filter: 'marcaId' }, { module: 'locales', filter: 'marcaId' }],
   endpoints: { save: '/beneficios/marcas/actualizar' },
   form: { sections: [{ title: 'Datos de la marca', fields: [
     { id: 'nombre', label: 'Nombre de marca', type: 'text', required: true, maxLength: 60, wide: true }, { id: 'imagen', label: 'Imagen', type: 'image' },
@@ -49,9 +57,10 @@ export const LOCALES: ResourceDef = {
   filters: [{ id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' }, ESTADO],
   card: { title: 'nombre', subtitle: 'marca', qualifier: 'marca', fields: [], footer: { field: 'direccion', empty: 'Sin dirección' } },
   columns: [
-    { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'marca', header: 'Marca', sortable: true }, { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'marcaId', header: 'ID marca', type: 'number', hidden: true },
-    { id: 'direccion', header: 'Dirección' }, { id: 'latitud', header: 'Latitud' }, { id: 'longitud', header: 'Longitud' },
+    { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Local', below: ['marca'] } }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'marcaId', header: 'ID marca', type: 'number', hidden: true },
+    { id: 'direccion', header: 'Dirección' }, { id: 'latitud', header: 'Latitud', hidden: true }, { id: 'longitud', header: 'Longitud', hidden: true },
   ],
+  related: [{ module: 'beneficios', filter: 'marcaId', from: 'marcaId', title: 'Beneficios de la marca', show: { detail: 'categoria' } }],
   endpoints: { save: '/beneficios/locales/actualizar' },
   form: {
     sections: [{ title: 'Datos del local', fields: [
@@ -78,7 +87,7 @@ export const EVENTOS: ResourceDef = {
   search: { placeholder: 'Título o descripción', fields: ['titulo', 'descripcion'] }, filters: [ESTADO],
   card: { title: 'titulo', subtitle: 'fechaHora', image: 'imagen', fields: [], footer: { field: 'enlace', empty: 'Sin link de inscripción' } },
   columns: [
-    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'titulo', header: 'Título', sortable: true }, { id: 'descripcion', header: 'Descripción', hidden: true },
+    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'titulo', header: 'Título', sortable: true, cell: { header: 'Evento', image: 'imagen' } }, { id: 'descripcion', header: 'Descripción', hidden: true },
     { id: 'fechaHora', header: 'Fecha y hora', type: 'datetime', sortable: true }, { id: 'enlace', header: 'Inscripción', type: 'link' },
   ],
   endpoints: { save: '/beneficios/eventos/actualizar' },
@@ -101,8 +110,9 @@ export const VIN: ResourceDef = {
   search: { placeholder: 'VIN', fields: ['vin'] }, filters: [{ id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' }, ESTADO],
   card: { title: 'vin', subtitle: 'catalogo', fields: [] },
   columns: [
-    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'vin', header: 'VIN', sortable: true }, { id: 'catalogo', header: 'Catálogo' }, { id: 'catalogoId', header: 'ID catálogo', type: 'number', hidden: true },
+    { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'vin', header: 'VIN', sortable: true }, { id: 'catalogo', header: 'Catálogo', ref: { module: 'catalogos', id: 'catalogoId' } }, { id: 'catalogoId', header: 'ID catálogo', type: 'number', hidden: true },
   ],
+  related: [{ module: 'participantes', filter: 'vinId', title: 'Participante que lo usa' }],
   endpoints: { save: '/administracion/vin/actualizar' },
   form: { sections: [{ title: 'Datos del vehículo', fields: [
     { id: 'vin', label: 'VIN', type: 'text', required: true, maxLength: 17, lockedOnEdit: true, hint: '17 caracteres, sin I, O ni Q.', pattern: { regex: /^[A-HJ-NPR-Z0-9]{17}$/, message: 'Escribe los 17 caracteres en mayúsculas, sin I, O ni Q.' } },

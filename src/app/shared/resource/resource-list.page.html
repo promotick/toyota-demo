@@ -1,19 +1,29 @@
 <div class="grid grid-cols-[minmax(0,1fr)] gap-4">
-  <zc-page-header [title]="def().titulo" [subtitle]="countText()">
+  <!-- En móvil, si no hay acción principal, las demás van en un ícono junto al título y no ocupan una fila. -->
+  <zc-page-header [title]="def().titulo" [subtitle]="countText()" [class]="canCreate() ? '' : 'max-md:[&>div]:flex-nowrap max-md:[&>div>div:last-child]:w-auto! max-md:[&>div>div:last-child]:shrink-0'">
     @if (canExport()) {
       <button zcButton variant="ghost" size="icon" class="max-md:hidden" aria-label="Descargar Excel" zcTooltip="Descargar Excel" [disabled]="downloading()" (click)="exportAll()">
         <zc-icon name="s:download-minimalistic" />
       </button>
     }
-    @if (canImport()) {
-      <a zcButton [variant]="canCreate() ? 'outline' : 'primary'" class="max-md:hidden" [routerLink]="importLink()"><zc-icon name="s:upload-minimalistic" [size]="16" />Importar Excel</a>
-    }
+    @if (uploads().length === 1) {
+      <a zcButton [variant]="canCreate() ? 'outline' : 'primary'" class="max-md:hidden" [routerLink]="uploads()[0].id"><zc-icon name="s:upload-minimalistic" [size]="16" />{{ uploads()[0].label }}</a>
+    } @else if (uploads().length) { <zc-menu class="max-md:hidden" label="Importar" triggerText="Importar" triggerVariant="outline" leadIcon="s:upload-minimalistic" [items]="uploads()" (select)="onMobileAction($event)" /> }
     @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']" queryParamsHandling="preserve"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
-    <!-- En móvil, la acción principal va primero y las demás al final. -->
-    @if (mobileActions().length === 1) {
-      <button zcButton variant="outline" class="md:hidden" [disabled]="downloading()" (click)="onMobileAction(mobileActions()[0])"><zc-icon [name]="mobileActions()[0].icon!" [size]="16" />{{ mobileActions()[0].label }}</button>
+    <!-- En móvil, la acción principal va primero y las demás al final. Solo descargar se entiende sin texto. -->
+    @if (mobileActions().length === 1 && mobileActions()[0].id === 'exportar') {
+      <button zcButton variant="ghost" size="icon" class="md:hidden" aria-label="Descargar Excel" [disabled]="downloading()" (click)="exportAll()"><zc-icon name="s:download-minimalistic" /></button>
     } @else if (mobileActions().length) { <zc-menu class="md:hidden" label="Más acciones" triggerVariant="outline" [items]="mobileActions()" (select)="onMobileAction($event)" /> }
   </zc-page-header>
+
+  @if (views().length > 1) {
+    <nav [attr.aria-label]="'Vistas de ' + def().titulo" class="flex gap-1 overflow-x-auto border-b border-border">
+      @for (v of views(); track v.module) {
+        <a class="-mb-px flex min-h-10 shrink-0 items-center border-b-2 border-transparent px-3 text-body-sm text-muted no-underline hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus aria-[current=page]:border-fg aria-[current=page]:font-medium aria-[current=page]:text-fg"
+          [routerLink]="v.link" [queryParams]="v.query" [attr.aria-current]="v.module === def().module ? 'page' : null">{{ v.label }}</a>
+      }
+    </nav>
+  }
 
   <zc-filter-bar [searchLabel]="'Buscar ' + def().plural" [searchPlaceholder]="def().search.placeholder" [query]="search()" (queryChange)="onSearch($event)"
     [chips]="chips()" [moreCount]="moreActive()" [resultText]="countText()" (removeChip)="removeChip($event)" (clearAll)="clearFilters()">
@@ -36,11 +46,12 @@
   </zc-filter-bar>
   <p role="status" class="text-body-sm text-muted empty:hidden">{{ error() ? '' : comparison() }}</p>
   @if (!error() && totals().length) {
-    <dl class="m-0 grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border border-border bg-surface p-4 transition-opacity md:auto-cols-fr md:grid-flow-col md:grid-cols-none" aria-label="Totales del resultado" [class.opacity-60]="res.isLoading()">
+    <div class="overflow-hidden rounded-lg border border-border bg-surface"><div zcScrollArea role="group" aria-label="Totales del resultado" class="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus">
+    <dl class="m-0 flex w-max min-w-full gap-x-8 p-4 transition-opacity md:grid md:w-auto md:auto-cols-fr md:grid-flow-col md:gap-x-6" [class.opacity-60]="res.isLoading()">
       @for (t of totals(); track t.id) {
         <div class="min-w-0"><dt class="text-body-sm text-muted">{{ t.label }}</dt><dd class="num m-0 text-title font-semibold">{{ t.value }}@if (t.before) { <span class="block text-caption font-normal text-muted">{{ t.before }}</span> }</dd></div>
       }
-    </dl>
+    </dl></div></div>
   }
 
   @if (error()) {
@@ -56,10 +67,15 @@
       @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']" queryParamsHandling="preserve"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
     </zc-state>
   } @else {
-    <zc-data-view [view]="view()" (viewChange)="setView($event)">
+    <zc-data-view [view]="view()" (viewChange)="setView($event)" [selectable]="picking()" [selection]="selection()" (selectionChange)="selection.set($event)" [ids]="visibleIds()">
       <ng-container zcDataViewBar>
-        @if (!tableMode()) { <ng-container [ngTemplateOutlet]="sorting" /> }
+        @if (!tableMode()) {
+          <!-- En móvil, «Seleccionar» está en el menú de acciones y «Terminar» ocupa el lugar del orden. -->
+          <span class="contents" [class]="picking() ? 'max-md:hidden' : ''"><ng-container [ngTemplateOutlet]="sorting" /></span>
+          @if (selectable() && total()) { <button zcButton variant="ghost" size="sm" class="ml-auto" [class]="picking() ? '' : 'max-md:hidden'" (click)="togglePicking()">{{ picking() ? 'Terminar' : 'Seleccionar' }}</button> }
+        }
       </ng-container>
+      <ng-template zcBulkActions><ng-container [ngTemplateOutlet]="bulk" /></ng-template>
 
       <ng-template zcCardsView>
         @if (!total()) { <ng-container *ngTemplateOutlet="noResults" /> }
@@ -77,16 +93,33 @@
 
       <ng-template zcTableView>
         <zc-data-table [caption]="def().titulo" [data]="items()" [columns]="columns()" [rowId]="rowId" [rowLabel]="rowLabel" [manualSort]="true"
-          [loading]="res.isLoading() && !items().length" [sort]="tableSort()" (sortChange)="onTableSort($event)">
-          <ng-container zcTableTools><ng-container [ngTemplateOutlet]="sorting" /></ng-container>
+          [selectable]="selectable()" [selection]="selection()" (selectionChange)="selection.set($event)" [loading]="res.isLoading() && !items().length" [sort]="tableSort()" (sortChange)="onTableSort($event)">
+          <ng-container zcTableTools>
+            <ng-container [ngTemplateOutlet]="sorting" />
+            @if (table(); as t) { <app-column-menu class="ml-auto" [columns]="columns().slice(1)" [visibility]="t.visibility()" (visibilityChange)="t.visibility.set($event)" /> }
+          </ng-container>
           @for (c of def().columns; track c.id) {
             <ng-template [zcCell]="c.id" [zcCellOf]="items()" let-r>
-              @if (c.id === def().card.title) {
-                <button type="button" class="block max-w-[260px] cursor-pointer truncate text-left font-medium hover:underline" [title]="nameOf(r)" (click)="openDetail(r)">{{ nameOf(r) }}</button>
-              } @else { <app-value [column]="c" [value]="r[c.id]" [clamp]="true" /> }
+              @if (cells().get(c.id); as cell) {
+                <div class="flex min-w-0 items-center gap-3">
+                  @if (cell.image; as img) { <app-image class="size-10 shrink-0 rounded-sm" [src]="str(r[img.id]) || null" /> }
+                  <div class="min-w-0" [class.py-1]="cell.below.length">
+                    @if (c.id === def().card.title) { <ng-container *ngTemplateOutlet="name; context: { $implicit: r }" /> }
+                    @else {
+                      <span class="flex min-w-0" [class.justify-end]="c.type === 'number'">
+                        <app-value [column]="c" [value]="r[c.id]" [row]="r" [clamp]="true" />
+                        @for (j of cell.join; track j.id) { @if (!isEmpty(r[j.id])) { <span class="shrink-0 whitespace-pre">{{ cell.separator }}</span><app-value [column]="j" [value]="r[j.id]" [row]="r" [clamp]="true" /> } }
+                      </span>
+                    }
+                    @for (b of cell.below; track b.id) { @if (!isEmpty(r[b.id])) { <app-value class="block text-body-sm text-muted" [column]="b" [value]="r[b.id]" [row]="r" [clamp]="true" /> } }
+                  </div>
+                </div>
+              } @else if (c.id === def().card.title) { <ng-container *ngTemplateOutlet="name; context: { $implicit: r }" /> }
+              @else { <app-value [column]="c" [value]="r[c.id]" [row]="r" [clamp]="true" /> }
             </ng-template>
           }
           @if (def().toggle) { <ng-template zcCell="estado" [zcCellOf]="items()" let-r><app-status [active]="!!r['estado']" /></ng-template> }
+          <ng-template zcBulkActions><ng-container [ngTemplateOutlet]="bulk" /></ng-template>
           <ng-template zcRowActions let-r><zc-menu [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" /></ng-template>
           <div zcTableEmpty><ng-container *ngTemplateOutlet="noResults" /></div>
           <zc-pagination zcTableFooter [total]="total()" [page]="query().page" [pageSize]="query().size" [pageSizes]="pageSizes" (pageChange)="update({ page: $event })" (pageSizeChange)="update({ size: $event })" />
@@ -96,9 +129,24 @@
   }
 </div>
 
+<ng-template #name let-r>
+  <button type="button" class="block min-h-6 max-w-[260px] cursor-pointer truncate text-left font-medium hover:underline" [attr.data-record]="r.id" [title]="titleOf(r)" (click)="openDetail(r)">{{ titleOf(r) }}</button>
+</ng-template>
+
 <ng-template #sorting>
   <span class="inline-flex min-w-0 items-center gap-2 text-body-sm text-muted">Ordenar:
     <zc-menu [label]="'Ordenar por: ' + sortLabel()" [triggerText]="sortLabel()" [items]="sortItems()" (select)="onSort($event)" />
+  </span>
+</ng-template>
+
+<!-- Acciones sobre lo seleccionado: las mismas en tabla y en tarjetas. -->
+<ng-template #bulk>
+  <span class="flex max-md:[&>button]:w-10 max-md:[&>button]:px-0 md:gap-2">
+  @if (def().toggle && canEdit()) {
+    <button zcButton variant="ghost" size="sm" [disabled]="working()" (click)="toggleMany(true)"><zc-icon name="s:check-circle" [size]="16" /><span class="max-md:sr-only">Activar</span></button>
+    <button zcButton variant="ghost" size="sm" [disabled]="working()" (click)="toggleMany(false)"><zc-icon name="s:close-circle" [size]="16" /><span class="max-md:sr-only">Desactivar</span></button>
+  }
+  @if (canExport()) { <button zcButton variant="ghost" size="sm" [disabled]="downloading()" (click)="exportSelected()"><zc-icon name="s:download-minimalistic" [size]="16" /><span class="max-md:sr-only">Descargar</span></button> }
   </span>
 </ng-template>
 
@@ -109,12 +157,25 @@
 </ng-template>
 
 <ng-template #card let-r>
-  <zc-card class="h-full transition-[border-color,box-shadow] duration-(--dur) hover:border-border-strong hover:shadow-1" [title]="titleOf(r)" [class]="subtitleOf(r) ? '' : '[&>div:first-of-type]:items-center'" [subtitle]="subtitleOf(r)" [icon]="def().card.image || (def().card.thumb && r[def().card.thumb!]) ? null : def().icon">
-    <button type="button" zcCardLead class="absolute inset-0 cursor-pointer rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" [attr.aria-label]="'Ver detalle de ' + rowLabel(r)" (click)="openDetail(r)"></button>
-    @if (def().card.image; as img) { <app-image zcCardMedia class="aspect-video" [src]="str(r[img]) || null" /> }
+  <zc-card class="h-full transition-[border-color,box-shadow] duration-(--dur) hover:border-border-strong hover:shadow-1" [selected]="picking() && isPicked(r)" [title]="titleOf(r)" [class]="subtitleOf(r) ? '' : '[&>div:first-of-type]:items-center'" [subtitle]="subtitleOf(r)" [icon]="def().card.image || (def().card.thumb && r[def().card.thumb!]) ? null : def().icon">
+    @if (picking()) { <button type="button" zcCardLead tabindex="-1" aria-hidden="true" class="absolute inset-0 cursor-pointer rounded-card" (click)="pick(r, !isPicked(r))"></button> }
+    @else { <button type="button" zcCardLead class="absolute inset-0 cursor-pointer rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" [attr.data-record]="r.id" [attr.aria-label]="'Ver detalle de ' + rowLabel(r)" (click)="openDetail(r)"></button> }
+    @if (def().card.image; as img) {
+      <!-- Estado y dato principal sobre la imagen, siempre con fondo sólido: se leen igual en fotos claras y oscuras. -->
+      <span zcCardMedia class="relative aspect-video">
+        <app-image class="size-full" [src]="str(r[img]) || null" />
+        <span class="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+          @if (def().toggle) { <!-- En modo oscuro el fondo del badge es translúcido: va sobre una base sólida. --><span class="inline-flex shrink-0 rounded-full bg-surface"><app-status class="inline-flex" [active]="!!r['estado']" /></span> }
+          @if (cardMeta(); as c) { <span class="ml-auto inline-flex min-h-7 min-w-0 items-center gap-1 rounded-full border border-border bg-surface px-3 text-body-sm text-muted">{{ def().card.metaLabel ?? c.header }} <app-value class="font-medium text-fg" [column]="c" [value]="r[c.id]" [clamp]="true" /></span> }
+        </span>
+      </span>
+    }
     @if (str(r[def().card.thumb ?? '']); as logo) { <app-image zcCardLead class="size-10 shrink-0 rounded-ms border border-border bg-surface [&>img]:object-contain" [src]="logo" /> }
-    <zc-menu zcCardAside class="relative" [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" />
-    @if (def().toggle || cardMeta()) {
+    <div zcCardAside class="relative">
+      @if (picking()) { <zc-checkbox [ariaLabel]="'Seleccionar ' + rowLabel(r)" [checked]="isPicked(r)" (checkedChange)="pick(r, $event)" /> }
+      @else { <zc-menu [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" /> }
+    </div>
+    @if (!def().card.image && (def().toggle || cardMeta())) {
       <div class="flex items-center justify-between gap-3">
         @if (def().toggle) { <app-status [active]="!!r['estado']" /> }
         @if (cardMeta(); as c) { <span class="flex min-w-0 items-baseline gap-1 text-body-sm text-muted">{{ def().card.metaLabel ?? c.header }} <app-value class="font-medium text-fg" [column]="c" [value]="r[c.id]" [clamp]="true" /></span> }
@@ -129,7 +190,8 @@
     }
     @if (cardFooter(); as c) {
       <div class="flex min-h-10 min-w-0 flex-wrap items-center gap-1.5 self-end border-t border-border pt-3 text-body-sm">
-        @if (def().card.footer!.label; as l) { <span class="mr-auto text-muted">{{ l }}</span> }
+        @if (cardState(); as s) { <app-value class="mr-auto" [column]="s" [value]="r[s.id]" /> }
+        @if (def().card.footer!.label; as l) { <span class="text-muted" [class.mr-auto]="!cardState()">{{ l }}</span> }
         @if (c.type === 'list' && listOf(r[c.id]); as all) {
           @for (x of all.slice(0, 2); track x) { <zc-badge tone="neutral">{{ x }}</zc-badge> }
           @if (all.length > 2) { <zc-badge tone="neutral" [title]="all.slice(2).join(', ')"><span aria-hidden="true">+{{ all.length - 2 }}</span><span class="sr-only">y {{ all.length - 2 }} más</span></zc-badge> }
@@ -142,13 +204,23 @@
   </zc-card>
 </ng-template>
 
-<zc-drawer [title]="detail() ? fullName(detail()!) : ''" [subtitle]="'Detalle de ' + def().singular" [open]="detailOpen()" (openChange)="$event ? detailOpen.set(true) : closeDetail()">
-  @if (detail(); as r) { <app-resource-detail [def]="def()" [row]="r" /> }
+<zc-drawer [title]="sheet()?.title ?? ''" [subtitle]="'Detalle de ' + (sheet()?.def ?? def()).singular" [open]="detailOpen()" (openChange)="$event ? detailOpen.set(true) : closeDetail()">
+  @for (s of sheet() ? [sheet()!] : []; track s.key) {
+    <div class="min-w-0 outline-none" tabindex="-1" role="group" [attr.aria-label]="s.title" data-sheet>
+      @if (backLabel(); as label) { <button zcButton variant="ghost" size="sm" class="-mt-2 mb-2 -ml-3 max-w-full" (click)="back()"><zc-icon name="l:arrow-left" [size]="16" class="shrink-0" /><span class="truncate">{{ label }}</span></button> }
+      <app-resource-detail [def]="s.def" [row]="s.row" [startTab]="tabs.get(s.key) ?? 'datos'" (tabChange)="tabs.set(s.key, $event)" />
+    </div>
+  }
   <div zcOverlayFooter>
-    @if (editable() && detail()) { <a zcButton [routerLink]="nameLink(detail()!)" [queryParams]="{ ficha: null }" queryParamsHandling="merge" (click)="detailOpen.set(false)"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
-    @else { <button zcButton variant="outline" (click)="closeDetail()">Cerrar detalle</button> }
+    @if (sheet(); as s) {
+      @if (s.def.module !== def().module) { <a zcButton variant="outline" [routerLink]="s.home" [queryParams]="{ ficha: s.row.id }">Ir a {{ s.def.titulo }}</a> }
+      @else if (editable()) { <a zcButton [routerLink]="nameLink(s.row)" [queryParams]="{ ficha: null }" queryParamsHandling="merge" (click)="detailOpen.set(false)"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
+      @else { <button zcButton variant="outline" (click)="closeDetail()">Cerrar detalle</button> }
+    }
   </div>
 </zc-drawer>
+
+<app-state-dialog />
 
 <!-- Registrar y editar, en el panel lateral. -->
 <router-outlet />

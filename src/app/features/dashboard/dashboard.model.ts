@@ -28,7 +28,7 @@ export const METRICS: readonly { id: Metric; label: string; icon: IconName; form
 
 /** Cada aviso abre su listado ya filtrado. Un tipo que el panel no conoce se ignora. */
 export const ALERTS: Record<string, { module: string; icon: IconName; text: (n: number) => string; query: Record<string, string> }> = {
-  'campanias-por-vencer': { module: 'beneficios', icon: 's:clock-circle', text: n => (n === 1 ? 'campaña termina en 30 días o menos' : 'campañas terminan en 30 días o menos'), query: { 'f.situacion': 'por-vencer' } },
+  'campanias-por-vencer': { module: 'beneficios', icon: 's:clock-circle', text: n => (n === 1 ? 'campaña termina en 30 días o menos' : 'campañas terminan en 30 días o menos'), query: { 'f.situacion': 'por-vencer', 'f.estado': '1' } },
   'cupones-por-agotarse': { module: 'reutilizables', icon: 's:ticket', text: n => (n === 1 ? 'cupón reutilizable por agotarse' : 'cupones reutilizables por agotarse'), query: { 'f.disponibilidad': 'por-agotarse' } },
   'beneficios-sin-canjes': { module: 'beneficios', icon: 's:gift', text: n => (n === 1 ? 'beneficio activo sin canjes en 30 días' : 'beneficios activos sin canjes en 30 días'), query: { 'f.situacion': 'sin-canjes' } },
   'marcas-sin-logo': { module: 'marcas', icon: 's:shop-2', text: n => (n === 1 ? 'marca activa sin logo' : 'marcas activas sin logo'), query: { 'f.estado': '1', 'f.conLogo': '0' } },

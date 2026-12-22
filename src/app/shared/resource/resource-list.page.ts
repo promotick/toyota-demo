@@ -1,11 +1,12 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, linkedSignal, resource, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, resource, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { BadgeComponent } from '@zonacards/ui/badge';
 import { ButtonDirective } from '@zonacards/ui/button';
+import { CheckboxComponent } from '@zonacards/ui/checkbox';
 import { CARD } from '@zonacards/ui/card';
-import { DateRangeValue, NARROW_QUERY, WIDE_QUERY, injectMedia } from '@zonacards/ui/core';
+import { DateRangeValue, NARROW_QUERY, ScrollAreaDirective, WIDE_QUERY, injectMedia } from '@zonacards/ui/core';
 import { DateRangeComponent } from '@zonacards/ui/date-range';
 import { FieldComponent } from '@zonacards/ui/field';
 import { IconComponent } from '@zonacards/ui/icon';
@@ -18,12 +19,13 @@ import { SelectComponent } from '@zonacards/ui/select';
 import { SkeletonComponent } from '@zonacards/ui/skeleton';
 import { StateComponent } from '@zonacards/ui/state';
 import {
-  CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, DataViewMode, FilterBarComponent, FilterMainDirective, FilterMoreDirective, RowActionsDirective, TableViewDirective,
+  BulkActionsDirective, CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, DataViewMode, FilterBarComponent, FilterMainDirective, FilterMoreDirective, RowActionsDirective, TableViewDirective,
   ZcColumn, ZcFilterChip, ZcSort,
 } from '@zonacards/ui/table';
 import { ToastService } from '@zonacards/ui/toast';
 import { TooltipDirective } from '@zonacards/ui/tooltip';
 import { ConfirmService } from '@zonacards/ui/unsaved';
+import { ColumnMenuComponent } from './column-menu.component';
 import { moduleById, routeOf } from '../../core/access/modules';
 import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
@@ -31,10 +33,13 @@ import { FormatService } from '../../core/format/format.service';
 import { AppError, errorMessage } from '../../core/http/app-error';
 import { RemoteImageComponent } from '../ui/remote-image.component';
 import { ResourceApi } from './resource-api.service';
-import { FilterDef, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { ColumnDef, FilterDef, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
 import { ResourceDetailComponent } from './resource-detail.component';
+import { ResourceMemory } from './resource-memory';
 import { ResourcePanel } from './resource-panel';
-import { PAGE_SIZES, applyProgram, defaultFilters, parseQuery, parseRange, previousQuery, rangeText, toQueryParams, variation } from './resource.util';
+import { DependentLine, StateDialogComponent } from './state-dialog.component';
+import { PAGE_SIZES, applyProgram, defaultFilters, hasHistory, isEmpty, parseQuery, parseRange, previousQuery, rangeText, sortChoices, toQueryParams, variation } from './resource.util';
+import { RESOURCE_LOOKUP, SheetLinks, SheetRef, parseSheets, pushSheet, sameRef, sheetsText } from './sheet-links';
 import { StatusBadgeComponent } from './status-badge.component';
 import { ValueComponent, textOf } from './value.component';
 
@@ -45,12 +50,12 @@ import { ValueComponent, textOf } from './value.component';
 @Component({
   selector: 'app-resource-list',
   imports: [
-    ...CARD, BadgeComponent, NgTemplateOutlet, RouterLink, RouterOutlet, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
+    ...CARD, BadgeComponent, BulkActionsDirective, CheckboxComponent, NgTemplateOutlet, RouterLink, RouterOutlet, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
     SelectComponent, SkeletonComponent, StateComponent, CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, FilterBarComponent, FilterMainDirective, FilterMoreDirective,
-    RowActionsDirective, TableViewDirective, TooltipDirective, RemoteImageComponent, ResourceDetailComponent, StatusBadgeComponent, ValueComponent,
+    RowActionsDirective, TableViewDirective, TooltipDirective, ScrollAreaDirective, ColumnMenuComponent, RemoteImageComponent, ResourceDetailComponent, StateDialogComponent, StatusBadgeComponent, ValueComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [ResourcePanel],
+  providers: [ResourcePanel, SheetLinks],
   templateUrl: './resource-list.page.html',
 })
 export class ResourceListPage {
@@ -61,6 +66,7 @@ export class ResourceListPage {
   private readonly program = inject(PROGRAM);
   private readonly toast = inject(ToastService);
   private readonly confirm = inject(ConfirmService);
+  private readonly memory = inject(ResourceMemory);
   readonly fmt = inject(FormatService);
   readonly narrow = injectMedia(NARROW_QUERY);
   private readonly wide = injectMedia(WIDE_QUERY);
@@ -78,13 +84,17 @@ export class ResourceListPage {
   readonly canImport = computed(() => !!this.def().importer && this.session.can(this.def().module, 'importar'));
   readonly canExport = computed(() => this.session.can(this.def().module, 'exportar'));
 
+  /** Columnas y vista que la persona dejó la última vez en este listado. Lo que diga la URL manda. */
+  readonly prefs = computed(() => this.memory.prefs(this.def().module));
+  readonly table = viewChild(DataTableComponent);
+
   // Estado en la URL
   private readonly params = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   private readonly today = this.fmt.today();
   readonly query = computed(() => parseQuery(this.def(), k => this.params().get(k), this.today), { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   readonly view = computed<DataViewMode>(() => {
     const v = this.params().get('vista');
-    return v === 'tabla' ? 'table' : v === 'tarjetas' ? 'cards' : this.def().view;
+    return v === 'tabla' ? 'table' : v === 'tarjetas' ? 'cards' : this.prefs().view ?? this.def().view;
   });
   /** La tabla solo existe desde 1024 px. */
   readonly tableMode = computed(() => this.view() === 'table' && this.wide());
@@ -154,9 +164,37 @@ export class ResourceListPage {
       const last = Math.max(1, Math.ceil(this.res.value().recordsFiltered / this.query().size));
       if (this.query().page > last) untracked(() => this.update({ page: last }, true));
     });
-    effect(() => { const id = this.linked(); if (id !== null) untracked(() => void this.openLinked(id)); });
+    effect(() => { const refs = this.sheets(); untracked(() => { const top = refs.at(-1); if (!top) this.detailOpen.set(false); else if (!this.detailOpen() || !sameRef(top, this.sheet()?.ref)) void this.openLinked(refs); }); });
+    // Solo se guarda lo que difiere de lo inicial: una columna nueva del panel aparecerá aunque haya preferencias.
+    effect(() => {
+      const t = this.table(); if (!t) return;
+      const now = t.visibility();
+      untracked(() => {
+        const module = this.def().module; const hidden = this.hiddenAtFirst();
+        const columns = Object.fromEntries(this.columns().map(c => [c.id, now[c.id] !== false] as const).filter(([id, on]) => on === hidden.has(id)));
+        if (JSON.stringify(columns) !== JSON.stringify(this.memory.prefs(module).columns ?? {})) this.memory.setPrefs(module, { columns });
+      });
+    });
+    effect(() => { const items = this.items(); if (items.length && !this.res.isLoading()) untracked(() => this.comeBack(items)); });
+    inject(DestroyRef).onDestroy(() => this.memory.leaveList(this.def().module, this.filterKey(), this.morePage()));
+    inject(SheetLinks).open = ref => this.setSheets(pushSheet(this.sheets(), ref), false);
     inject(ResourcePanel).saved.pipe(takeUntilDestroyed()).subscribe(e => void this.onSaved(e));
     inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
+  }
+
+  /** Al volver de editar en su propia página, el listado regresa a ese registro; en móvil carga antes las páginas que ya se habían visto. */
+  private returning: { id: number; page: number } | null | undefined;
+  private comeBack(items: readonly Row[]) {
+    if (this.returning === undefined) this.returning = this.memory.takeReturn(this.def().module, this.filterKey());
+    const to = this.returning; if (!to) return;
+    if (this.narrow() && !items.some(r => r.id === to.id) && this.morePage() < to.page) { this.morePage.update(n => n + 1); return; }
+    this.returning = null;
+    afterNextRender(() => {
+      const el = document.querySelector<HTMLElement>(`[data-record="${to.id}"]`); if (!el) return;
+      const { top, bottom } = el.getBoundingClientRect();
+      if (top < 80 || bottom > innerHeight - 80) el.scrollIntoView({ block: 'center' });
+      el.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
 
   /** En móvil, editar cambia solo su tarjeta: recargar perdería lo acumulado con «Cargar más». */
@@ -175,7 +213,8 @@ export class ResourceListPage {
     void this.router.navigate([], { relativeTo: this.here, replaceUrl: replace, queryParams: { ...toQueryParams(this.def(), next, this.today), comparar: compare ? 'si' : null }, queryParamsHandling: 'merge' });
   }
   setView(v: DataViewMode) {
-    const value = v === this.def().view ? null : v === 'table' ? 'tabla' : 'tarjetas';
+    this.memory.setPrefs(this.def().module, { view: v });
+    const value = v === (this.prefs().view ?? this.def().view) ? null : v === 'table' ? 'tabla' : 'tarjetas';
     void this.router.navigate([], { relativeTo: this.route, queryParams: { vista: value }, queryParamsHandling: 'merge', replaceUrl: true });
   }
   onSearch(q: string) {
@@ -203,15 +242,23 @@ export class ResourceListPage {
     if (text) filters[f.id] = text; else delete filters[f.id];
     this.update({ filters }, false, f.type === 'daterange' ? !!range?.compare : this.comparing());
   }
+  private readonly controls = computed(() => (this.def().filters ?? []).filter(f => f.type !== 'record'));
+  /** Nombre de los registros por los que se filtra al llegar desde su ficha. */
+  private readonly records = computed(() => (this.def().filters ?? []).filter(f => f.type === 'record' && this.query().filters[f.id]).map(f => ({ f, id: Number(this.query().filters[f.id]) })), { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  private readonly recordNames = resource({
+    params: () => this.records(),
+    loader: async ({ params }) => Object.fromEntries(await Promise.all(params.map(async ({ f, id }) => [f.id, await this.api.get({ module: f.module! }, id).then(r => (f.name ?? []).map(k => this.str(r[k])).join(' ').trim(), () => '')] as const))) as Record<string, string>,
+  });
+  private recordName(f: FilterDef, id: string) { return (this.recordNames.hasValue() && this.recordNames.value()[f.id]) || `ID ${id}`; }
   /** Tres filtros a la vista; los demás, en «Más filtros». */
-  readonly mainFilters = computed(() => (this.def().filters ?? []).slice(0, 3));
-  readonly moreFilters = computed(() => (this.def().filters ?? []).slice(3));
+  readonly mainFilters = computed(() => this.controls().slice(0, 3));
+  readonly moreFilters = computed(() => this.controls().slice(3));
   readonly moreActive = computed(() => this.chips().filter(c => this.moreFilters().some(f => f.id === c.id)).length);
   readonly chips = computed<ZcFilterChip[]>(() => {
     const { filters } = this.query(); const base = defaultFilters(this.def(), this.today);
     return (this.def().filters ?? []).filter(f => filters[f.id] && filters[f.id] !== base[f.id]).map(f => {
       const r = this.rangeOf(f);
-      const text = f.type === 'daterange' && r ? `${this.fmt.date(r.from)} – ${this.fmt.date(r.to)}` : this.optionsOf(f).find(o => o.value === filters[f.id])?.label ?? filters[f.id];
+      const text = f.type === 'daterange' && r ? `${this.fmt.date(r.from)} – ${this.fmt.date(r.to)}` : f.type === 'record' ? this.recordName(f, filters[f.id]) : this.optionsOf(f).find(o => o.value === filters[f.id])?.label ?? filters[f.id];
       return { id: f.id, label: `${f.label}: ${text}` };
     });
   });
@@ -223,31 +270,39 @@ export class ResourceListPage {
   clearFilters() { this.search.set(''); this.update({ q: '', filters: {} }, false, false); }
 
   // Orden: el menú (tarjetas) y los encabezados (tabla) comparten el estado de la URL.
-  readonly sortItems = computed<ZcMenuItem[]>(() => this.def().columns.filter(c => c.sortable).flatMap(c => [false, true].map(desc => ({
-    id: (desc ? '-' : '') + c.id, label: `${c.header}: ${this.sortWord(c.type, desc)}`, checked: this.query().sort === c.id && this.query().desc === desc,
-  }))));
-  readonly sortLabel = computed(() => this.sortItems().find(i => i.checked)?.label ?? 'Predeterminado');
-  private sortWord(type: string | undefined, desc: boolean) {
-    if (type === 'date' || type === 'datetime') return desc ? 'más recientes' : 'más antiguos';
-    return type === 'number' || type === 'money' || type === 'percent' ? (desc ? 'mayor a menor' : 'menor a mayor') : (desc ? 'Z a A' : 'A a Z');
-  }
+  readonly sortItems = computed<ZcMenuItem[]>(() => sortChoices(this.def()).map(o => ({ ...o, checked: o.id === (this.query().desc ? '-' : '') + this.query().sort })));
+  readonly sortLabel = computed(() => this.sortItems().find(i => i.checked)?.label ?? '');
   onSort(i: ZcMenuItem) { this.update({ sort: i.id.replace(/^-/, ''), desc: i.id.startsWith('-') }); }
   readonly tableSort = computed<ZcSort>(() => ({ id: this.query().sort, desc: this.query().desc }));
   onTableSort(s: ZcSort) { if (s && (s.id !== this.query().sort || s.desc !== this.query().desc)) this.update({ sort: s.id, desc: s.desc }); }
 
   // Tabla y tarjetas
+  /** Columnas que comparten celda. Lo que el programa oculta simplemente no se junta. */
+  readonly cells = computed(() => {
+    const find = (id?: string) => this.def().columns.find(c => c.id === id); const all = (ids: readonly string[] = []) => ids.flatMap(id => find(id) ?? []);
+    return new Map(this.def().columns.filter(c => c.cell).map(c => [c.id, { header: c.cell!.header, image: find(c.cell!.image) ?? null, join: all(c.cell!.join), below: all(c.cell!.below), separator: c.cell!.separator ?? ' ' }] as const));
+  });
+  readonly isEmpty = isEmpty;
+  /** Ocultas de entrada: el ID, lo que ya se lee dentro de otra celda y lo que cada recurso indica. */
+  private readonly hiddenAtFirst = computed(() => {
+    const inside = [...this.cells().values()].flatMap(c => [...(c.image ? [c.image] : []), ...c.join, ...c.below]).map(c => c.id);
+    return new Set(['id', ...inside, ...this.def().columns.filter(c => c.hidden).map(c => c.id)]);
+  });
+  /** «hideable: false» quita el menú Columnas de la tabla: lo reemplaza app-column-menu. */
   readonly columns = computed<ZcColumn<Row>[]>(() => {
-    const d = this.def();
-    // La primera columna queda fija al desplazar la tabla: va el nombre del registro, no su ID.
+    const d = this.def(); const cells = this.cells(); const shown = this.prefs().columns ?? {}; const hidden = this.hiddenAtFirst();
+    const headerOf = (c: ColumnDef) => { const x = cells.get(c.id); return x?.header && (x.image || x.join.length || x.below.length) ? x.header : c.header; };
+    // La primera columna queda fija al desplazar la tabla: va el nombre del registro. Le sigue su estado; el ID se muestra desde «Columnas».
     const ordered = [...d.columns].sort((a, b) => Number(b.id === d.card.title) - Number(a.id === d.card.title));
     const cols: ZcColumn<Row>[] = ordered.map(c => ({
-      id: c.id, header: c.header, value: r => textOf(c, r[c.id], this.fmt), sortable: !!c.sortable, hidden: !!c.hidden, grow: c.id === d.card.title,
+      id: c.id, header: headerOf(c), value: r => textOf(c, r[c.id], this.fmt), sortable: !!c.sortable, hideable: false, hidden: shown[c.id] === undefined ? hidden.has(c.id) : !shown[c.id], grow: c.id === d.card.title,
       align: c.type === 'number' || c.type === 'money' || c.type === 'percent' ? 'end' : 'start',
     }));
-    return d.toggle ? [...cols, { id: 'estado', header: 'Estado', value: r => (r['estado'] ? 'Activo' : 'Inactivo') }] : cols;
+    return d.toggle ? [cols[0], { id: 'estado', header: 'Estado', hideable: false, hidden: shown['estado'] === false, value: r => (r['estado'] ? 'Activo' : 'Inactivo') }, ...cols.slice(1)] : cols;
   });
   private readonly column = (id?: string) => this.def().columns.find(c => c.id === id) ?? null;
   readonly cardMeta = computed(() => this.column(this.def().card.meta));
+  readonly cardState = computed(() => this.column(this.def().card.footer?.state));
   readonly cardFooter = computed(() => this.column(this.def().card.footer?.field));
   readonly subtitleOf = (r: Row) => { const c = this.column(this.def().card.subtitle); return c && r[c.id] ? textOf(c, r[c.id], this.fmt) : ''; };
   readonly listOf = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
@@ -266,6 +321,7 @@ export class ResourceListPage {
     return [
       { id: 'ver', label: 'Ver detalle', icon: 's:eye' },
       ...(this.editable() ? [{ id: 'editar', label: 'Editar ' + d.singular, icon: 's:pen' as const }] : []),
+      ...(d.form?.duplicate && this.canCreate() ? [{ id: 'duplicar', label: 'Duplicar ' + d.singular, icon: 's:copy' as const }] : []),
       ...(this.canExport() ? (d.downloads ?? []).filter(x => x.when?.(r) ?? true).map(x => ({ id: 'd:' + x.id, label: x.label, icon: 's:download-minimalistic' as const })) : []),
       ...(d.toggle && this.canEdit() ? [r['estado'] ? { id: 'estado', label: 'Desactivar', icon: 's:close-circle' as const, separatorBefore: true } : { id: 'estado', label: 'Activar', icon: 's:check-circle' as const, separatorBefore: true }] : []),
     ];
@@ -273,39 +329,117 @@ export class ResourceListPage {
   onMenu(i: ZcMenuItem, r: Row) {
     if (i.id === 'ver') this.openDetail(r);
     else if (i.id === 'editar') void this.router.navigate(this.nameLink(r), { queryParamsHandling: 'preserve' });
+    else if (i.id === 'duplicar') void this.router.navigate([this.base(), 'registrar'], { queryParams: { desde: r.id }, queryParamsHandling: 'merge' });
     else if (i.id === 'estado') void this.toggle(r);
     else { const d = this.def().downloads?.find(x => 'd:' + x.id === i.id); if (d) void this.run(() => this.api.download(d.path(r), `${d.id} ${this.titleOf(r)}`), this.fullName(r)); }
   }
 
-  readonly detail = signal<Row | null>(null);
+  // Fichas. Las abiertas viven en la URL (`?ficha=4~usuarios.2`): un registro relacionado se abre en el mismo panel, encima del anterior,
+  // y tanto «Volver» como «Atrás» del navegador regresan a él. Así también llega la búsqueda global.
+  readonly sheet = signal<{ ref: SheetRef; key: string; def: ResourceDef; row: Row; title: string; home: string } | null>(null);
   readonly detailOpen = signal(false);
-  /** `?ficha=ID` abre la ficha de ese registro aunque no esté en la página visible: así llega la búsqueda global. */
-  private readonly linked = computed(() => { const v = this.params().get('ficha') ?? ''; return /^\d+$/.test(v) ? Number(v) : null; });
-  private async openLinked(id: number) {
-    try { const r = await this.api.get(this.def(), id); if (this.linked() === id) this.openDetail(r); }
-    catch (e) { if (this.linked() === id) { this.fail('No se pudo abrir el registro', e); this.closeDetail(); } }
+  private readonly sheets = computed(() => parseSheets(this.params().get('ficha'), this.def().module), { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  private readonly lookup = inject(RESOURCE_LOOKUP);
+  private readonly injector = inject(Injector);
+  /** Pestaña y nombre de cada ficha visitada. */
+  readonly tabs = new Map<string, string>();
+  private readonly names = new Map<string, string>();
+  private readonly keyOf = (r: SheetRef) => `${r.module}.${r.id}`;
+  readonly backLabel = computed(() => { const p = this.sheets().at(-2); if (!p || !sameRef(this.sheets().at(-1), this.sheet()?.ref)) return ''; const n = this.names.get(this.keyOf(p)); return n ? `Volver a ${n}` : 'Volver'; });
+  private setSheets(refs: readonly SheetRef[], replaceUrl: boolean) {
+    void this.router.navigate([], { relativeTo: this.here, queryParams: { ficha: sheetsText(refs, this.def().module) }, queryParamsHandling: 'merge', replaceUrl });
   }
+  private async openLinked(refs: readonly SheetRef[]) {
+    const top = refs.at(-1)!; const current = () => sameRef(this.sheets().at(-1), top);
+    try {
+      const raw = top.module === this.def().module ? this.resourceDef() : this.session.can(top.module) ? await this.lookup(top.module) : undefined;
+      if (!raw) throw new AppError(403, 'No tienes acceso a este registro.', '');
+      const def = applyProgram(raw, this.program); const row = await this.api.get(def, top.id);
+      if (current()) this.show(top, def, row);
+    } catch (e) { if (current()) { this.fail('No se pudo abrir el registro', e); if (refs.length > 1) this.setSheets(refs.slice(0, -1), true); else this.closeDetail(); } }
+  }
+  private show(ref: SheetRef, def: ResourceDef, r: Row) {
+    const swap = this.detailOpen(); const key = this.keyOf(ref); const { title, titleExtra, qualifier } = def.card;
+    const name = [[r[title], titleExtra ? r[titleExtra] : ''].filter(Boolean).join(' '), qualifier ? this.str(r[qualifier]) : ''].filter(Boolean).join(' · ');
+    this.names.set(key, name);
+    this.sheet.set({ ref, key, def, row: { ...r }, title: name, home: routeOf(moduleById(def.module)) }); this.detailOpen.set(true);
+    // Al pasar de una ficha a otra, el enlace que tenía el foco ya no está: la nueva empieza arriba y con el foco dentro.
+    if (swap) afterNextRender(() => { const el = document.querySelector<HTMLElement>('[data-sheet]'); for (let p = el?.parentElement; p && p.getAttribute('role') !== 'dialog'; p = p.parentElement) p.scrollTop = 0; el?.focus({ preventScroll: true }); }, { injector: this.injector });
+  }
+  back() { this.setSheets(this.sheets().slice(0, -1), true); }
   closeDetail() {
-    this.detailOpen.set(false);
-    if (this.params().has('ficha')) void this.router.navigate([], { relativeTo: this.here, queryParams: { ficha: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    this.detailOpen.set(false); this.tabs.clear();
+    if (this.params().has('ficha')) this.setSheets([], true);
   }
-  openDetail(r: Row) { this.detail.set({ ...r }); this.detailOpen.set(true); }
+  openDetail(r: Row) { const ref = { module: this.def().module, id: r.id }; this.tabs.clear(); this.show(ref, this.def(), r); this.setSheets([ref], true); }
 
   async toggle(r: Row) {
     const on = !r['estado']; const d = this.def(); const name = this.fullName(r);
-    const ok = await this.confirm.ask({
-      title: `¿${on ? 'Activar' : 'Desactivar'} «${name}»?`, text: 'El cambio se aplica de inmediato y puedes revertirlo cuando quieras.',
-      confirmLabel: `${on ? 'Activar' : 'Desactivar'} ${d.singular}`, cancelLabel: 'Cancelar', confirmVariant: 'primary', // El rojo queda para lo que no se puede deshacer.
-    });
-    if (!ok) return;
+    const also = await this.confirmState(`¿${on ? 'Activar' : 'Desactivar'} «${name}»?`, `${on ? 'Activar' : 'Desactivar'} ${d.singular}`, [r.id], on);
+    if (!also) return;
     try {
-      await this.api.toggle(d, r.id, on);
-      const mark = (x: Row) => (x.id === r.id ? { ...x, estado: on } : x);
-      this.accumulated.update(a => a.map(mark));
-      this.data.update(v => v && { ...v, data: v.data.map(mark) });
-      this.toast.success(`Se ${on ? 'activó' : 'desactivó'} «${name}»`);
+      await this.api.toggle(d, r.id, on, also.map(x => x.module));
+      this.mark(new Set([r.id]), on);
+      this.toast.success(`Se ${on ? 'activó' : 'desactivó'} «${name}»`, this.alsoText(also));
       if (!this.narrow()) this.res.reload();
     } catch (e) { this.fail('No se pudo cambiar el estado', e); }
+  }
+
+  private readonly dialog = viewChild.required(StateDialogComponent);
+  /** Al desactivar algo de lo que dependen registros activos, primero se muestra cuáles. Devuelve lo que también cambia, o `null` si se cancela. */
+  private async confirmState(title: string, confirmLabel: string, ids: readonly number[], on: boolean): Promise<DependentLine[] | null> {
+    const d = this.def(); let note = '';
+    if (!on && d.dependents?.length) {
+      try {
+        const lines = await Promise.all((await this.api.impact(d, ids)).map(async x => ({ module: x.modulo, total: x.total, name: await this.namesOf(x.modulo, x.total) })));
+        if (lines.length) { const also = await this.dialog().ask(title, confirmLabel, lines); return also && lines.filter(l => also.includes(l.module)); }
+      } catch { note = 'No pudimos revisar si otros registros dependen de esto. '; }
+    }
+    // El rojo queda para lo que no se puede deshacer.
+    return (await this.confirm.ask({ title, text: note + 'El cambio se aplica de inmediato y puedes revertirlo cuando quieras.', confirmLabel, cancelLabel: 'Cancelar', confirmVariant: 'primary' })) ? [] : null;
+  }
+  private async namesOf(module: string, n: number) { const raw = await this.lookup(module); if (!raw) return module; const d = applyProgram(raw, this.program); return n === 1 ? d.singular : d.plural; }
+  private alsoText(also: readonly DependentLine[]) { return also.length ? { text: `También: ${also.map(l => `${this.fmt.number(l.total)} ${l.name}`).join(' y ')}.` } : {}; }
+
+  // Selección múltiple. Se conserva al cambiar de página, de orden o de vista; al buscar o filtrar se vacía, para no actuar sobre algo que ya no se ve.
+  /** Los reportes no la tienen: su descarga ya sigue los filtros. */
+  readonly selectable = computed(() => hasHistory(this.def()) && ((!!this.def().toggle && this.canEdit()) || this.canExport()));
+  private readonly scope = computed(() => JSON.stringify([this.def().module, this.query().q, this.query().filters]));
+  readonly selection = linkedSignal<string, string[]>({ source: this.scope, computation: () => [] });
+  /** En tarjetas las casillas aparecen al pulsar «Seleccionar»; en la tabla están siempre. */
+  private readonly pickMode = signal(false);
+  readonly picking = computed(() => this.selectable() && !this.tableMode() && (this.pickMode() || this.selection().length > 0));
+  readonly visibleIds = computed(() => this.items().map(this.rowId));
+  readonly working = signal(false);
+  togglePicking() { const on = !this.picking(); this.pickMode.set(on); if (!on) this.selection.set([]); }
+  isPicked(r: Row) { return this.selection().includes(this.rowId(r)); }
+  pick(r: Row, on: boolean) { const id = this.rowId(r); this.selection.update(s => (on ? [...s.filter(x => x !== id), id] : s.filter(x => x !== id))); }
+  private countOf(n: number) { return `${this.fmt.number(n)} ${n === 1 ? this.def().singular : this.def().plural}`; }
+
+  async toggleMany(on: boolean) {
+    const ids = this.selection().map(Number); const d = this.def(); const verb = on ? 'Activar' : 'Desactivar';
+    const also = await this.confirmState(`¿${verb} ${this.countOf(ids.length)}?`, verb, ids, on);
+    if (!also) return;
+    this.working.set(true);
+    try {
+      const { actualizados, errores } = await this.api.toggleMany(d, ids, on, also.map(x => x.module));
+      this.mark(new Set(actualizados), on);
+      // Lo que no se pudo cambiar queda seleccionado, para revisarlo.
+      this.selection.set(errores.map(e => String(e.id)));
+      if (!errores.length) this.pickMode.set(false);
+      const n = actualizados.length; const done = `Se ${on ? 'activ' : 'desactiv'}${n === 1 ? 'ó' : 'aron'} `; const why = [...new Set(errores.map(e => e.mensaje))].join(' ');
+      if (!errores.length) this.toast.success(done + this.countOf(n), this.alsoText(also));
+      else if (n) this.toast.info(`${done}${n} de ${this.countOf(ids.length)}`, { text: why });
+      else this.toast.error(`No se pudo ${verb.toLowerCase()}`, { text: why });
+      if (n && !this.narrow()) this.res.reload();
+    } catch (e) { this.fail('No se pudo cambiar el estado', e); } finally { this.working.set(false); }
+  }
+  exportSelected() { const ids = this.selection().map(Number); return this.run(() => this.api.exportXlsx(this.def(), this.query(), ids), this.countOf(ids.length)); }
+  /** Refleja el nuevo estado sin esperar la recarga. */
+  private mark(ids: ReadonlySet<number>, on: boolean) {
+    const set = (x: Row) => (ids.has(x.id) ? { ...x, estado: on } : x);
+    this.accumulated.update(a => a.map(set));
+    this.data.update(v => v && { ...v, data: v.data.map(set) });
   }
 
   readonly downloading = signal(false);
@@ -315,10 +449,20 @@ export class ResourceListPage {
     try { await job(); this.toast.success(`Se descargó «${name}»`, { text: 'Revisa la carpeta de descargas.' }); } catch (e) { this.fail('No se pudo descargar', e); } finally { this.downloading.set(false); }
   }
   readonly mobileActions = computed<ZcMenuItem[]>(() => [
-    ...(this.canImport() ? [{ id: 'importar', label: 'Importar Excel', icon: 's:upload-minimalistic' as const }] : []),
+    ...(this.selectable() && this.total() && !this.picking() ? [{ id: 'seleccionar', label: 'Seleccionar', icon: 's:checklist-minimalistic' as const }] : []),
+    ...this.uploads(),
     ...(this.canExport() ? [{ id: 'exportar', label: 'Descargar Excel', icon: 's:download-minimalistic' as const }] : []),
   ]);
-  onMobileAction(i: ZcMenuItem) { if (i.id === 'importar') void this.router.navigate([this.importLink()]); else void this.exportAll(); }
-  readonly importLink = computed(() => `${this.base()}/importar`);
+  onMobileAction(i: ZcMenuItem) { if (i.id === 'seleccionar') this.togglePicking(); else if (i.id === 'exportar') void this.exportAll(); else void this.router.navigateByUrl(i.id); }
+  /** Lo que se puede cargar desde aquí: su propio Excel y las cargas que son otro módulo. El id es su dirección. */
+  readonly uploads = computed<ZcMenuItem[]>(() => [
+    ...(this.canImport() ? [{ id: `${this.base()}/importar`, label: 'Importar Excel', icon: 's:upload-minimalistic' as const }] : []),
+    ...(this.def().uploads ?? []).filter(u => this.session.can(u.module, 'importar')).map(u => ({ id: routeOf(moduleById(u.module)), label: u.label, icon: moduleById(u.module).icon })),
+  ]);
+  /** Vistas del mismo listado que la persona puede abrir. Llevan la búsqueda y los filtros; el orden y las columnas son de cada una. */
+  readonly views = computed(() => {
+    const p = this.params(); const query = Object.fromEntries(p.keys.filter(k => k === 'q' || k === 'comparar' || k.startsWith('f.')).map(k => [k, p.get(k)]));
+    return (this.def().views ?? []).filter(v => this.session.can(v.module)).map(v => ({ ...v, link: routeOf(moduleById(v.module)), query }));
+  });
   private fail(title: string, e: unknown) { this.toast.error(title, { text: errorMessage(e) + (e instanceof AppError && e.reference ? ` Ref. ${e.reference}` : '') }); }
 }

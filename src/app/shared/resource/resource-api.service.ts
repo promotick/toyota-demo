@@ -4,7 +4,7 @@ import { downloadBlob, exportFileName, MIME } from '@zonacards/ui/core';
 import { firstValueFrom } from 'rxjs';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
-import { ActivitySummary, ChangeEntry, ImportSummary, ListResponse, LookupName, LookupOption, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { ActivitySummary, BulkResult, ChangeEntry, Impact, ImportSummary, ListResponse, LookupName, LookupOption, RelatedGroup, ResourceDef, ResourceQuery, Row } from './resource.model';
 import { endpointsOf, toExportParams, toListBody } from './resource.util';
 
 /** Única puerta HTTP de los recursos. Si el backend cambia de contrato, se adapta aquí y no en las pantallas. */
@@ -28,11 +28,18 @@ export class ResourceApi {
   history(def: () => ResourceDef, id: () => number) { return httpResource<ChangeEntry[]>(() => endpointsOf(def(), this.base).history(id())); }
   activity(def: () => ResourceDef, id: () => number) { return httpResource<ActivitySummary>(() => endpointsOf(def(), this.base).activity(id())); }
 
-  get(def: ResourceDef, id: number) { return firstValueFrom(this.http.get<Row>(endpointsOf(def, this.base).detail(id))); }
+  related(def: () => ResourceDef, id: () => number) { return httpResource<RelatedGroup[]>(() => endpointsOf(def(), this.base).related(id())); }
+
+  get(def: Pick<ResourceDef, 'module' | 'endpoints'>, id: number) { return firstValueFrom(this.http.get<Row>(endpointsOf(def, this.base).detail(id))); }
   save(def: ResourceDef, body: Record<string, unknown>) { return firstValueFrom(this.http.post<{ id: number }>(endpointsOf(def, this.base).save, body)); }
-  toggle(def: ResourceDef, id: number, activo: boolean) {
-    return firstValueFrom(this.http.post<void>(endpointsOf(def, this.base).toggle, { id, estado: activo ? 1 : 0 }));
+  /** `also`: módulos cuyos registros dependientes se desactivan también. */
+  toggle(def: ResourceDef, id: number, activo: boolean, also: readonly string[] = []) {
+    return firstValueFrom(this.http.post<void>(endpointsOf(def, this.base).toggle, { id, estado: activo ? 1 : 0, ...(also.length ? { incluir: also } : {}) }));
   }
+  toggleMany(def: ResourceDef, ids: readonly number[], activo: boolean, also: readonly string[] = []) {
+    return firstValueFrom(this.http.post<BulkResult>(endpointsOf(def, this.base).toggleMany, { ids, estado: activo ? 1 : 0, ...(also.length ? { incluir: also } : {}) }));
+  }
+  impact(def: ResourceDef, ids: readonly number[]) { return firstValueFrom(this.http.post<Impact[]>(endpointsOf(def, this.base).impact, { ids })); }
   /** Segundo envío, como en el Admin anterior: primero los datos y luego las imágenes con el id. */
   uploadImages(def: ResourceDef, id: number, files: Record<string, File>) {
     const body = new FormData();
@@ -48,7 +55,11 @@ export class ResourceApi {
     return firstValueFrom(this.http.post<ImportSummary>(endpointsOf(def, this.base).importXlsx, body));
   }
 
-  exportXlsx(def: ResourceDef, q: ResourceQuery) { return this.download(endpointsOf(def, this.base).exportXlsx, def.titulo, toExportParams(q)); }
+  /** Con `ids` descarga solo esos registros, en el orden del listado. */
+  exportXlsx(def: ResourceDef, q: ResourceQuery, ids?: readonly number[]) {
+    const params = ids ? { orden: toExportParams(q)['orden'], ids: ids.join(',') } : toExportParams(q);
+    return this.download(endpointsOf(def, this.base).exportXlsx, [def.titulo, def.views?.find(v => v.module === def.module)?.label.toLowerCase()].filter(Boolean).join(' '), params);
+  }
   importErrors(def: ResourceDef) { return this.download(endpointsOf(def, this.base).importErrors, `errores ${def.titulo}`); }
   async download(url: string, title: string, params: Record<string, string> = {}): Promise<void> {
     const full = url.startsWith(this.base) ? url : this.base + url;

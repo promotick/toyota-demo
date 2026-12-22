@@ -88,6 +88,8 @@ export function seedTables(today: string): Tables {
   });
   // Casos para «Requiere tu atención»: dos campañas por terminar y, abajo, cupones por agotarse y un beneficio sin canjes recientes.
   beneficios[4]['finCampania'] = addDays(today, 9); beneficios[11]['finCampania'] = addDays(today, 21);
+  // Una campaña que todavía no empieza.
+  beneficios[19]['inicioCampania'] = addDays(today, 12); beneficios[19]['finCampania'] = addDays(today, 100);
   const eventos: Rec[] = EVENTS.map(([titulo, descripcion, foto, d], i) => ({ id: i + 1, titulo, descripcion, fechaHora: `${addDays(today, d)}T${pad(9 + i * 2)}:30`, enlace: `https://example.com/eventos/${i + 1}`, imagen: img(foto), estado: d > 0 }));
   const banners: Rec[] = ([['Temporada de sabores', 1, 1279330], ['Escápate a la playa', 1, 338504], ['Cuida tu auto', 2, 3807386], ['Noches de cine', 1, 7991579], ['Vive la música', 3, 1190297], ['Bienestar para ti', 2, 3865676]] as const)
     .map(([nombre, catalogoId, foto], i) => ({ id: i + 1, nombre, catalogoId, imagen: img(foto), orden: i + 1, url: i % 2 === 0 ? `https://example.com/campanias/${i + 1}` : null, estado: i !== 4 }));
@@ -130,7 +132,8 @@ export function seedTables(today: string): Tables {
 /** Beneficio que dejó de canjearse. */
 const QUIET = 14;
 /** Visitas y canjes de los últimos 6 meses. Dashboard, participantes y reportes salen de aquí: las cifras cuadran entre pantallas. */
-export function seedEvents(t: Tables, today: string): Events {
+/** `now`: hora actual, HH:MM. Hoy solo tiene lo que ya ocurrió. */
+export function seedEvents(t: Tables, today: string, now = '24:00'): Events {
   const r = rng(777); const pick = <X>(a: readonly X[]) => a[Math.floor(r() * a.length)];
   const from = addMonths(startOfMonth(today), -5);
   const days: string[] = []; for (let d = from; d <= today; d = addDays(d, 1)) days.push(d);
@@ -139,12 +142,19 @@ export function seedEvents(t: Tables, today: string): Events {
     const weekend = [0, 6].includes(new Date(fecha + 'T00:00:00Z').getUTCDay());
     const n = Math.round((8 + (i / days.length) * 10 + (weekend ? 7 : 0)) * (0.7 + r() * 0.6));
     const pool = t.participantes.slice(0, 240).filter(p => (p['fechaRegistro'] as string) <= fecha);
+    const vistos: Visit[] = []; const usados: Omit<Redemption, 'cupon'>[] = [];
     for (let k = 0; pool.length && k < n; k++) {
       const p = pool[Math.floor(r() ** 1.6 * pool.length)]; const b = pick(t.beneficios.slice(0, 26));
       const v: Visit = { p: p.id, b: b.id, fecha, hora: `${pad(8 + Math.floor(r() * 14))}:${pad(Math.floor(r() * 60))}`, dispositivo: pick(DEVICES) };
-      visitas.push(v);
-      if (b['canjeable'] && r() < 0.24 && !(b.id === QUIET && fecha > addDays(today, -45))) canjes.push({ ...v, cupon: `CUP-${pad(canjes.length + 1, 6)}`, consumo: Math.round((30 + r() * 220) * 100) / 100 });
+      // Fuera de su campaña, un beneficio no se ve ni se canjea.
+      if (fecha < (b['inicioCampania'] as string) || fecha > (b['finCampania'] as string)) continue;
+      vistos.push(v);
+      if (b['canjeable'] && r() < 0.24 && !(b.id === QUIET && fecha > addDays(today, -45))) usados.push({ ...v, consumo: Math.round((30 + r() * 220) * 100) / 100 });
     }
+    // Por hora: así los números de cupón siguen el orden real y no cambian durante el día.
+    const until = <X extends Visit>(list: X[]) => list.filter(x => fecha < today || x.hora <= now).sort((x, y) => x.hora.localeCompare(y.hora));
+    visitas.push(...until(vistos));
+    for (const c of until(usados)) canjes.push({ ...c, cupon: `CUP-${pad(canjes.length + 1, 6)}` });
   });
   const intentos = t.participantes.slice(0, 60).map((p, i) => ({ id: i + 1, usuario: p['usuario'], fallidos: Math.floor(r() ** 3 * 9), exitosos: 1 + Math.floor(r() * 30) }));
   return { visitas, canjes, intentos };

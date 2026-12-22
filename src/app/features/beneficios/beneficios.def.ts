@@ -10,23 +10,29 @@ export const TIPOS_CANJE = [
 export const FRECUENCIAS = [
   { value: 'unica', label: 'Una sola vez' }, { value: 'dias', label: 'Cada ciertos días' }, { value: 'semanas', label: 'Cada ciertas semanas' }, { value: 'meses', label: 'Cada ciertos meses' },
 ] as const;
+/** En qué momento está la campaña, solo por sus fechas: un beneficio inactivo también la tiene. */
+export const CAMPANIA = {
+  programada: { label: 'Programada', tone: 'info', icon: 's:hourglass' }, vigente: { label: 'Vigente', tone: 'success', icon: 's:calendar' },
+  'por-vencer': { label: 'Por vencer', tone: 'warning', icon: 's:clock-circle' }, vencida: { label: 'Vencida', tone: 'neutral', icon: 's:close-circle' },
+} as const;
 const conValor = (v: Record<string, unknown>) => v['tipoBeneficio'] === 'porcentaje' || v['tipoBeneficio'] === 'monto';
 
 export const BENEFICIOS: ResourceDef = {
   module: 'beneficios', titulo: 'Beneficios', singular: 'beneficio', plural: 'beneficios', nuevo: 'Nuevo beneficio', icon: 's:gift',
   view: 'cards', toggle: true, sort: { id: 'id', desc: true },
   search: { placeholder: 'Título, subtítulo, marca o categoría', fields: ['titulo', 'subtitulo', 'marca', 'categoria'] },
-  card: { title: 'titulo', subtitle: 'marca', image: 'imagen', meta: 'valor', metaLabel: '', fields: ['categoria', 'catalogo'], footer: { field: 'finCampania', label: 'Fin de campaña', empty: 'Sin fecha' } },
+  card: { title: 'titulo', subtitle: 'marca', image: 'imagen', meta: 'valor', metaLabel: '', fields: ['categoria', 'catalogo'], footer: { field: 'finCampania', state: 'campania', label: 'Hasta', empty: 'Sin fecha' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true },
     { id: 'imagen', header: 'Imagen', type: 'image' },
-    { id: 'titulo', header: 'Título', sortable: true },
-    { id: 'marca', header: 'Marca', sortable: true },
-    { id: 'categoria', header: 'Categoría', sortable: true },
-    { id: 'catalogo', header: 'Catálogo' },
-    { id: 'tipoBeneficioTexto', header: 'Tipo de beneficio' },
+    { id: 'titulo', header: 'Título', sortable: true, cell: { header: 'Beneficio', image: 'imagen', below: ['marca'] } },
+    { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } },
+    { id: 'categoria', header: 'Categoría', sortable: true, ref: { module: 'categorias', id: 'categoriaId' }, cell: { header: 'Categoría y catálogo', below: ['catalogo'] } },
+    { id: 'catalogo', header: 'Catálogo', ref: { module: 'catalogos', id: 'catalogoId' } },
+    { id: 'tipoBeneficioTexto', header: 'Tipo de beneficio', hidden: true },
     { id: 'valor', header: 'Valor' },
-    { id: 'inicioCampania', header: 'Inicio de campaña', type: 'date', sortable: true },
+    { id: 'campania', header: 'Situación', type: 'state', states: CAMPANIA },
+    { id: 'inicioCampania', header: 'Inicio de campaña', type: 'date', sortable: true, cell: { header: 'Campaña', join: ['finCampania'], separator: ' – ', below: ['campania'] } },
     { id: 'finCampania', header: 'Fin de campaña', type: 'date', sortable: true },
     { id: 'subtitulo', header: 'Subtítulo', hidden: true },
     { id: 'localizacion', header: 'Localización', type: 'list', hidden: true },
@@ -36,11 +42,16 @@ export const BENEFICIOS: ResourceDef = {
     { id: 'reutilizable', header: 'Cupones reutilizables', type: 'boolean', hidden: true },
     { id: 'tipoCanjeTexto', header: 'Tipo de canje', hidden: true },
   ],
+  related: [
+    { module: 'reutilizables', filter: 'beneficioId', show: { detail: '', date: 'vence' } }, { module: 'precarga', filter: 'beneficioId', show: { detail: 'situacionTexto' } },
+    { module: 'locales', filter: 'marcaId', from: 'marcaId', title: 'Locales de la marca', show: { detail: 'direccion' } },
+    { module: 'reporte-canjes', filter: 'beneficioId', title: 'Canjes de los últimos 12 meses', months: 12, show: { title: 'cupon', detail: '', date: 'fecha' } },
+  ],
   detail: {
     activity: true,
     groups: [
       { title: 'La oferta', fields: ['valor', 'marca', 'categoria', 'catalogo', 'localizacion', 'stock', 'tope'] },
-      { title: 'Vigencia y canje', fields: ['inicioCampania', 'finCampania', 'canjeable', 'tipoCanjeTexto', 'vigenciaCupon', 'precargado', 'reutilizable'] },
+      { title: 'Vigencia y canje', fields: ['campania', 'inicioCampania', 'finCampania', 'canjeable', 'tipoCanjeTexto', 'vigenciaCupon', 'precargado', 'reutilizable'] },
       { title: 'Textos', fields: ['subtitulo', 'beneficios', 'condiciones', 'indicaciones'] },
       { title: 'Datos internos', fields: ['id', 'tipoBeneficioTexto', 'subvencionado'] },
     ],
@@ -53,14 +64,17 @@ export const BENEFICIOS: ResourceDef = {
     { id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' },
     { id: 'categoriaId', label: 'Categoría', type: 'select', lookup: 'categorias' },
     { id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' },
-    { id: 'situacion', label: 'Situación', type: 'select', options: [{ value: 'por-vencer', label: 'Vence en 30 días' }, { value: 'vencida', label: 'Campaña vencida' }, { value: 'sin-canjes', label: 'Sin canjes en 30 días' }] },
+    { id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] },
+    { id: 'situacion', label: 'Situación', type: 'select', options: [{ value: 'programada', label: 'Programada' }, { value: 'vigente', label: 'Vigente' }, { value: 'por-vencer', label: 'Por vencer: 30 días o menos' }, { value: 'vencida', label: 'Vencida' }, { value: 'sin-canjes', label: 'Sin canjes en 30 días' }] },
   ],
   downloads: [
     { id: 'precargado', label: 'Descargar cupones precargados', path: r => `/beneficios/descargar-excel-precargado/${r.id}`, when: r => r['precargado'] === true },
     { id: 'reutilizables', label: 'Descargar cupones reutilizables', path: r => `/beneficios/descargar-excel-reutilizables/${r.id}`, when: r => r['reutilizable'] === true },
   ],
+  uploads: [{ module: 'imagenes', label: 'Cargar imágenes' }],
   form: {
     page: true,
+    duplicate: { clear: ['inicioCampania', 'finCampania'], note: 'Elige las fechas de la nueva campaña y revisa el resto. Los cupones ya cargados no se copian.' },
     sections: [
       { title: 'Información general', step: 'Información', fields: [
         { id: 'titulo', label: 'Título', type: 'text', required: true, maxLength: 80, wide: true },

@@ -43,7 +43,7 @@ test('abrir un registro muestra su detalle y desde ahí se edita', async ({ page
   await page.getByRole('button', { name: 'Ver detalle de banner Cuida tu auto' }).click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByRole('heading', { name: 'Cuida tu auto' })).toBeVisible();
-  await expect(page).toHaveURL(/banners$/);
+  await expect(page).toHaveURL(/banners\?ficha=3$/);
   await panel.getByRole('link', { name: 'Editar banner' }).click();
   await expect(page).toHaveURL(/banners\/3$/);
   await expect(page.getByRole('dialog', { name: 'Editar banner' }).getByRole('textbox', { name: /^Nombre/ })).toHaveValue('Cuida tu auto');
@@ -155,7 +155,7 @@ test('estados: vacío y error con reintento', async ({ page, problems }) => {
 });
 test('quitar un permiso cambia el menú de ese rol', async ({ page }) => {
   await login(page, 'Administrador', '/seguridad/roles/2');
-  await page.getByRole('switch', { name: /Marcas/ }).click();
+  await page.getByRole('main').getByRole('button', { name: /^Beneficios/ }).click(); await page.getByRole('switch', { name: /Marcas/ }).click();
   await page.getByRole('button', { name: 'Guardar cambios' }).click();
   await expect(page).toHaveURL(/seguridad\/roles(\?.*)?$/);
   await page.getByRole('button', { name: /Alex Rivas/ }).click(); await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
@@ -169,7 +169,7 @@ test('comparar con el periodo anterior muestra la diferencia y se puede quitar',
   const compare = async () => { await period.click(); await page.getByText('Comparar con').click(); await page.getByRole('button', { name: 'Aplicar' }).click(); };
   await compare();
   await expect(line).toBeVisible();
-  const changes = page.locator('dl[aria-label="Totales del resultado"] dd span'); await expect(changes).toHaveCount(4);
+  const changes = page.getByRole('group', { name: 'Totales del resultado' }).locator('dd span'); await expect(changes).toHaveCount(4);
   await expect(changes.nth(1)).toHaveText(/^([+-]?\d+ % )?vs\. S\/\s[\d,.]+$/);
   await expect(page).toHaveURL(/comparar=si/);
   await page.reload(); await expect(line).toBeVisible();
@@ -200,7 +200,7 @@ test('Dashboard: los canjes se agrupan por categoría o catálogo', async ({ pag
 });
 test('Reporte: los totales siguen a los filtros y la barra ocupa una fila', async ({ page }) => {
   await login(page, 'Consulta', '/reportes/consumos');
-  const totals = page.locator('dl[aria-label="Totales del resultado"]'); await expect(totals.locator('dd')).toHaveCount(4);
+  const totals = page.getByRole('group', { name: 'Totales del resultado' }); await expect(totals.locator('dd')).toHaveCount(4);
   const before = await totals.innerText();
   await page.getByRole('searchbox').first().fill('masaje');
   await expect(page).toHaveURL(/q=masaje/); await expect(totals).not.toHaveText(before, { useInnerText: true });
@@ -281,4 +281,235 @@ test('al editar, el foco va al primer campo; los locales se distinguen por su ma
   await expect(page.getByText(/¿Desactivar «Arequipa Centro · .+»\?/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Desactivar local' }).click();
   await expect(page.getByText(/Se desactivó «Arequipa Centro · .+»/).first()).toBeVisible();
+});
+test('selección múltiple en la tabla: se conserva entre páginas, actúa y se vacía al filtrar', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/marcas?filas=10');
+  const box = (n: string) => page.getByRole('row', { name: new RegExp(n) }).getByRole('checkbox');
+  await box('Brasa Norte').click(); await box('Café Mirador').click();
+  await expect(page.getByRole('region', { name: /masivas|selección/i })).toContainText('2'); await expectAccessible(page);
+  await page.getByRole('button', { name: /siguiente/i }).click(); await box('Trattoria Lido').click();
+  const file = page.waitForEvent('download'); await page.getByRole('button', { name: 'Descargar', exact: true }).click(); await file;
+  await expect(page.getByText('Se descargó «3 marcas»').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Desactivar', exact: true }).click();
+  await expect(page.getByText('¿Desactivar 3 marcas?').first()).toBeVisible();
+  await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: 'Desactivar' }).click();
+  await expect(page.getByText('Se desactivaron 3 marcas').first()).toBeVisible();
+  await expect(page.getByRole('row', { name: /Trattoria Lido/ })).toContainText('Inactivo');
+  await expect(page.getByRole('button', { name: 'Activar', exact: true })).toHaveCount(0);
+  await box('Trattoria Lido').click(); await page.getByPlaceholder('Nombre de la marca').fill('spa');
+  await expect(page).toHaveURL(/q=spa/); await expect(page.getByRole('button', { name: 'Activar', exact: true })).toHaveCount(0);
+});
+test('selección múltiple en tarjetas: el modo se activa a pedido y Consulta solo descarga', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page, 'Consulta', '/beneficios/lista');
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Más acciones' }).click(); await page.getByRole('menuitem', { name: 'Seleccionar' }).click();
+  await page.getByRole('checkbox', { name: /Latte de cortesía/ }).click();
+  await expect(page.getByRole('button', { name: 'Descargar', exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: 'Desactivar', exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); await expectAccessible(page);
+  await page.getByRole('button', { name: 'Terminar' }).click(); await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Ver detalle de beneficio Latte/ })).toBeVisible();
+});
+test('relacionados: se abren en el mismo panel y se vuelve a la ficha anterior', async ({ page }) => {
+  await login(page, 'Administrador', '/seguridad/roles');
+  await page.getByRole('cell').getByRole('button', { name: 'Marketing', exact: true }).click();
+  const sheet = page.getByRole('dialog'); await sheet.getByRole('tab', { name: 'Relacionados' }).click();
+  await expect(sheet.getByRole('region', { name: 'Usuarios' }).getByRole('listitem')).toHaveCount(2); await expectAccessible(page);
+  await sheet.getByRole('link', { name: /Jael Montes/ }).click();
+  // Sigue en Roles: cambia la ficha, no el módulo.
+  await expect(page).toHaveURL(/seguridad\/roles\?ficha=2~usuarios\.4$/); await expect(sheet.getByRole('heading', { name: 'Jael Montes' })).toBeVisible(); await expect(page.locator('h1')).toHaveText('Roles y permisos');
+  await expect(sheet.locator('[data-sheet]')).toBeFocused(); await expectAccessible(page);
+  await sheet.getByRole('button', { name: 'Volver a Marketing' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Marketing' })).toBeVisible(); await expect(sheet.getByRole('tab', { name: 'Relacionados' })).toHaveAttribute('aria-selected', 'true');
+  await sheet.getByRole('link', { name: /Jael Montes/ }).click(); await expect(sheet.getByRole('heading', { name: 'Jael Montes' })).toBeVisible();
+  await page.goBack(); await expect(sheet.getByRole('heading', { name: 'Marketing' })).toBeVisible();
+  await sheet.getByRole('link', { name: 'Ver todo: Usuarios' }).click();
+  await expect(page).toHaveURL(/usuarios\?f\.rolId=2/); await expect(page.getByText('2 de 4 usuarios').first()).toBeVisible(); await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+test('una ficha apilada se recupera al recargar y se cierra completa', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/marcas?ficha=4~locales.10');
+  const sheet = page.getByRole('dialog'); await expect(sheet.getByRole('button', { name: 'Volver' })).toBeVisible(); await expect(sheet.getByRole('link', { name: 'Ir a Locales' })).toBeVisible();
+  await sheet.getByRole('button', { name: /^Cerrar/ }).click(); await expect(sheet).toHaveCount(0); await expect(page).toHaveURL(/marcas$/);
+});
+test('celdas juntas con enlaces: marca del local, cantidades y filtro por participante', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/marcas');
+  await page.getByRole('link', { name: 'Locales: ver 4', exact: true }).first().click();
+  await expect(page).toHaveURL(/locales\?f\.marcaId=/); await expect(page.getByText(/^4 de 33 locales/).first()).toBeVisible();
+  await page.getByRole('cell').getByRole('link').first().click(); await expect(page.getByRole('dialog').getByText('Detalle de marca')).toBeVisible(); await expect(page).toHaveURL(/locales\?.*ficha=marcas\./);
+  await page.goto('/reportes/beneficios-canjeados?f.participanteId=1'); await expect(page.getByText(/^Participante: \D/).first()).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Participante' })).toBeVisible(); await expectAccessible(page);
+});
+test('Consulta no ve enlaces a módulos que no puede abrir', async ({ page }) => {
+  await login(page, 'Consulta', '/beneficios/marcas?ficha=4');
+  const sheet = page.getByRole('dialog'); await sheet.getByRole('tab', { name: 'Relacionados' }).click();
+  await expect(sheet.getByRole('region', { name: 'Locales' })).toBeVisible(); await expect(page.getByRole('link', { name: /Seguridad|Roles/ })).toHaveCount(0);
+});
+test('pedir la búsqueda antes de que termine de cargar no pierde el clic', async ({ page }) => {
+  // Un navegador que nunca llega a estar libre.
+  await page.addInitScript(() => { window.requestIdleCallback = () => 0; });
+  await login(page, 'Administrador', '/dashboard');
+  await page.getByRole('button', { name: /^Buscar/ }).click(); await expect(page.getByRole('combobox', { name: /buscar|búsqueda/i })).toBeFocused();
+});
+test('desactivar una marca avisa lo que depende de ella y permite incluirlo', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/marcas');
+  const off = async () => { await page.getByRole('button', { name: 'Acciones de marca Café Mirador' }).click(); await page.getByRole('menuitem', { name: 'Desactivar' }).click(); };
+  await off(); const ask = page.getByRole('alertdialog');
+  const also = ask.getByRole('checkbox', { name: 'Desactivar también 3 beneficios' }); await expect(also).not.toBeChecked(); await expectAccessible(page);
+  await ask.getByRole('button', { name: 'Cancelar' }).click(); await expect(ask).toHaveCount(0);
+  await off(); await also.click(); await ask.getByRole('button', { name: 'Desactivar marca' }).click();
+  await expect(page.getByText('También: 3 beneficios.').first()).toBeVisible();
+  await page.goto('/beneficios/lista?q=mirador&vista=tabla'); await expect(page.getByRole('row').filter({ hasText: 'Inactivo' })).toHaveCount(3);
+});
+test('se encuentra a un participante por su documento y un canje por su cupón', async ({ page }) => {
+  await login(page, 'Administrador', '/participantes/lista?q=00000240');
+  await expect(page.getByText('1 de 240 participantes').first()).toBeVisible();
+  await page.goto('/dashboard'); await expect(page.locator('h1')).toBeVisible(); await page.keyboard.press('Control+k');
+  const box = page.getByRole('combobox', { name: /buscar|búsqueda/i }); await box.fill('00000240'); await expect(page.getByRole('option', { name: /Participantes/ })).toBeVisible();
+  await box.fill('CUP-000300'); await page.getByRole('option', { name: /Canjes · CUP-000300/ }).click();
+  await expect(page).toHaveURL(/reportes\/canjes\?ficha=300/); await expect(page.getByRole('dialog').getByText('CUP-000300')).toBeVisible();
+});
+test('Ctrl K funciona aunque el buscador aún no haya cargado', async ({ page }) => {
+  await page.addInitScript(() => { window.requestIdleCallback = () => 0; });
+  await login(page, 'Administrador', '/dashboard'); await page.keyboard.press('Control+k');
+  await expect(page.getByRole('combobox', { name: /buscar|búsqueda/i })).toBeFocused();
+});
+test('recargar a mitad de un alta avisa y recupera lo escrito', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/lista/registrar');
+  const asked: string[] = []; page.on('dialog', d => { asked.push(d.type()); void d.accept(); });
+  const title = page.getByRole('textbox', { name: /^Título/ }); await title.click(); await page.keyboard.type('Promo de verano');
+  await page.reload(); expect(asked).toEqual(['beforeunload']);
+  await expect(title).toHaveValue('Promo de verano'); await expect(page.getByText('Recuperamos lo que habías escrito')).toBeVisible(); await expectAccessible(page);
+  await page.getByRole('button', { name: 'Descartar y empezar de nuevo' }).click(); await expect(title).toHaveValue(''); await expect(page.getByText('Recuperamos lo que habías escrito')).toHaveCount(0);
+  await title.fill('Otra'); await page.getByRole('button', { name: 'Cancelar' }).click(); await page.getByRole('button', { name: 'Salir sin guardar' }).click(); await expect(page).toHaveURL(/lista$/);
+  await page.getByRole('link', { name: 'Nuevo beneficio' }).click(); await expect(title).toHaveValue('');
+});
+test('el listado recuerda columnas y vista', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/marcas');
+  const id = page.getByRole('columnheader', { name: 'ID', exact: true }); const nav = page.getByRole('navigation').first();
+  const toggleId = async () => { await page.getByRole('button', { name: /^Columnas/ }).click(); await page.getByRole('checkbox', { name: 'ID', exact: true }).click(); await page.keyboard.press('Escape'); };
+  await toggleId(); await expect(id).toBeVisible();
+  await expect(page.getByRole('main').getByRole('radiogroup')).toHaveCount(1); // solo la vista: las filas tienen una sola altura
+  await page.getByRole('button', { name: 'Columnas' }).click(); await expect(page.getByRole('dialog', { name: 'Columnas visibles' }).getByRole('radio')).toHaveCount(0); await expectAccessible(page); await page.keyboard.press('Escape');
+  await nav.getByRole('link', { name: 'Locales', exact: true }).click(); await expect(page.locator('h1')).toHaveText('Locales'); await expect(id).toHaveCount(0);
+  await nav.getByRole('link', { name: 'Marcas', exact: true }).click(); await expect(id).toBeVisible();
+  await toggleId(); await expect(id).toHaveCount(0); await page.reload(); await expect(page.getByRole('columnheader', { name: /^Marca/ })).toBeVisible(); await expect(id).toHaveCount(0);
+  await page.getByRole('radio', { name: /tarjetas/i }).click(); await page.goto('/beneficios/marcas'); await expect(page.locator('main zc-card').first()).toBeVisible();
+});
+for (const width of [1360, 375]) test(`volver de editar regresa al mismo registro, ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await login(page, 'Administrador', '/beneficios/lista');
+  if (width < 768) await page.getByRole('button', { name: /^Cargar .*más/ }).click();
+  const card = page.getByRole('button', { name: /^Ver detalle de beneficio/ }).nth(width < 768 ? 25 : 20); const name = (await card.getAttribute('aria-label'))!;
+  await page.getByRole('button', { name: name.replace('Ver detalle', 'Acciones') }).click(); await page.getByRole('menuitem', { name: 'Editar beneficio' }).click();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  const back = page.getByRole('button', { name, exact: true }); await expect(back).toBeInViewport(); await expect(back).toBeFocused();
+});
+test('los reportes muestran el nombre del participante', async ({ page }) => {
+  await login(page, 'Administrador', '/reportes/consumos');
+  for (const u of ['consumos', 'canjes', 'beneficios-visitados', 'beneficios-canjeados']) {
+    await page.goto('/reportes/' + u); await expect(page.getByRole('columnheader', { name: /^Participante/ })).toHaveCount(1);
+    await expect(page.getByRole('row').nth(1).getByRole('link', { name: /^\p{Lu}\p{L}+ \p{Lu}\p{L}+$/u }).last()).toBeVisible();
+  }
+});
+test('cada beneficio dice en qué momento está su campaña y se puede filtrar', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/lista?vista=tabla&f.situacion=programada');
+  await expect(page.getByText('1 de 26 beneficios').first()).toBeVisible(); await expect(page.getByRole('row').nth(1)).toContainText('Programada');
+  await page.goto('/beneficios/lista?f.situacion=vencida'); await expect(page.locator('main zc-card').first()).toContainText(/Vencida.*Hasta/s); await expectAccessible(page);
+  await page.goto('/beneficios/lista?f.estado=0&vista=tabla'); await expect(page.getByRole('row').nth(1)).toContainText('Inactivo');
+});
+for (const width of [1360, 375]) test(`duplicar un beneficio solo pide las fechas nuevas, ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await login(page, 'Administrador', '/beneficios/lista?q=latte');
+  await page.getByRole('button', { name: /^Acciones de beneficio Latte/ }).click(); await page.getByRole('menuitem', { name: 'Duplicar beneficio' }).click();
+  await expect(page.locator('h1')).toHaveText('Duplicar beneficio'); await expect(page.getByText('Copia de «Latte de cortesía»')).toBeVisible(); await expectAccessible(page);
+  await page.getByRole('button', { name: 'Registrar beneficio' }).click();
+  await expect(page.getByRole('link', { name: /^Elige «/ })).toHaveCount(2);
+  const start = page.getByRole('textbox', { name: /^Inicio de campaña/ }).or(page.getByRole('combobox', { name: /^Inicio de campaña/ })); const end = page.getByRole('textbox', { name: /^Fin de campaña/ }).or(page.getByRole('combobox', { name: /^Fin de campaña/ }));
+  await start.fill('01/03/2030'); await start.press('Tab'); await end.fill('30/04/2030'); await end.press('Tab');
+  await page.getByRole('button', { name: 'Registrar beneficio' }).click();
+  await expect(page).toHaveURL(/lista\?q=latte$/); await expect(page.getByText('2 de 27 beneficios').first()).toBeVisible();
+  await expect(page.locator('main zc-card').filter({ hasText: 'Programada' }).locator('img').first()).toBeVisible();
+});
+test('Consulta no puede duplicar', async ({ page }) => {
+  await login(page, 'Consulta', '/beneficios/lista?q=latte'); await page.getByRole('button', { name: /^Acciones de beneficio Latte/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Ver detalle' })).toBeVisible(); await expect(page.getByRole('menuitem', { name: 'Duplicar beneficio' })).toHaveCount(0);
+});
+test('Canjes: cambiar de vista conserva los filtros y la opción del menú', async ({ page }) => {
+  await login(page, 'Administrador', '/reportes/canjes?f.marcaId=5&q=cup'); const views = page.getByRole('navigation', { name: 'Vistas de Canjes' });
+  const count = page.getByText(/^\d+ de \d+ registros$/).first(); const text = await count.innerText();
+  for (const [name, url, column] of [['Montos', /consumos\?/, 'Total a pagar'], ['Participantes', /beneficios-canjeados\?/, 'VIN'], ['Cupones', /reportes\/canjes\?/, 'Monto del cupón']] as const) {
+    await views.getByRole('link', { name }).click(); await expect(page).toHaveURL(url); await expect(page).toHaveURL(/f\.marcaId=5/); await expect(page).toHaveURL(/q=cup/);
+    await expect(h1(page)).toHaveText('Canjes'); await expect(views.locator('[aria-current=page]')).toHaveText(name); await expect(page.getByRole('columnheader', { name: column })).toHaveCount(1); await expect(count).toHaveText(text);
+    await expect(page.getByRole('navigation', { name: /principal/i }).getByRole('link', { name: 'Canjes', exact: true })).toHaveAttribute('aria-current', 'page');
+  }
+  await expectAccessible(page);
+});
+test('el menú tiene una opción por sección y las cargas se abren desde su listado', async ({ page }) => {
+  await login(page, 'Administrador', '/participantes/lista'); const nav = page.getByRole('navigation', { name: /principal/i });
+  for (const g of ['Beneficios', 'Cupones', 'Contenidos', 'Reportes', 'Seguridad']) await nav.getByRole('button', { name: g, exact: true }).click();
+  await expect(nav.getByRole('link')).toHaveCount(20); // Dashboard y 19 opciones
+  await page.getByRole('link', { name: 'Importar Excel' }).click(); await expect(h1(page)).toHaveText('Importar participantes'); await expect(nav.getByRole('link', { name: 'Participantes', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.goto('/beneficios/lista'); await page.getByRole('button', { name: 'Importar' }).click(); await page.getByRole('menuitem', { name: 'Cargar imágenes' }).click();
+  await expect(h1(page)).toHaveText('Carga de imágenes'); await expect(page).toHaveURL(/beneficios\/lista\/imagenes$/);
+  for (const [old, now] of [['/beneficios/carga-imagenes', /lista\/imagenes$/], ['/participantes/importar', /participantes\/lista\/importar$/]] as const) { await page.goto(old); await expect(page).toHaveURL(now); }
+  await page.getByRole('button', { name: /^Buscar/ }).first().click(); await page.getByRole('combobox', { name: /buscar|búsqueda/i }).fill('montos'); await page.getByRole('option', { name: /Canjes: montos/ }).click(); await expect(page).toHaveURL(/reportes\/consumos/);
+});
+test('Consulta no ve las cargas', async ({ page }) => {
+  await login(page, 'Consulta', '/participantes/lista'); await expect(page.getByText('240 participantes').first()).toBeVisible(); await expect(page.getByRole('link', { name: 'Importar Excel' })).toHaveCount(0);
+  await page.goto('/participantes/importar'); await expect(page.getByText('No tienes acceso a esta página')).toBeVisible();
+});
+test('móvil: las acciones secundarias van junto al título y los totales en una fila', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 760 }); await login(page, 'Administrador', '/reportes/canjes');
+  const y = async (l: ReturnType<typeof page.locator>) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };
+  const near = async (name: string) => expect(Math.abs((await y(page.getByRole('main').getByRole('button', { name, exact: true }))) - (await y(h1(page))))).toBeLessThan(24);
+  await expect(page.locator('main zc-card').first()).toBeVisible(); await near('Descargar Excel');
+  const totals = page.getByRole('group', { name: 'Totales del resultado' }); expect((await totals.boundingBox())!.height).toBeLessThan(90);
+  expect((await page.locator('main zc-card').first().boundingBox())!.y).toBeLessThan(460); await expectAccessible(page);
+  await page.goto('/beneficios/precarga-cupones'); await expect(page.locator('main zc-card').first()).toBeVisible(); await near('Más acciones');
+  await page.goto('/seguridad/menus'); await expect(page.locator('main zc-card').first()).toBeVisible(); await near('Más acciones');
+});
+test('el orden inicial se entiende y se puede invertir', async ({ page }) => {
+  await login(page, 'Administrador', '/seguridad/roles'); await expect(page.getByRole('button', { name: 'Ordenar por: Primeros agregados' })).toBeVisible();
+  const first = page.locator('tbody tr').first(); await expect(first).toContainText('Administrador');
+  await page.getByRole('button', { name: /^Ordenar por/ }).click(); await page.getByRole('menuitem', { name: 'Últimos agregados' }).or(page.getByRole('menuitemradio', { name: 'Últimos agregados' })).click();
+  await expect(page).toHaveURL(/orden=-id/); await expect(first).not.toContainText('Administrador');
+});
+test('permisos: cada sección se resume, y los atajos cambian todos sus módulos y se guardan', async ({ page }) => {
+  await login(page, 'Administrador', '/seguridad/roles/2'); const main = page.getByRole('main');
+  const contents = main.getByRole('button', { name: /^Contenidos/ }); await expect(contents).toContainText('2 de 2 · Acceso completo'); await expect(page.locator('[inert]').getByRole('switch', { includeHidden: true })).toHaveCount(23);
+  await contents.click(); const quick = page.getByRole('group', { name: 'Acceso rápido a Contenidos' }); await expect(quick.getByRole('button', { name: 'Todo' })).toHaveAttribute('aria-pressed', 'true');
+  await quick.getByRole('button', { name: 'Solo ver' }).click(); await expect(contents).toContainText('2 de 2 · Solo ver'); await expectAccessible(page);
+  await page.getByRole('switch', { name: /Banners/ }).click(); await expect(contents).toContainText('1 de 2 con acceso'); await expect(quick.locator('[aria-pressed=true]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Guardar cambios' }).click(); await expect(page).toHaveURL(/seguridad\/roles(\?.*)?$/);
+  await page.goto('/seguridad/roles/2'); await expect(contents).toContainText('1 de 2 con acceso');
+});
+test('editar un beneficio tiene índice y marca la sección elegida', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 800 }); await login(page, 'Administrador', '/beneficios/lista/1');
+  const index = page.getByRole('navigation', { name: 'Secciones' }); await expect(index.getByRole('link')).toHaveCount(6);
+  await index.getByRole('link', { name: 'Canje' }).click(); await expect(page.getByRole('heading', { name: 'Canje', exact: true })).toBeFocused();
+  await page.waitForTimeout(700); await expect(index.getByRole('link', { name: 'Canje' })).toHaveAttribute('aria-current', 'location'); await expectAccessible(page);
+  await page.goto('/beneficios/lista/registrar'); await expect(h1(page)).toBeVisible(); await expect(index).toHaveCount(0);
+});
+test('la búsqueda ofrece acciones según el rol y orienta si no hay coincidencias', async ({ page }) => {
+  await login(page, 'Administrador', '/dashboard'); const box = page.getByRole('combobox', { name: /buscar|búsqueda/i });
+  await page.getByRole('button', { name: /^Buscar/ }).first().click(); await box.fill('zzzz'); await expect(page.getByText(/^Sin coincidencias\. Prueba con/)).toBeVisible(); // sin revisión de accesibilidad: falla propia de zc-command-palette, punto 22 de docs/SISTEMA-DISENO.md
+  await box.fill('importar marcas'); await page.getByRole('option', { name: /Importar marcas/ }).click(); await expect(page).toHaveURL(/marcas\/importar$/);
+  await page.keyboard.press('Control+k'); await box.fill('nuevo beneficio'); await page.getByRole('option', { name: /Nuevo beneficio/ }).click(); await expect(page).toHaveURL(/lista\/registrar$/);
+});
+test('la búsqueda no ofrece crear a quien solo consulta', async ({ page }) => {
+  await login(page, 'Consulta', '/dashboard'); await page.getByRole('button', { name: /^Buscar/ }).first().click(); const box = page.getByRole('combobox', { name: /buscar|búsqueda/i });
+  await box.fill('beneficio'); await expect(page.getByRole('option', { name: /^Beneficios/ }).first()).toBeVisible(); await expect(page.getByRole('option', { name: /Nuevo|Importar/ })).toHaveCount(0);
+});
+test('Dashboard en móvil: los avisos van primero y el ranking muestra 5', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 }); await login(page, 'Administrador', '/dashboard');
+  const y = async (name: string) => (await page.getByRole('region', { name }).boundingBox())!.y;
+  await expect(page.getByRole('link', { name: /campañas? terminan?/ })).toBeVisible(); expect(await y('Requiere tu atención')).toBeLessThan(await y('Indicadores del mes'));
+  const items = page.locator('#ranking > li'); await expect(items).toHaveCount(5); const more = page.getByRole('button', { name: 'Ver los 10' });
+  await more.click(); await expect(items).toHaveCount(10); await page.getByRole('button', { name: 'Ver solo 5' }).click(); await expect(items).toHaveCount(5); await expectAccessible(page);
+});
+test('tarjetas con imagen: estado y dato principal van sobre ella y toda la tarjeta sigue abriendo la ficha', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/lista?q=latte'); const card = page.locator('main zc-card').first(); const image = card.locator('app-image').first();
+  await expect(card.getByText('Activo', { exact: true })).toBeVisible(); const i = (await image.boundingBox())!;
+  for (const text of ['Activo', 'Regalo']) { const b = (await card.getByText(text, { exact: true }).boundingBox())!; expect(b.y).toBeGreaterThan(i.y); expect(b.y + b.height).toBeLessThan(i.y + i.height / 3); }
+  await page.emulateMedia({ colorScheme: 'dark' }); await expect(card.locator('span:has(> app-status)')).toHaveCSS('background-color', /^rgb\(/); // sin transparencia
+  await expectAccessible(page); const a = (await card.getByText('Activo', { exact: true }).boundingBox())!;
+  await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2); await expect(page.getByRole('dialog', { name: /Latte de cortesía/ })).toBeVisible();
 });

@@ -19,12 +19,12 @@ zc-filter-bar input[type="search"]::-webkit-search-cancel-button {
 }
 zc-filter-bar input[type="search"]::-webkit-search-cancel-button:hover { color: var(--color-fg); }
 
-/* Vista tabla: orden, columnas, densidad y cambio de vista en una sola fila, en vez de dos barras apiladas. */
+/* Vista tabla: orden, columnas y cambio de vista en una sola fila, en vez de dos barras apiladas. */
 zc-data-view:has(> zc-data-table) { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; }
 zc-data-view:has(> zc-data-table) > div:first-child { grid-area: 1 / 2; }
 zc-data-view > zc-data-table { display: contents; }
 zc-data-view > zc-data-table > * { grid-column: 1 / -1; }
 zc-data-view > zc-data-table > div:first-child { grid-area: 1 / 1; }
 
-/* Menú «Columnas»: con muchas columnas se desplaza por dentro, sin salirse de la pantalla. */
-zc-panel[role="dialog"] > div:has(> [role="group"] > zc-checkbox) { display: block; overscroll-behavior: contain; max-height: min(22.5rem, 45dvh); overflow-y: auto; }
+/* Las filas tienen una sola altura: se quita el selector de densidad de la tabla, que no se puede apagar. */
+zc-data-view > zc-data-table > div:first-child > [role="radiogroup"] { display: none; }

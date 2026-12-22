@@ -10,7 +10,11 @@ export interface AppModule {
   /** Ruta de la pantalla cuando el prefijo también lo comparten otros módulos (/beneficios y /beneficios/marcas). */
   ruta?: string;
   grupo: string;
+  /** Módulo desde cuya pantalla se llega a este: si la persona ve aquel en el menú, este no ocupa una opción. Conserva su URL y sus permisos. */
+  dentroDe?: string;
   nombre: string;
+  /** «Nuevo beneficio»: lo ofrece la búsqueda global a quien puede crear. */
+  alta?: string;
   icon: IconName;
   activeIcon?: IconName;
   /** Acciones que existen en el módulo: lo que se puede conceder a un rol. */
@@ -38,33 +42,34 @@ const REPORT: readonly Action[] = ['ver', 'exportar'];
  * El menú que ve cada persona lo entrega el servidor según su rol. Dashboard no está: entra cualquier persona con sesión.
  */
 export const MODULES: readonly AppModule[] = [
-  { id: 'beneficios', path: '/beneficios', ruta: '/beneficios/lista', grupo: G.ben, nombre: 'Beneficios', icon: 's:gift', activeIcon: 's:gift-bold', acciones: ALL },
-  { id: 'categorias', path: '/beneficios/categorias', grupo: G.ben, nombre: 'Categorías', icon: 's:tag', acciones: ALL },
-  { id: 'marcas', path: '/beneficios/marcas', grupo: G.ben, nombre: 'Marcas', icon: 's:shop-2', acciones: ALL },
-  { id: 'locales', path: '/beneficios/locales', grupo: G.ben, nombre: 'Locales', icon: 's:map-point', acciones: ALL },
-  { id: 'catalogos', path: '/administracion/catalogos', grupo: G.ben, nombre: 'Catálogos', icon: 's:layers', acciones: CRUD },
-  { id: 'imagenes', path: '/beneficios/carga-imagenes', grupo: G.ben, nombre: 'Carga de imágenes', icon: 's:cloud-upload', acciones: ['ver', 'importar'] },
+  { id: 'beneficios', path: '/beneficios', ruta: '/beneficios/lista', grupo: G.ben, nombre: 'Beneficios', alta: 'Nuevo beneficio', icon: 's:gift', activeIcon: 's:gift-bold', acciones: ALL },
+  { id: 'categorias', path: '/beneficios/categorias', grupo: G.ben, nombre: 'Categorías', alta: 'Nueva categoría', icon: 's:tag', acciones: ALL },
+  { id: 'marcas', path: '/beneficios/marcas', grupo: G.ben, nombre: 'Marcas', alta: 'Nueva marca', icon: 's:shop-2', acciones: ALL },
+  { id: 'locales', path: '/beneficios/locales', grupo: G.ben, nombre: 'Locales', alta: 'Nuevo local', icon: 's:map-point', acciones: ALL },
+  { id: 'catalogos', path: '/administracion/catalogos', grupo: G.ben, nombre: 'Catálogos', alta: 'Nuevo catálogo', icon: 's:layers', acciones: CRUD },
+  { id: 'imagenes', path: '/beneficios/carga-imagenes', ruta: '/beneficios/lista/imagenes', dentroDe: 'beneficios', grupo: G.ben, nombre: 'Carga de imágenes', icon: 's:cloud-upload', acciones: ['ver', 'importar'] },
 
   { id: 'reutilizables', path: '/beneficios/beneficios-reutilizables', grupo: G.cup, nombre: 'Cupones reutilizables', icon: 's:refresh', acciones: ['ver', 'importar', 'exportar'] },
-  { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.cup, nombre: 'Precarga de cupones', icon: 's:ticket', acciones: ['ver', 'importar', 'exportar'] },
+  { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.cup, nombre: 'Cupones de un solo uso', icon: 's:ticket', acciones: ['ver', 'importar', 'exportar'] },
 
-  { id: 'banners', path: '/administracion/banners', grupo: G.con, nombre: 'Banners', icon: 's:gallery', acciones: CRUD },
-  { id: 'eventos', path: '/beneficios/eventos', grupo: G.con, nombre: 'Eventos', icon: 's:calendar', acciones: ALL },
+  { id: 'banners', path: '/administracion/banners', grupo: G.con, nombre: 'Banners', alta: 'Nuevo banner', icon: 's:gallery', acciones: CRUD },
+  { id: 'eventos', path: '/beneficios/eventos', grupo: G.con, nombre: 'Eventos', alta: 'Nuevo evento', icon: 's:calendar', acciones: ALL },
 
   { id: 'participantes', path: '/participantes', ruta: '/participantes/lista', grupo: G.par, nombre: 'Participantes', icon: 's:users-group-rounded', acciones: ['ver', 'editar'] },
-  { id: 'participantes-carga', path: '/participantes/importar', grupo: G.par, nombre: 'Carga de participantes', icon: 's:upload-minimalistic', acciones: ['ver', 'importar'] },
-  { id: 'vin', path: '/administracion/vin', grupo: G.par, nombre: 'VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
+  { id: 'participantes-carga', path: '/participantes/importar', ruta: '/participantes/lista/importar', dentroDe: 'participantes', grupo: G.par, nombre: 'Carga de participantes', icon: 's:upload-minimalistic', acciones: ['ver', 'importar'] },
+  { id: 'vin', path: '/administracion/vin', grupo: G.par, nombre: 'VIN', alta: 'Nuevo VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
 
-  { id: 'reporte-participantes', path: '/reportes/participantes', grupo: G.rep, nombre: 'Participantes', icon: 's:user-check', acciones: REPORT },
-  { id: 'reporte-consumos', path: '/reportes/consumos', grupo: G.rep, nombre: 'Consumos', icon: 's:bill-list', acciones: REPORT },
+  { id: 'reporte-participantes', path: '/reportes/participantes', grupo: G.rep, nombre: 'Registros', icon: 's:user-check', acciones: REPORT },
+  // Tres vistas de una misma pantalla. Cada una tiene su permiso: se puede mostrar los cupones sin los montos.
   { id: 'reporte-canjes', path: '/reportes/canjes', grupo: G.rep, nombre: 'Canjes', icon: 's:ticket-sale', acciones: REPORT },
+  { id: 'reporte-consumos', path: '/reportes/consumos', dentroDe: 'reporte-canjes', grupo: G.rep, nombre: 'Canjes: montos', icon: 's:bill-list', acciones: REPORT },
+  { id: 'reporte-canjeados', path: '/reportes/beneficios-canjeados', dentroDe: 'reporte-canjes', grupo: G.rep, nombre: 'Canjes: participantes', icon: 's:check-circle', acciones: REPORT },
   { id: 'reporte-visitados', path: '/reportes/beneficios-visitados', grupo: G.rep, nombre: 'Beneficios visitados', icon: 's:eye', acciones: REPORT },
-  { id: 'reporte-canjeados', path: '/reportes/beneficios-canjeados', grupo: G.rep, nombre: 'Beneficios canjeados', icon: 's:check-circle', acciones: REPORT },
   { id: 'reporte-intentos', path: '/reportes/intentos', grupo: G.rep, nombre: 'Intentos de ingreso', icon: 's:shield-warning', acciones: REPORT },
   { id: 'reporte-visitas', path: '/reportes/visitas', grupo: G.rep, nombre: 'Visitas', icon: 's:chart-2', acciones: REPORT },
 
-  { id: 'usuarios', path: '/seguridad/usuarios', grupo: G.seg, nombre: 'Usuarios', icon: 's:user-rounded', acciones: CRUD },
-  { id: 'roles', path: '/seguridad/roles', grupo: G.seg, nombre: 'Roles y permisos', icon: 's:shield-keyhole', acciones: CRUD },
+  { id: 'usuarios', path: '/seguridad/usuarios', grupo: G.seg, nombre: 'Usuarios', alta: 'Nuevo usuario', icon: 's:user-rounded', acciones: CRUD },
+  { id: 'roles', path: '/seguridad/roles', grupo: G.seg, nombre: 'Roles y permisos', alta: 'Nuevo rol', icon: 's:shield-keyhole', acciones: CRUD },
   { id: 'menus', path: '/seguridad/menus', grupo: G.seg, nombre: 'Menú', icon: 's:hamburger-menu', acciones: ['ver', 'editar'] },
 ];
 
@@ -75,8 +80,9 @@ export const MODULES: readonly AppModule[] = [
 export function moduleForUrl(url: string, modules: readonly AppModule[] = MODULES): AppModule | null {
   const path = '/' + url.split(/[?#]/)[0].split('/').filter(Boolean).join('/');
   let best: AppModule | null = null;
-  for (const m of modules) {
-    if ((path === m.path || path.startsWith(m.path + '/')) && (!best || m.path.length > best.path.length)) best = m;
+  let length = 0;
+  for (const m of modules) for (const p of [m.path, ...(m.ruta ? [m.ruta] : [])]) {
+    if ((path === p || path.startsWith(p + '/')) && p.length > length) { best = m; length = p.length; }
   }
   return best;
 }

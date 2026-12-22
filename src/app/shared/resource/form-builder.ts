@@ -53,12 +53,13 @@ export function initialValue(f: FieldDef): unknown {
 
 export type ResourceForm = FormGroup<Record<string, FormControl<unknown>>>;
 
-export function buildForm(def: ResourceDef, row: Row | null): ResourceForm {
+/** `editing`: la fila es la que se edita; si no, es de donde se copia y nada queda bloqueado. */
+export function buildForm(def: ResourceDef, row: Row | null, editing = !!row): ResourceForm {
   const controls: Record<string, FormControl<unknown>> = {};
   for (const f of formFields(def)) {
     const validators = [validatorOf(f)];
     if (f.type === 'date') validators.push(zcValidators.date());
-    controls[f.id] = new FormControl<unknown>({ value: row?.[f.id] ?? initialValue(f), disabled: !!(row && f.lockedOnEdit) }, { nonNullable: true, validators });
+    controls[f.id] = new FormControl<unknown>({ value: row?.[f.id] ?? initialValue(f), disabled: !!(editing && f.lockedOnEdit) }, { nonNullable: true, validators });
   }
   const form: ResourceForm = new FormGroup(controls);
   // Las reglas entre campos ponen el error en el campo que la persona debe corregir.

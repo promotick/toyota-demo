@@ -31,9 +31,11 @@ export class SessionService {
   moduleEnabled(id: string): boolean { return !this.off.has(id); }
 
   /** Menú lateral: lo que entrega el servidor para el rol, sin los módulos que este programa no usa. */
-  readonly menu = computed(() => (this.state()?.menu ?? [])
-    .map(g => ({ ...g, opciones: g.opciones.filter(o => this.moduleEnabled(o.id) && MODULES.some(m => m.id === o.id)) }))
-    .filter(g => g.opciones.length));
+  private readonly options = computed(() => (this.state()?.menu ?? []).map(g => ({ ...g, opciones: g.opciones.filter(o => this.moduleEnabled(o.id) && MODULES.some(m => m.id === o.id)) })));
+  private readonly inside = computed(() => { const all = new Set(this.options().flatMap(g => g.opciones.map(o => o.id))); return (id: string) => { const p = MODULES.find(m => m.id === id)?.dentroDe; return p && all.has(p) ? p : null; }; });
+  readonly menu = computed(() => this.options().map(g => ({ ...g, opciones: g.opciones.filter(o => !this.inside()(o.id)) })).filter(g => g.opciones.length));
+  /** Lo que la persona puede abrir y no ocupa una opción del menú, con el módulo desde el que se llega. */
+  readonly tucked = computed(() => this.options().flatMap(g => g.opciones.flatMap(o => { const dentroDe = this.inside()(o.id); return dentroDe ? [{ ...o, dentroDe }] : []; })));
 
   can(moduleId: string, action: Action = 'ver'): boolean {
     return this.moduleEnabled(moduleId) && (this.state()?.permisos[moduleId]?.includes(action) ?? false);

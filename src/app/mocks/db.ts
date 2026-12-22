@@ -5,7 +5,7 @@ import { ActivitySummary, ChangeAction, ChangeEntry, FieldChange } from '../shar
 import { DEMO_USERS } from './demo-users';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables } from './seed';
 
-const KEY = 'demo-db-v4';
+const KEY = 'demo-db-v7';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const year = (d?: string) => (d ? Number(d.slice(0, 4)) : null);
 const month = (d?: string) => (d ? MONTHS[Number(d.slice(5, 7)) - 1] : null);
@@ -19,7 +19,7 @@ export class DemoDb {
     this.today = todayIso(zone);
     const saved = this.load();
     const seed = seedTables(this.today);
-    this.events = seedEvents(seed, this.today);
+    this.events = seedEvents(seed, this.today, this.now().slice(11, 16));
     this.tables = saved ?? seed;
   }
   private load(): Tables | null {
@@ -42,7 +42,7 @@ export class DemoDb {
     const list = this.tables.historial.filter(h => h['tabla'] === tabla && h['registro'] === r.id).map(h => ({ id: h.id, fecha: String(h['fecha']), usuario: String(h['usuario']), accion: h['accion'] as ChangeAction, cambios: h['cambios'] as FieldChange[] }));
     // Los registros de muestra no pasaron por el panel: su alta sale de sus propias fechas.
     if (!list.some(h => h.accion === 'crear' || h.accion === 'importar')) {
-      const from = tabla === 'participantes' ? String(r['fechaRegistro']) : tabla === 'beneficios' ? addDays(String(r['inicioCampania']) < this.today ? String(r['inicioCampania']) : this.today, -7) : addDays(this.today, -280 + (r.id % 40));
+      const from = tabla === 'participantes' ? String(r['fechaRegistro']) : tabla === 'beneficios' ? (String(r['inicioCampania']) < this.today ? addDays(String(r['inicioCampania']), -7) : addDays(this.today, -60)) : addDays(this.today, -280 + (r.id % 40));
       list.push({ id: 0, fecha: `${from < this.today ? from : this.today}T07:00`, usuario: tabla === 'participantes' ? 'Registro en la plataforma' : tabla === 'menus' ? 'Sistema' : DEMO_USERS[0].nombre, accion: 'crear', cambios: [] });
     }
     return list.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id).slice(0, 50);
@@ -56,6 +56,12 @@ export class DemoDb {
       desde: this.events.visitas[0]?.fecha ?? this.today, visitas: v.length, canjes: c.length, descuento: this.cents(c.reduce((a, x) => a + this.discount(x), 0)),
       recientes: [...c.map(x => item('canje', x, x.cupon)), ...v.map(x => item('visita', x, x.dispositivo))].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 10),
     };
+  }
+
+  /** Lo que una persona cambió desde el panel, de lo más reciente a lo más antiguo. */
+  changesBy(usuario: string, canSee: (tabla: string) => boolean) {
+    return this.tables.historial.filter(h => h['usuario'] === usuario && canSee(String(h['tabla']))).sort((a, b) => String(b['fecha']).localeCompare(String(a['fecha'])) || b.id - a.id)
+      .map(h => ({ tabla: h['tabla'] as keyof Tables, registro: Number(h['registro']), accion: h['accion'] as ChangeAction, fecha: String(h['fecha']) }));
   }
 
   find(t: keyof Tables, id: unknown) { return this.tables[t].find(x => x.id === Number(id)); }
@@ -78,18 +84,18 @@ export class DemoDb {
     const t = this.tables; const count = (k: string, id: number) => t.beneficios.filter(b => b[k] === id).length;
     switch (module) {
       case 'catalogos': return t.catalogos.map(c => ({ ...c, beneficios: count('catalogoId', c.id) }));
-      case 'categorias': return t.categorias.map(c => ({ ...c, catalogos: (c['catalogoIds'] as number[]).map(i => this.name('catalogos', i)) }));
-      case 'marcas': return t.marcas.map(m => ({ ...m, conLogo: !!m['imagen'], beneficios: count('marcaId', m.id) }));
+      case 'categorias': return t.categorias.map(c => ({ ...c, catalogos: (c['catalogoIds'] as number[]).map(i => this.name('catalogos', i)), beneficios: count('categoriaId', c.id) }));
+      case 'marcas': return t.marcas.map(m => ({ ...m, conLogo: !!m['imagen'], beneficios: count('marcaId', m.id), locales: t.locales.filter(l => l['marcaId'] === m.id).length }));
       case 'locales': return t.locales.map(l => ({ ...l, marca: this.name('marcas', l['marcaId']) }));
       case 'vin': case 'banners': return t[module].map(x => ({ ...x, catalogo: this.name('catalogos', x['catalogoId']) }));
       case 'eventos': return t.eventos;
-      case 'beneficios': { const used = this.recentlyRedeemed(); return t.beneficios.map(b => ({ ...this.benefit(b), situacion: this.benefitStatus(b, used) })); }
+      case 'beneficios': { const used = this.recentlyRedeemed(); return t.beneficios.map(b => ({ ...this.benefit(b), campania: this.campaign(b), situacion: this.benefitStatus(b, used) })); }
       case 'reutilizables': return t.reutilizables.map(c => ({ ...c, disponibilidad: this.couponStatus(c), beneficio: this.name('beneficios', c['beneficioId'], 'titulo') }));
       case 'precarga': return t.precarga.map(c => ({ ...c, beneficio: this.name('beneficios', c['beneficioId'], 'titulo'), situacionTexto: ({ disponible: 'Disponible', canjeado: 'Canjeado', vencido: 'Vencido' } as Record<string, string>)[String(c['situacion'])] }));
       case 'participantes': case 'reporte-participantes': return this.participants();
       case 'usuarios': return t.usuarios.map(u => ({ id: u.id, nombre: u['nombre'], correo: u['correo'], rolId: u['rolId'], rol: this.name('roles', u['rolId']), estado: u['estado'], ultimoIngreso: u['ultimoIngreso'] }));
       case 'roles': return t.roles.map(r => ({ ...r, usuarios: t.usuarios.filter(u => u['rolId'] === r.id).length, modulos: Object.keys(r['permisos'] as object).length }));
-      case 'menus': return t.menus;
+      case 'menus': return t.menus.map(m => { const p = moduleById(String(m['modulo'])).dentroDe; return { ...m, dentroDe: p ? t.menus.find(x => x['modulo'] === p)?.['nombre'] : null }; });
       case 'reporte-consumos': return this.events.canjes.map((c, i) => this.redemption(c, i, true));
       case 'reporte-canjes': case 'reporte-canjeados': return this.events.canjes.map((c, i) => this.redemption(c, i, false));
       case 'reporte-visitados': return this.visited();
@@ -106,7 +112,7 @@ export class DemoDb {
       tipoCanjeTexto: TIPOS_CANJE.find(x => x.value === b['tipoCanje'])?.label ?? null, valor: b['tipoBeneficio'] === 'porcentaje' ? `${v} %` : b['tipoBeneficio'] === 'monto' ? `S/ ${Number(v).toFixed(2)}` : b['tipoBeneficio'] === '2x1' ? '2x1' : 'Regalo',
     };
   }
-  private who(v: Visit) { const p = this.find('participantes', v.p); return { documento: p?.['nroDocumento'], vin: p?.['vin'] ?? null, usuario: p?.['usuario'], nombres: p?.['nombres'], apellidos: p?.['apellidoPaterno'], email: p?.['email'], identificador: `P-${String(v.p).padStart(5, '0')}`, segmento: this.name('catalogos', p?.['catalogoId']), estadoTexto: p?.['estado'] ? 'Activo' : 'Inactivo' }; }
+  private who(v: Visit) { const p = this.find('participantes', v.p); return { participanteId: v.p, participante: p ? `${p['nombres']} ${p['apellidoPaterno']}` : null, documento: p?.['nroDocumento'], vin: p?.['vin'] ?? null, usuario: p?.['usuario'], nombres: p?.['nombres'], apellidos: p?.['apellidoPaterno'], email: p?.['email'], identificador: `P-${String(v.p).padStart(5, '0')}`, segmento: this.name('catalogos', p?.['catalogoId']), estadoTexto: p?.['estado'] ? 'Activo' : 'Inactivo' }; }
   private promo(id: number) { const b = this.find('beneficios', id); return { promocionId: id, promocion: b?.['titulo'], categoria: this.name('categorias', b?.['categoriaId']), marca: this.name('marcas', b?.['marcaId']), marcaId: b?.['marcaId'], subvencionado: !!b?.['subvencionado'] }; }
   private redemption(c: Redemption, i: number, spend: boolean): Rec {
     const b = this.find('beneficios', c.b); const v = Number(b?.['valorBeneficio'] ?? 0); const promo = this.promo(c.b);
@@ -129,10 +135,11 @@ export class DemoDb {
   private participants(): Rec[] {
     const last = <T extends Visit>(l: T[]) => { const m = new Map<number, { n: number; v: T }>(); for (const v of l) m.set(v.p, { n: (m.get(v.p)?.n ?? 0) + 1, v }); return m; };
     const vis = last(this.events.visitas); const red = last(this.events.canjes);
+    const vins = new Map(this.tables.vin.map(x => [x['vin'], x.id]));
     return this.tables.participantes.map(p => {
       const v = vis.get(p.id); const c = red.get(p.id); const pv = v && this.promo(v.v.b); const pc = c && this.promo(c.v.b); const f = p['fechaRegistro'] as string;
       return {
-        ...p, estadoTexto: p['estado'] ? 'Activo' : 'Inactivo', anioCrea: year(f), mesCrea: month(f), visitas: v?.n ?? 0, anioVisita: year(v?.v.fecha), mesVisita: month(v?.v.fecha), categoriaVisita: pv?.categoria ?? null, marcaVisita: pv?.marca ?? null,
+        ...p, catalogo: this.name('catalogos', p['catalogoId']), vinId: vins.get(p['vin']) ?? null, estadoTexto: p['estado'] ? 'Activo' : 'Inactivo', anioCrea: year(f), mesCrea: month(f), visitas: v?.n ?? 0, anioVisita: year(v?.v.fecha), mesVisita: month(v?.v.fecha), categoriaVisita: pv?.categoria ?? null, marcaVisita: pv?.marca ?? null,
         canjes: c?.n ?? 0, anioCanje: year(c?.v.fecha), mesCanje: month(c?.v.fecha), categoriaCanje: pc?.categoria ?? null, marcaCanje: pc?.marca ?? null,
       };
     });
@@ -140,9 +147,13 @@ export class DemoDb {
 
   // Las situaciones sirven al filtro del listado y a los avisos del Dashboard: el número del aviso es el del listado que abre.
   private recentlyRedeemed() { const from = addDays(this.today, -30); return new Set(this.events.canjes.filter(c => c.fecha > from).map(c => c.b)); }
+  private campaign(b: Rec) {
+    const end = b['finCampania'] as string;
+    return end < this.today ? 'vencida' : (b['inicioCampania'] as string) > this.today ? 'programada' : end <= addDays(this.today, 30) ? 'por-vencer' : 'vigente';
+  }
   private benefitStatus(b: Rec, used: Set<number>): string[] {
-    const end = b['finCampania'] as string; const start = b['inicioCampania'] as string; const live = !!b['estado'] && start <= this.today && end >= this.today;
-    return [...(end < this.today ? ['vencida'] : []), ...(live && end <= addDays(this.today, 30) ? ['por-vencer'] : []), ...(live && b['canjeable'] && !used.has(b.id) ? ['sin-canjes'] : [])];
+    const campaign = this.campaign(b); const live = !!b['estado'] && ['vigente', 'por-vencer'].includes(campaign);
+    return [campaign, ...(live && b['canjeable'] && !used.has(b.id) ? ['sin-canjes'] : [])];
   }
   private couponStatus(c: Rec) {
     const left = 1 - Number(c['usos']) / Number(c['limite']);
@@ -153,7 +164,7 @@ export class DemoDb {
     const count = (module: string, tipo: string, test: (r: Rec) => boolean) => ({ tipo, total: canSee(module) ? this.rows(module).filter(test).length : 0 });
     const is = (s: string) => (r: Rec) => (r['situacion'] as string[]).includes(s);
     return [
-      count('beneficios', 'campanias-por-vencer', is('por-vencer')), count('reutilizables', 'cupones-por-agotarse', r => r['disponibilidad'] === 'por-agotarse'),
+      count('beneficios', 'campanias-por-vencer', r => is('por-vencer')(r) && !!r['estado']), count('reutilizables', 'cupones-por-agotarse', r => r['disponibilidad'] === 'por-agotarse'),
       count('beneficios', 'beneficios-sin-canjes', is('sin-canjes')), count('marcas', 'marcas-sin-logo', r => !r['conLogo'] && !!r['estado']),
     ].filter(a => a.total);
   }

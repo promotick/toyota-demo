@@ -21,9 +21,12 @@ export const routes: Routes = [
       { path: 'cuenta', title: 'Mi cuenta', loadComponent: () => import('./features/cuenta/account.page').then(m => m.AccountPage) },
       { path: 'sin-acceso', title: 'Sin acceso', data: { kind: '403' }, loadComponent: system },
       { path: 'beneficios', pathMatch: 'full', redirectTo: 'beneficios/lista' },
+      // Direcciones del Admin anterior.
+      { path: 'beneficios/carga-imagenes', pathMatch: 'full', redirectTo: 'beneficios/lista/imagenes' },
+      { path: 'participantes/importar', pathMatch: 'full', redirectTo: 'participantes/lista/importar' },
       { path: 'participantes', pathMatch: 'full', redirectTo: 'participantes/lista' },
       {
-        path: 'beneficios/carga-imagenes', title: 'Carga de imágenes', canMatch: [moduleEnabled('imagenes')], canDeactivate: [unsavedChangesGuard],
+        path: 'beneficios/lista/imagenes', title: 'Carga de imágenes', canMatch: [moduleEnabled('imagenes')], canDeactivate: [unsavedChangesGuard],
         loadComponent: () => import('./features/beneficios/image-upload.page').then(m => m.ImageUploadPage),
       },
       { path: '', loadChildren: () => import('./features/domain.routes').then(m => m.DOMAIN_ROUTES) },

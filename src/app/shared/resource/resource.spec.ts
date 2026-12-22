@@ -1,3 +1,4 @@
+import { MODULES } from '../../core/access/modules';
 import { describe, expect, it } from 'vitest';
 import { moduleForUrl } from '../../core/access/modules';
 import { safeReturnUrl } from '../../core/auth/guards';
@@ -7,7 +8,8 @@ import { ALERTS, busiestDay, change, rate } from '../../features/dashboard/dashb
 import { BENEFICIOS } from '../../features/beneficios/beneficios.def';
 import { bodyProblems, buildForm, fieldProblem, isWebUrl, summaryLine } from './form-builder';
 import { FieldDef } from './resource.model';
-import { applyProgram, formFields, monthsAgo, parseQuery, parseRange, previousQuery, toExportParams, toQueryParams, variation } from './resource.util';
+import { applyProgram, formFields, monthsAgo, parseQuery, parseRange, previousQuery, sortChoices, toExportParams, toQueryParams, variation } from './resource.util';
+import { parseSheets, pushSheet, sheetsText } from './sheet-links';
 import toyota from '../../../../public/config/program.json';
 import ejemplo from '../../../../public/config/programs/ejemplo.json';
 
@@ -29,6 +31,35 @@ describe('definiciones de recursos', () => {
       for (const r of d.form?.rules ?? []) expect(ids).toContain(r.field);
     });
   }
+});
+
+describe('relaciones y celdas', () => {
+  const by = (m: string) => RESOURCES.find(x => x.module === m)!;
+  for (const d of RESOURCES.filter(x => x.columns.length)) it(`${d.module}: apuntan a módulos, filtros y columnas que existen`, () => {
+    const cols = d.columns.map(c => c.id);
+    for (const c of d.columns) {
+      if (c.ref) expect(by(c.ref.module), c.id).toBeTruthy();
+      if (c.count) expect(by(c.count.module).filters?.map(f => f.id), c.id).toContain(c.count.filter);
+      if (c.cell) expect(cols).toEqual(expect.arrayContaining([c.cell.image, ...(c.cell.join ?? []), ...(c.cell.below ?? [])].filter(Boolean)));
+    }
+    for (const r of d.related ?? []) {
+      const t = by(r.module); expect(t.filters?.map(f => f.id)).toContain(r.filter); if (r.months) expect(t.filters?.map(f => f.id)).toContain('periodo');
+      expect(t.columns.map(c => c.id)).toEqual(expect.arrayContaining([r.show?.title, r.show?.detail, r.show?.date].filter(Boolean)));
+    }
+  });
+  it('al apagar un módulo desaparecen sus enlaces, sus cantidades y su grupo', () => {
+    const off = applyProgram(by('marcas'), { ...(toyota as unknown as ProgramConfig), modulos: { desactivados: ['locales'] } } as unknown as ProgramConfig);
+    expect(off.columns.some(c => c.id === 'locales')).toBe(false); expect(off.related!.some(r => r.module === 'locales')).toBe(false);
+  });
+});
+
+describe('fichas apiladas', () => {
+  it('van y vuelven en la URL, y volver a un registro abierto no apila otra', () => {
+    const refs = parseSheets('2~usuarios.4', 'roles'); expect(refs).toEqual([{ module: 'roles', id: 2 }, { module: 'usuarios', id: 4 }]);
+    expect(sheetsText(refs, 'roles')).toBe('2~usuarios.4'); expect(sheetsText([], 'roles')).toBeNull();
+    expect(pushSheet(refs, { module: 'roles', id: 2 })).toEqual([refs[0]]); expect(pushSheet(refs, { module: 'roles', id: 3 })).toHaveLength(3);
+    for (const v of ['', 'x', '2~', '../a.1', '1 or 1']) expect(parseSheets(v, 'roles')).toEqual([]);
+  });
 });
 
 describe('consulta en la URL', () => {
@@ -77,6 +108,29 @@ describe('mensajes de error', () => {
     expect(fieldProblem(f('select', 'Marca'), null)).toBe('Elige una opción.');
     expect([line(f('text', 'Título'), ''), line(f('select', 'Marca'), null), line(f('image', 'Logo'), null), line(f('url', 'Enlace'), 'hola')])
       .toEqual(['Completa «Título»', 'Elige «Marca»', 'Sube «Logo»', 'Enlace: Ingresa una dirección que empiece con https:// o http://.']);
+  });
+});
+
+describe('orden', () => {
+  it('el inicial de cada listado tiene nombre y ninguno habla del ID', () => {
+    for (const d of RESOURCES.filter(r => r.columns.length)) {
+      const all = sortChoices(d); expect(all.map(o => o.id), d.module).toContain((d.sort.desc ? '-' : '') + d.sort.id);
+      expect(all.some(o => /^ID\b[^:]*: (mayor|menor)/.test(o.label) && o.id.replace('-', '') === 'id')).toBe(false); expect(new Set(all.map(o => o.id)).size).toBe(all.length);
+    }
+  });
+});
+
+describe('acciones de la búsqueda global', () => {
+  it('usan el mismo texto que el botón del listado', () => {
+    for (const m of MODULES) expect(m.alta, m.id).toBe(RESOURCES.find(r => r.module === m.id)?.nuevo);
+  });
+});
+
+describe('vistas de un mismo listado', () => {
+  it('comparten filtros y título, y cada módulo existe', () => {
+    for (const d of RESOURCES.filter(r => r.views)) for (const v of d.views!) {
+      const o = RESOURCES.find(r => r.module === v.module)!; expect(o.titulo).toBe(d.titulo); expect(o.filters).toEqual(d.filters); expect(o.views).toBe(d.views);
+    }
   });
 });
 

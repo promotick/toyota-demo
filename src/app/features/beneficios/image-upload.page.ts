@@ -8,10 +8,12 @@ import { PageHeaderComponent } from '@zonacards/ui/page-header';
 import { HasUnsavedChanges } from '@zonacards/ui/unsaved';
 import { DataTableComponent, ZcColumn } from '@zonacards/ui/table';
 import { firstValueFrom } from 'rxjs';
+import { moduleById, routeOf } from '../../core/access/modules';
 import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
 import { errorMessage } from '../../core/http/app-error';
+import { warnOnUnload } from '../../shared/resource/resource-memory';
 
 export interface ImageResult { archivo: string; ok: boolean; mensaje: string }
 /** Un archivo elegido y lo que el servidor dijo de él: primero al revisarlo y, si se confirma, al guardarlo. */
@@ -24,7 +26,7 @@ interface Entry { id: string; file: File; zipped: boolean; results: ImageResult[
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="mx-auto grid w-full max-w-(--content-narrow) grid-cols-[minmax(0,1fr)] gap-6">
-      <zc-page-header title="Carga de imágenes" subtitle="Actualiza las imágenes de varios beneficios a la vez. Nada se guarda hasta que confirmes." [live]="false" />
+      <zc-page-header title="Carga de imágenes" [crumbs]="crumbs" subtitle="Actualiza las imágenes de varios beneficios a la vez. Nada se guarda hasta que confirmes." [live]="false" />
       <section class="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="nombres">
         <h2 id="nombres" class="text-title-sm font-semibold">Nombra cada archivo con el ID del beneficio</h2>
         <ul class="m-0 grid gap-1.5 pl-5 text-body-sm">
@@ -71,8 +73,9 @@ export class ImageUploadPage implements HasUnsavedChanges {
   readonly files = this.program.archivos;
   readonly formats = this.files.comprimidos.map(x => x.slice(1).toUpperCase()).join(' o ');
   readonly accept = ['.jpg', '.jpeg', '.png', '.webp', ...this.files.comprimidos].join(',');
-  readonly canUpload = computed(() => this.session.can('imagenes', 'importar'));
   private readonly session = inject(SessionService);
+  readonly crumbs = this.session.can('beneficios') ? [{ label: 'Inicio', link: '/' }, { label: moduleById('beneficios').nombre, link: routeOf(moduleById('beneficios')) }, { label: 'Carga de imágenes' }] : [];
+  readonly canUpload = computed(() => this.session.can('imagenes', 'importar'));
   private readonly fmt = inject(FormatService);
   readonly items = signal<UploadItem[]>([]);
   private readonly entries = signal<Entry[]>([]);
@@ -94,6 +97,7 @@ export class ImageUploadPage implements HasUnsavedChanges {
   readonly columns: ZcColumn<ImageResult & { id: string }>[] = [{ id: 'archivo', header: 'Archivo', value: r => r.archivo }, { id: 'mensaje', header: 'Qué corregir', value: r => r.mensaje, grow: true }];
   readonly rowId = (r: { id: string }) => r.id;
 
+  constructor() { warnOnUnload(() => this.hasUnsavedChanges()); }
   hasUnsavedChanges() { return this.session.active() && !this.saving() && !this.saved() && this.good() > 0; }
   /** Quitar un archivo de la lista también lo saca de lo que se va a guardar. */
   onItems(list: UploadItem[]) {

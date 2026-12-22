@@ -5,8 +5,8 @@ import { ProgramConfig } from '../core/config/program-config';
 import { RESOURCES } from '../features/registry';
 import { bodyProblems } from '../shared/resource/form-builder';
 import { imageKind } from '../shared/resource/image-kind';
-import { ColumnDef, FieldChange, FieldDef, FilterDef, ImportColumn, ImportRowError, ResourceDef, TotalDef } from '../shared/resource/resource.model';
-import { applyProgram, formFields, hasHistory, isEmpty, parseRange } from '../shared/resource/resource.util';
+import { ColumnDef, FieldChange, FieldDef, DependentDef, FilterDef, ImportColumn, ImportRowError, RelatedGroup, RelatedItem, ResourceDef, TotalDef } from '../shared/resource/resource.model';
+import { applyProgram, formFields, hasHistory, isEmpty, parseRange, relatedFilters } from '../shared/resource/resource.util';
 import { listArchive } from './archive';
 import { DemoDb } from './db';
 import { Rec, Tables } from './seed';
@@ -19,16 +19,19 @@ const strip = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-
 /** Módulo → campos que no se pueden repetir. */
 const UNIQUE: Record<string, string> = { catalogos: 'nombre', categorias: 'nombre', marcas: 'nombre', vin: 'vin', usuarios: 'correo', roles: 'nombre', reutilizables: 'codigo', precarga: 'codigo', 'participantes-carga': 'nroDocumento' };
 
+/** Tope de una acción en bloque. */
+const BULK_MAX = 500;
+const TOO_MANY = `Selecciona como máximo ${BULK_MAX} registros.`;
 const SAME_STORE = 'Esta marca ya tiene un local con ese nombre.';
 
 /** Acción que exige un endpoint según su nombre. Un endpoint que no se reconoce se rechaza. */
 export function requiredAction(method: string, tail: string, hasId: boolean): Action | null {
   if (method === 'POST' && /^listar/.test(tail)) return 'ver';
-  if (method === 'GET' && /^\d+(\/(historial|actividad))?$/.test(tail)) return 'ver';
+  if (method === 'GET' && /^\d+(\/(historial|actividad|relacionados))?$/.test(tail)) return 'ver';
   if (method === 'GET' && tail === 'descargar-excel-error') return 'importar';
   if (method === 'GET' && /^descargar-/.test(tail)) return 'exportar';
   if (method === 'POST' && (tail === 'subir-excel' || /^cargar-archivo-/.test(tail))) return 'importar';
-  if (method === 'POST' && (tail === 'actualizar-estado' || tail === 'cargar-imagenes')) return 'editar';
+  if (method === 'POST' && (tail === 'actualizar-estado' || tail === 'actualizar-estados' || tail === 'impacto-estado' || tail === 'cargar-imagenes')) return 'editar';
   if (method === 'POST' && /^(guardar|actualizar)/.test(tail)) return hasId ? 'editar' : 'crear';
   return null;
 }
@@ -130,7 +133,7 @@ export class DemoServer {
     const table = this.db.tableOf(mod.id);
 
     if (/^listar/.test(tail)) {
-      const rows = scenario === 'vacio' ? [] : this.db.rows(mod.id);
+      const rows = scenario === 'vacio' ? [] : this.rowsFor(mod.id, user);
       const b = body as { start?: number; length?: number; busqueda?: string; filtros?: Record<string, string>; orden?: { campo: string; desc: boolean } };
       const found = this.query(def, rows, b.busqueda ?? '', b.filtros ?? {}, b.orden ?? { campo: def.sort.id, desc: def.sort.desc });
       const start = Math.max(0, Number(b.start) || 0); const length = Math.min(100, Math.max(1, Number(b.length) || 25));
@@ -140,8 +143,10 @@ export class DemoServer {
     if (tail === 'descargar-excel') {
       const filters = Object.fromEntries([...url.searchParams].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]));
       const o = url.searchParams.get('orden') ?? '';
-      const rows = this.query(def, this.db.rows(mod.id), url.searchParams.get('busqueda') ?? '', filters, { campo: o.replace(/^-/, ''), desc: o.startsWith('-') });
-      const cols: ColumnDef[] = [...def.columns, ...(def.toggle ? [{ id: 'estado', header: 'Estado' }] : [])];
+      const list = url.searchParams.get('ids'); const ids = list === null ? null : new Set(list.split(',').map(Number));
+      if (ids && ids.size > BULK_MAX) return fail(422, TOO_MANY);
+      const rows = this.query(def, this.rowsFor(mod.id, user), url.searchParams.get('busqueda') ?? '', filters, { campo: o.replace(/^-/, ''), desc: o.startsWith('-') }).filter(r => !ids || ids.has(r.id));
+      const cols: ColumnDef[] = [...def.columns.filter(c => !c.screenOnly), ...(def.toggle ? [{ id: 'estado', header: 'Estado' }] : [])];
       return this.xlsx([cols.map(c => c.header), ...rows.map(r => cols.map(c => this.cell(c, r[c.id])))]);
     }
     const dl = /^descargar-excel-(precargado|reutilizables)\/(\d+)$/.exec(tail);
@@ -150,7 +155,12 @@ export class DemoServer {
       return this.xlsx([['ID beneficio', 'Código', 'Vence'], ...this.db.tables[key].filter(c => c['beneficioId'] === Number(dl[2])).map(c => [Number(dl[2]), String(c['codigo']), String(c['vence'])])]);
     }
     if (tail === 'subir-excel') return this.importXlsx(mod.id, def, await req.formData(), user);
-    if (/^\d+$/.test(tail)) { const r = this.db.rows(mod.id).find(x => x.id === Number(tail)); return r ? json(r) : fail(404, 'El registro no existe o fue retirado.'); }
+    if (/^\d+$/.test(tail)) { const r = this.rowsFor(mod.id, user).find(x => x.id === Number(tail)); return r ? json(r) : fail(404, 'El registro no existe o fue retirado.'); }
+    const rel = /^(\d+)\/relacionados$/.exec(tail);
+    if (rel) {
+      const r = this.db.rows(mod.id).find(x => x.id === Number(rel[1]));
+      return !def.related && !def.changes ? fail(404, 'La dirección no existe.') : r ? json(this.related(def, r, this.permissions(user))) : fail(404, 'El registro no existe o fue retirado.');
+    }
     if (!table) return fail(404, 'La dirección no existe.');
     const sub = /^(\d+)\/(historial|actividad)$/.exec(tail);
     if (sub) {
@@ -159,23 +169,67 @@ export class DemoServer {
       if (sub[2] === 'historial') return hasHistory(def) ? json(this.db.history(table, r)) : fail(404, 'La dirección no existe.');
       return def.detail?.activity && (table === 'beneficios' || table === 'participantes') ? json(this.db.activity(table, r.id)) : fail(404, 'La dirección no existe.');
     }
+    if (tail === 'impacto-estado') { const can = this.permissions(user); return json((def.dependents ?? []).filter(x => can[x.module]?.includes('ver')).map(x => ({ modulo: x.module, total: this.dependents(x, this.idsOf(body['ids'])).length })).filter(x => x.total)); }
     if (tail === 'actualizar-estado') return this.toggle(def, table, body, user);
+    if (tail === 'actualizar-estados') return this.toggleMany(def, table, body, user);
     if (tail === 'cargar-imagenes') return this.images(def, table, await req.formData(), user);
     return this.save(def, table, body, user);
+  }
+
+  /** El nombre de cada participante solo llega a quien puede ver Participantes. */
+  private rowsFor(module: string, user: Rec): Rec[] {
+    const rows = this.db.rows(module);
+    return !module.startsWith('reporte-') || this.permissions(user)['participantes']?.includes('ver') ? rows : rows.map(r => ('participante' in r ? { ...r, participante: null } : r));
+  }
+  private idsOf(v: unknown) { return Array.isArray(v) ? [...new Set(v.map(Number))] : []; }
+  /** Registros activos de otro módulo que dependen de estos. */
+  private dependents(x: DependentDef, ids: readonly number[]) {
+    const d = this.defs.get(x.module)!; const field = d.filters?.find(f => f.id === x.filter)?.field ?? x.filter;
+    return (this.db.tables[this.db.tableOf(x.module)!] as Rec[]).filter(r => r['estado'] && ids.includes(Number(r[field])));
+  }
+  /** Desactiva lo que depende de los registros elegidos, si la persona puede editarlo. */
+  private cascade(def: ResourceDef, ids: readonly number[], body: Record<string, unknown>, user: Rec): Response | null {
+    const also = Array.isArray(body['incluir']) ? body['incluir'].map(String) : []; if (!also.length || body['estado'] === 1) return null;
+    const list = (def.dependents ?? []).filter(x => also.includes(x.module));
+    if (list.length !== also.length) return fail(422, 'Hay un módulo que no depende de este registro.');
+    if (list.some(x => !this.permissions(user)[x.module]?.includes('editar'))) return fail(403, 'Tu rol no permite desactivar los registros relacionados.');
+    for (const x of list) for (const r of this.dependents(x, ids)) this.setState(this.defs.get(x.module)!, this.db.tableOf(x.module)!, r.id, false, user);
+    return null;
+  }
+
+  /** Los 5 primeros registros ligados de cada módulo que la persona puede ver, y cuántos hay en total. */
+  private related(def: ResourceDef, r: Rec, can: Permissions): RelatedGroup[] {
+    const sees = (id: string) => !this.program.modulos.desactivados.includes(id) && !!can[id]?.includes('ver');
+    const name = (d: ResourceDef, x: Rec) => [x[d.card.title], d.card.titleExtra ? x[d.card.titleExtra] : ''].filter(Boolean).join(' ');
+    const groups = (def.related ?? []).filter(g => sees(g.module)).map(g => {
+      const d = this.defs.get(g.module)!; const s = g.show ?? {};
+      const found = this.query(d, this.db.rows(g.module), '', relatedFilters(g, r, this.db.today), { campo: d.sort.id, desc: d.sort.desc });
+      const registros = found.slice(0, 5).map((x): RelatedItem => ({
+        ...(s.link ? (sees(s.link.module) ? { modulo: s.link.module, id: Number(x[s.link.id]) } : {}) : { modulo: g.module, id: x.id }), titulo: s.title ? String(x[s.title]) : name(d, x),
+        detalle: s.detail === undefined ? this.detail(d, x) : s.detail ? String(this.cell(d.columns.find(c => c.id === s.detail)!, x[s.detail])) : '', ...(s.date ? { fecha: String(x[s.date]) } : {}), ...(d.toggle ? { estado: !!x['estado'] } : {}),
+      }));
+      return { grupo: g.module, total: found.length, registros };
+    });
+    if (!def.changes) return groups;
+    const verbs = { crear: 'Creó', importar: 'Importó', editar: 'Editó', activar: 'Activó', desactivar: 'Desactivó' };
+    const all = this.db.changesBy(String(r['nombre']), sees);
+    const registros = all.slice(0, 5).map((c): RelatedItem => { const d = this.defs.get(c.tabla)!; const x = this.db.find(c.tabla, c.registro); return { ...(x ? { modulo: c.tabla, id: c.registro } : {}), titulo: x ? name(d, x) : 'Registro retirado', detalle: `${verbs[c.accion]} ${d.singular}`, fecha: c.fecha }; });
+    return [...groups, { grupo: 'cambios', total: all.length, registros }];
   }
 
   /** Hasta 5 registros por módulo que la persona puede ver; primero los que empiezan con lo escrito. */
   private search(text: string, can: Permissions) {
     const q = strip(text).trim(); if (q.length < 2) return [];
     const off = this.program.modulos.desactivados;
-    return RESOURCES.map(d => this.defs.get(d.module)!).filter(d => d.columns.length && d.module !== 'menus' && this.db.tableOf(d.module) && !off.includes(d.module) && can[d.module]?.includes('ver')).flatMap(d => {
+    return RESOURCES.map(d => this.defs.get(d.module)!).filter(d => d.columns.length && d.module !== 'menus' && (this.db.tableOf(d.module) || d.search.global) && !off.includes(d.module) && can[d.module]?.includes('ver')).flatMap(d => {
       const title = (r: Rec) => [r[d.card.title], d.card.titleExtra ? r[d.card.titleExtra] : ''].filter(Boolean).join(' ');
       const by = { ...d, search: { ...d.search, fields: d.search.global ?? d.search.fields } };
       return this.query(by, this.db.rows(d.module), q, {}, { campo: d.sort.id, desc: d.sort.desc }).map(r => ({
-        first: strip(title(r)).startsWith(q), hit: { modulo: d.module, id: r.id, titulo: title(r), detalle: d.card.subtitle ? this.detail(d, r) : '', ...(d.toggle ? { estado: !!r['estado'] } : {}) },
+        first: strip(title(r)).startsWith(q), hit: { modulo: d.module, id: r.id, titulo: title(r), detalle: [this.db.tableOf(d.module) ? '' : this.str(r[d.search.global![0]]), d.card.subtitle ? this.detail(d, r) : ''].filter(Boolean).join(' · '), ...(d.toggle ? { estado: !!r['estado'] } : {}) },
       })).sort((a, b) => Number(b.first) - Number(a.first)).slice(0, 5);
     }).sort((a, b) => Number(b.first) - Number(a.first)).map(x => x.hit);
   }
+  private str(v: unknown) { return typeof v === 'string' ? v : ''; }
   /** Fechas en crudo no: el detalle es un texto para leer. */
   private detail(d: ResourceDef, r: Rec) { const c = d.columns.find(x => x.id === d.card.subtitle); return c && !['date', 'datetime'].includes(c.type ?? '') ? String(this.cell(c, r[c.id])) : ''; }
 
@@ -200,18 +254,35 @@ export class DemoServer {
   private cell(c: ColumnDef, v: unknown): string | number {
     if (c.id === 'estado') return v ? 'Activo' : 'Inactivo';
     if (v === null || v === undefined) return '';
+    if (c.states) return c.states[String(v)]?.label ?? String(v);
     if (typeof v === 'boolean') return v ? 'Sí' : 'No';
     return typeof v === 'number' ? v : Array.isArray(v) ? v.join(', ') : String(v);
   }
   private xlsx(rows: (string | number)[][]) { return new Response(toXlsx(rows), { headers: { 'Content-Type': MIME.xlsx } }); }
 
   private toggle(def: ResourceDef, table: keyof Tables, body: Record<string, unknown>, user: Rec) {
-    const r = this.db.find(table, body['id']);
-    if (!r || !def.toggle) return fail(404, 'El registro no existe o fue retirado.');
-    const on = body['estado'] === 1;
-    if (table === 'usuarios' && r.id === user.id && !on) return fail(409, 'No puedes desactivar tu propio usuario.');
-    if (r['estado'] !== on) { r['estado'] = on; this.db.log(table, r.id, String(user['nombre']), on ? 'activar' : 'desactivar'); this.db.save(); }
+    const denied = this.db.find(table, body['id']) ? this.cascade(def, [Number(body['id'])], body, user) : null; if (denied) return denied;
+    const problem = this.setState(def, table, body['id'], body['estado'] === 1, user);
+    if (problem) return fail(problem.status, problem.mensaje);
+    this.db.save();
     return new Response(null, { status: 204 });
+  }
+  private toggleMany(def: ResourceDef, table: keyof Tables, body: Record<string, unknown>, user: Rec) {
+    const ids = Array.isArray(body['ids']) ? [...new Set(body['ids'].map(Number))] : [];
+    if (!def.toggle || !ids.length) return fail(400, 'Elige al menos un registro.');
+    if (ids.length > BULK_MAX) return fail(422, TOO_MANY);
+    const denied = this.cascade(def, ids, body, user); if (denied) return denied;
+    const actualizados: number[] = []; const errores: { id: number; mensaje: string }[] = [];
+    for (const id of ids) { const p = this.setState(def, table, id, body['estado'] === 1, user); if (p) errores.push({ id, mensaje: p.mensaje }); else actualizados.push(id); }
+    this.db.save();
+    return json({ actualizados, errores });
+  }
+  private setState(def: ResourceDef, table: keyof Tables, id: unknown, on: boolean, user: Rec): { status: number; mensaje: string } | null {
+    const r = this.db.find(table, id);
+    if (!r || !def.toggle) return { status: 404, mensaje: 'El registro no existe o fue retirado.' };
+    if (table === 'usuarios' && r.id === user.id && !on) return { status: 409, mensaje: 'No puedes desactivar tu propio usuario.' };
+    if (r['estado'] !== on) { r['estado'] = on; this.db.log(table, r.id, String(user['nombre']), on ? 'activar' : 'desactivar'); }
+    return null;
   }
 
   private save(def: ResourceDef, table: keyof Tables, body: Record<string, unknown>, user: Rec) {
@@ -239,8 +310,12 @@ export class DemoServer {
       if (changes.length) this.db.log(table, prev.id, String(user['nombre']), 'editar', changes);
       this.db.save(); return json({ id: prev.id });
     }
+    // Un duplicado conserva las imágenes que no se cambiaron.
+    const from = body['copiaDe'] as { id?: unknown; imagenes?: unknown } | undefined; const source = from && this.db.find(table, from.id);
+    if (from && (!def.form?.duplicate || !source)) return fail(422, 'El registro que quieres duplicar ya no existe.');
+    const copied = Array.isArray(from?.imagenes) ? from.imagenes : [];
     const id = this.db.nextId(table);
-    this.db.tables[table].push({ id, ...Object.fromEntries(fields.filter(f => f.type === 'image').map(f => [f.id, null])), ...clean, ...(def.toggle ? { estado: true } : {}), ...(table === 'usuarios' ? { clave: '', ultimoIngreso: null } : {}) });
+    this.db.tables[table].push({ id, ...Object.fromEntries(fields.filter(f => f.type === 'image').map(f => [f.id, copied.includes(f.id) ? source?.[f.id] ?? null : null])), ...clean, ...(def.toggle ? { estado: true } : {}), ...(table === 'usuarios' ? { clave: '', ultimoIngreso: null } : {}) });
     this.db.log(table, id, String(user['nombre']), 'crear');
     this.db.save();
     return json({ id }, 201);

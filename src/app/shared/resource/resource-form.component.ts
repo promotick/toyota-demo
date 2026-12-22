@@ -3,26 +3,31 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { applyServerErrors } from '@zonacards/ui/core';
 import { FormSummaryComponent, StepperComponent, ZcFormError } from '@zonacards/ui/stepper';
+import { TocComponent } from '@zonacards/ui/toc';
 import { ResourceForm, buildForm, summaryLine } from './form-builder';
 import { ResourceFieldComponent } from './resource-field.component';
+import { Draft } from './resource-memory';
 import { FieldDef, FormSection, ResourceDef, Row } from './resource.model';
 import { formFields } from './resource.util';
 
-export interface FormSubmit { body: Record<string, unknown>; files: Record<string, File> }
+/** `kept`: campos de imagen que siguen con la que ya tenían. */
+export interface FormSubmit { body: Record<string, unknown>; files: Record<string, File>; kept: string[] }
 
 let seq = 0;
 
 /** Formulario dibujado desde la definición: secciones, campos condicionales, reglas entre campos, pasos (solo al registrar) y resumen de errores. */
 @Component({
   selector: 'app-resource-form',
-  imports: [ReactiveFormsModule, ButtonDirective, FormSummaryComponent, ResourceFieldComponent, StepperComponent],
+  imports: [ReactiveFormsModule, ButtonDirective, FormSummaryComponent, ResourceFieldComponent, StepperComponent, TocComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0' },
   template: `
+    <div [class]="index() ? 'xl:grid xl:grid-cols-[minmax(0,1fr)_12rem] xl:gap-8' : ''">
     <form [id]="formId" [formGroup]="form" novalidate class="grid grid-cols-[minmax(0,1fr)] gap-6" (ngSubmit)="submit()">
       @if (steps().length) { <zc-stepper [steps]="steps()" [current]="step()" [label]="'Pasos para registrar ' + def().singular" /> }
       <zc-form-summary [errors]="errors()" />
       <ng-content />
+      <div #body class="grid grid-cols-[minmax(0,1fr)] gap-6">
       @for (s of sections(); track s.title) {
         <section class="@container grid grid-cols-[minmax(0,1fr)] gap-4" [class]="panel() ? '' : 'rounded-lg border border-border bg-surface p-4 md:p-6'" [attr.aria-label]="s.title" [hidden]="!inStep(s)">
           @if (!panel() || sections().length > 1) { <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold outline-none" tabindex="-1">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div> }
@@ -32,21 +37,31 @@ let seq = 0;
           </div>
         </section>
       }
+      </div>
       @if (!panel()) { <div class="sticky bottom-0 z-(--z-sticky) -mx-(--margin-page) flex flex-wrap items-center justify-end gap-3 border-t border-border bg-bg px-(--margin-page) py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
         @if (step() > 0) { <button type="button" zcButton variant="outline" [disabled]="busy()" (click)="goTo(step() - 1)">Atrás</button> }
         @else { <button type="button" zcButton variant="outline" [disabled]="busy()" (click)="cancel.emit()">Cancelar</button> }
         <button type="submit" zcButton [disabled]="busy()" [attr.aria-busy]="busy() || null">{{ busy() ? 'Guardando…' : lastStep() ? submitLabel() : 'Siguiente' }}</button>
       </div> }
-    </form>`,
+    </form>
+    @if (index()) { <zc-toc class="sticky top-[calc(var(--topbar-h)+1.5rem)] self-start max-xl:hidden" label="Secciones" [for]="body" [offset]="96" [scrollTop]="false" /> }
+    </div>`,
 })
 export class ResourceFormComponent implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly def = input.required<ResourceDef>();
   readonly row = input<Row | null>(null);
+  /** Registro del que se copia un alta. Va en una sola página: casi todo está lleno. */
+  readonly from = input<Row | null>(null);
   readonly busy = input(false);
   readonly submitLabel = input.required<string>();
   /** En el panel lateral: sin tarjetas, y los botones van en el pie del panel (`form` + `formId`). */
   readonly panel = input(false);
+  /** Con índice de secciones al costado (pantallas anchas). */
+  readonly index = input(false);
+  /** Lo que se había escrito antes de recargar; al cambiar algo se avisa con `draftChange`. */
+  readonly draft = input<Draft | null>(null);
+  readonly draftChange = output<Draft>();
   readonly formId = `form-${++seq}`;
   readonly save = output<FormSubmit>();
   readonly cancel = output<void>();
@@ -54,7 +69,7 @@ export class ResourceFormComponent implements OnInit {
   form!: ResourceForm;
   readonly sections = signal<FormSection[]>([]);
   /** Los pasos ocultos siguen dibujados: conservan archivos elegidos y se validan al final. */
-  readonly steps = computed(() => (this.row() || this.panel() ? [] : [...new Set(this.sections().flatMap(s => (s.step ? [s.step] : [])))]));
+  readonly steps = computed(() => (this.row() || this.from() || this.panel() ? [] : [...new Set(this.sections().flatMap(s => (s.step ? [s.step] : [])))]));
   readonly step = signal(0);
   readonly lastStep = computed(() => this.step() >= this.steps().length - 1);
   readonly errors = signal<ZcFormError[]>([]);
@@ -73,11 +88,17 @@ export class ResourceFormComponent implements OnInit {
     });
   }
   ngOnInit() {
-    this.form = buildForm(this.def(), this.row());
+    this.form = buildForm(this.def(), this.row() ?? this.from(), !!this.row());
     this.refresh();
     this.saved = this.snapshot();
-    this.form.valueChanges.subscribe(() => this.refresh());
+    const d = this.draft();
+    if (d) {
+      this.form.patchValue(Object.fromEntries(formFields(this.def()).filter(f => f.type !== 'image' && f.id in d.values).map(f => [f.id, d.values[f.id]])), { emitEvent: false });
+      this.refresh(); this.step.set(Math.max(0, Math.min(d.step, this.steps().length - 1)));
+    }
+    this.form.valueChanges.subscribe(() => { this.refresh(); this.keep(); });
   }
+  private keep() { this.draftChange.emit({ step: this.step(), values: Object.fromEntries(formFields(this.def()).filter(f => f.type !== 'image').map(f => [f.id, this.form.controls[f.id].value])) }); }
   /** Dos columnas: cada campo ancho ocupa su propia fila y los demás van de a dos. */
   besideField(s: FormSection, f: FieldDef): boolean {
     let row: FieldDef[] = [];
@@ -111,7 +132,7 @@ export class ResourceFormComponent implements OnInit {
   inStep(s: FormSection) { return !this.steps().length || s.step === this.steps()[this.step()]; }
   private invalidIn(sections: readonly FormSection[]) { return sections.flatMap(s => s.fields).filter(f => this.form.controls[f.id].invalid); }
   goTo(i: number) {
-    this.step.set(i); this.errors.set([]);
+    this.step.set(i); this.errors.set([]); this.keep();
     setTimeout(() => { const h = this.host.nativeElement.querySelector<HTMLElement>('section:not([hidden]) h2'); h?.focus({ preventScroll: true }); scrollTo({ top: 0 }); });
   }
 
@@ -127,13 +148,13 @@ export class ResourceFormComponent implements OnInit {
     this.form.markAllAsTouched();
     if (this.form.invalid) { this.showErrors(); return; }
     this.errors.set([]);
-    const body: Record<string, unknown> = {}; const files: Record<string, File> = {};
+    const body: Record<string, unknown> = {}; const files: Record<string, File> = {}; const kept: string[] = [];
     const v = this.form.getRawValue();
     for (const f of this.sections().flatMap(s => s.fields)) {
       const x = v[f.id];
-      if (f.type === 'image') { if (x instanceof File) files[f.id] = x; } else body[f.id] = typeof x === 'string' ? x.trim() : x;
+      if (f.type === 'image') { if (x instanceof File) files[f.id] = x; else if (x) kept.push(f.id); } else body[f.id] = typeof x === 'string' ? x.trim() : x;
     }
-    this.save.emit({ body, files });
+    this.save.emit({ body, files, kept });
   }
   /** Errores del servidor en su campo; devuelve los que no pertenecen a ninguno. */
   serverErrors(fields: Record<string, string>): string[] {

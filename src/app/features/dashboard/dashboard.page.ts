@@ -1,10 +1,11 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { ChartComponent, ChartData } from '@zonacards/ui/charts';
-import { addMonths, formatDate, isoToDate, startOfMonth } from '@zonacards/ui/core';
+import { NARROW_QUERY, addMonths, formatDate, injectMedia, isoToDate, startOfMonth } from '@zonacards/ui/core';
 import { FieldComponent } from '@zonacards/ui/field';
 import { IconComponent } from '@zonacards/ui/icon';
 import { KpiComponent } from '@zonacards/ui/kpi';
@@ -26,7 +27,7 @@ const NO_DAY = '' as unknown as number;
 /** Resumen del mes: qué cambió, qué atender y por qué. Cada bloque pide sus datos: si uno falla, los demás siguen. Mes e indicador viven en la URL. */
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, ButtonDirective, ChartComponent, FieldComponent, IconComponent, KpiComponent, PageHeaderComponent, SegmentedComponent, SelectComponent, SkeletonComponent, StateComponent],
+  imports: [NgTemplateOutlet, RouterLink, ButtonDirective, ChartComponent, FieldComponent, IconComponent, KpiComponent, PageHeaderComponent, SegmentedComponent, SelectComponent, SkeletonComponent, StateComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -37,18 +38,24 @@ const NO_DAY = '' as unknown as number;
         </zc-field>
       </div>
 
+      <!-- En móvil va primero lo único que pide hacer algo. -->
+      @if (narrow()) { <ng-container [ngTemplateOutlet]="attention" /> }
+
       @if (totals.error(); as e) {
         <zc-state kind="error" icon="s:danger-circle" title="No se pudo cargar el resumen" [text]="asError(e).message" [reference]="asError(e).reference">
           <button zcButton variant="outline" (click)="totals.reload()"><zc-icon name="s:refresh" [size]="16" />Reintentar</button>
         </zc-state>
       } @else {
-        <section class="grid grid-cols-2 gap-4 md:grid-cols-3 2xl:grid-cols-6" aria-label="Indicadores del mes" [attr.aria-busy]="!shown() || null">
+        <div class="grid grid-cols-[minmax(0,1fr)] gap-3">
+        <p id="elegir" class="text-body-sm text-muted">Elige un indicador para verlo en el gráfico.</p>
+        <section class="grid grid-cols-2 gap-4 md:grid-cols-3 2xl:grid-cols-6" aria-label="Indicadores del mes" aria-describedby="elegir" [attr.aria-busy]="!shown() || null">
           @for (m of metrics; track m.id) {
             @if (kpis(); as k) {
               <zc-kpi class="[&_.text-caption]:flex-wrap [&_.text-caption]:whitespace-nowrap" [label]="m.label" [value]="k[m.id].value" [delta]="k[m.id].delta" [deltaLabel]="k[m.id].before" [icon]="m.icon" [filter]="true" [pressed]="metric() === m.id" (pressedChange)="go({ ver: m.id })" />
             } @else { <zc-skeleton variant="block" class="h-[128px]" /> }
           }
         </section>
+        </div>
       }
 
       <div class="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -57,25 +64,7 @@ const NO_DAY = '' as unknown as number;
             [loading]="daily.isLoading()" [error]="!!daily.error()" [reference]="refOf(daily.error())" (retry)="daily.reload()" />
         } @placeholder { <zc-skeleton variant="block" class="h-[360px]" /> }
 
-        <section class="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="avisos" [attr.aria-busy]="alerts.isLoading() || null">
-          <div><h2 id="avisos" class="text-title-sm font-semibold">Requiere tu atención</h2><p class="text-body-sm text-muted">Situación al día de hoy</p></div>
-          @if (alerts.error(); as e) {
-            <p class="text-body-sm text-muted">No se pudieron cargar los avisos. Ref. {{ refOf(e) }}</p>
-            <button zcButton variant="outline" size="sm" class="justify-self-start self-start" (click)="alerts.reload()">Reintentar</button>
-          } @else if (alerts.hasValue()) {
-            <ul class="m-0 grid list-none gap-0 p-0">
-              @for (a of alertItems(); track a.tipo) {
-                <li class="border-b border-border last:border-0">
-                  <a class="flex min-h-14 items-center gap-3 rounded-sm py-2 text-body-sm no-underline hover:bg-(--state-hover-bg)" [routerLink]="a.link" [queryParams]="a.query">
-                    <span class="grid size-8 shrink-0 place-items-center rounded-sm bg-surface-2"><zc-icon [name]="a.icon" [size]="16" /></span>
-                    <span class="min-w-0 flex-1"><strong class="num font-semibold">{{ fmt.number(a.total) }}</strong> {{ a.text }}</span>
-                    <zc-icon name="l:chevron-right" [size]="16" class="shrink-0 text-muted" />
-                  </a>
-                </li>
-              } @empty { <li class="flex items-center gap-2 py-3 text-body-sm"><zc-icon name="s:check-circle" [size]="16" class="text-success" />Todo está al día.</li> }
-            </ul>
-          } @else { <zc-skeleton variant="block" class="h-[200px]" /> }
-        </section>
+        @if (!narrow()) { <ng-container [ngTemplateOutlet]="attention" /> }
       </div>
 
       <div class="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
@@ -109,8 +98,8 @@ const NO_DAY = '' as unknown as number;
             <p class="text-body-sm text-muted">No se pudo cargar el ranking. Ref. {{ refOf(e) }}</p>
             <button zcButton variant="outline" size="sm" class="self-start" (click)="detail.reload()">Reintentar</button>
           } @else if (top(); as rows) {
-            <ol class="m-0 flex flex-1 list-none flex-col justify-between gap-1 p-0">
-              @for (b of rows; track b.id) {
+            <ol id="ranking" class="m-0 flex flex-1 list-none flex-col justify-between gap-1 p-0">
+              @for (b of narrow() && !allTop() ? rows.slice(0, 5) : rows; track b.id) {
                 <li class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1.5 py-1.5">
                   <span class="min-w-0 text-body-sm">
                     @if (canSeeBenefits) { <a class="inline-flex min-h-6 items-center font-medium text-fg no-underline hover:underline" [routerLink]="benefitsLink" [queryParams]="{ q: b.titulo }">{{ b.titulo }}</a> } @else { <span class="font-medium">{{ b.titulo }}</span> }
@@ -121,6 +110,7 @@ const NO_DAY = '' as unknown as number;
                 </li>
               } @empty { <li class="py-3 text-body-sm text-muted">Aún no hay canjes este mes.</li> }
             </ol>
+            @if (narrow() && rows.length > 5) { <button zcButton variant="outline" size="sm" class="self-start" aria-controls="ranking" [attr.aria-expanded]="allTop()" (click)="allTop.set(!allTop())">{{ allTop() ? 'Ver solo 5' : 'Ver los ' + rows.length }}</button> }
           } @else { <zc-skeleton variant="block" class="h-[480px]" /> }
         </section>
       </div>
@@ -131,7 +121,29 @@ const NO_DAY = '' as unknown as number;
           <zc-segmented zcChartFilters label="Agrupar por" size="sm" [options]="groupOptions" [(value)]="group" />
         </zc-chart>
       } @placeholder { <zc-skeleton variant="block" class="h-[440px]" /> }
-    </div>`,
+    </div>
+
+    <ng-template #attention>
+        <section class="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="avisos" [attr.aria-busy]="alerts.isLoading() || null">
+          <div><h2 id="avisos" class="text-title-sm font-semibold">Requiere tu atención</h2><p class="text-body-sm text-muted">Situación al día de hoy</p></div>
+          @if (alerts.error(); as e) {
+            <p class="text-body-sm text-muted">No se pudieron cargar los avisos. Ref. {{ refOf(e) }}</p>
+            <button zcButton variant="outline" size="sm" class="justify-self-start self-start" (click)="alerts.reload()">Reintentar</button>
+          } @else if (alerts.hasValue()) {
+            <ul class="m-0 grid list-none gap-0 p-0">
+              @for (a of alertItems(); track a.tipo) {
+                <li class="border-b border-border last:border-0">
+                  <a class="flex min-h-14 items-center gap-3 rounded-sm py-2 text-body-sm no-underline hover:bg-(--state-hover-bg)" [routerLink]="a.link" [queryParams]="a.query">
+                    <span class="grid size-8 shrink-0 place-items-center rounded-sm bg-surface-2"><zc-icon [name]="a.icon" [size]="16" /></span>
+                    <span class="min-w-0 flex-1"><strong class="num font-semibold">{{ fmt.number(a.total) }}</strong> {{ a.text }}</span>
+                    <zc-icon name="l:chevron-right" [size]="16" class="shrink-0 text-muted" />
+                  </a>
+                </li>
+              } @empty { <li class="flex items-center gap-2 py-3 text-body-sm"><zc-icon name="s:check-circle" [size]="16" class="text-success" />Todo está al día.</li> }
+            </ul>
+          } @else { <zc-skeleton variant="block" class="h-[200px]" /> }
+        </section>
+    </ng-template>`,
 })
 export class DashboardPage {
   private readonly route = inject(ActivatedRoute);
@@ -140,6 +152,9 @@ export class DashboardPage {
   private readonly api = inject(PROGRAM).api.base;
   readonly fmt = inject(FormatService);
   readonly metrics = METRICS;
+  readonly narrow = injectMedia(NARROW_QUERY);
+  /** En móvil el ranking muestra 5 hasta que se pide el resto. */
+  readonly allTop = signal(false);
   private readonly current = startOfMonth(this.fmt.today());
   /** Últimos 12 meses: no se ofrecen meses futuros. */
   readonly months = Array.from({ length: 12 }, (_, i) => addMonths(this.current, -i)).map(d => ({ value: d.slice(0, 7), label: this.name(d) }));

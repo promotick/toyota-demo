@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, DestroyRef, linkedSignal, resource, signal, viewChild } from '@angular/core';
-import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, DestroyRef, linkedSignal, resource, signal, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { CommandPaletteComponent, OPEN_SEARCH_EVENT, ZcCommand } from '@zonacards/ui/command-palette';
 import { IconComponent, IconName } from '@zonacards/ui/icon';
@@ -8,7 +9,8 @@ import { KbdDirective } from '@zonacards/ui/misc';
 import { SessionTimeoutComponent } from '@zonacards/ui/session-timeout';
 import { SidebarComponent, ZcNavGroup } from '@zonacards/ui/sidebar';
 import { ToastService } from '@zonacards/ui/toast';
-import { GROUP_LOOK, MODULES, moduleById, routeOf } from '../core/access/modules';
+import { filter, map } from 'rxjs';
+import { GROUP_LOOK, MODULES, moduleById, moduleForUrl, routeOf } from '../core/access/modules';
 import { SessionService } from '../core/auth/session.service';
 import { PROGRAM } from '../core/config/program-config';
 import { ThemeMode, ThemeService } from '../core/theme/theme.service';
@@ -46,7 +48,7 @@ const THEMES: readonly { id: ThemeMode; label: string; icon: IconName }[] = [
       <main id="contenido" tabindex="-1" class="mx-auto w-full min-w-0 max-w-(--content-max) px-(--margin-page) py-(--margin-page-y) outline-none"><router-outlet /></main>
     </div>
     <zc-session-timeout [open]="session.expiring()" [seconds]="program.sesion.avisoSegundos" (extend)="extend()" (logout)="expired()" />
-    @defer (on idle) { <zc-command-palette [commands]="commands()" placeholder="Busca una página o un registro" (run)="run($event)" /> }`,
+    @defer (on idle; when searchAsked()) { <zc-command-palette [commands]="commands()" placeholder="Busca una página o un registro" (run)="run($event)" /> }`,
 })
 export class ShellComponent {
   readonly session = inject(SessionService);
@@ -54,13 +56,19 @@ export class ShellComponent {
   readonly program = inject(PROGRAM);
   private readonly router = inject(Router);
 
+  private readonly url = toSignal(this.router.events.pipe(filter(e => e instanceof NavigationEnd), map(e => e.urlAfterRedirects)), { initialValue: this.router.url });
+  /** Al ver otra vista del mismo módulo (Canjes: montos), su opción apunta a ella: así sigue marcada en el menú. */
+  private linkOf(id: string) {
+    const own = routeOf(moduleById(id)); const now = moduleForUrl(this.url());
+    return now?.dentroDe === id && !routeOf(now).startsWith(own + '/') ? routeOf(now) : own;
+  }
   readonly nav = computed<ZcNavGroup[]>(() => [{
     items: [
       { id: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: 's:widget-5', activeIcon: 's:widget-5-bold', link: '/dashboard' },
       ...this.session.menu().map(g => {
         // El ícono sale del grupo de origen: así el nombre del grupo se puede cambiar desde «Menú».
         const look = GROUP_LOOK[moduleById(g.opciones[0].id).grupo];
-        return { id: 'g-' + g.opciones[0].id, label: g.modulo, short: look.short, icon: look.icon, activeIcon: look.activeIcon, children: g.opciones.map(o => ({ id: o.id, label: this.optionLabel(o), link: routeOf(moduleById(o.id)) })) };
+        return { id: 'g-' + g.opciones[0].id, label: g.modulo, short: look.short, icon: look.icon, activeIcon: look.activeIcon, children: g.opciones.map(o => ({ id: o.id, label: this.optionLabel(o), link: this.linkOf(o.id) })) };
       }),
     ],
   }]);
@@ -92,13 +100,26 @@ export class ShellComponent {
     return this.found.isLoading() ? [...hits, { id: PENDING, label: 'Buscando en los registros…', group: q, icon: 's:hourglass', keywords: q }] : hits;
   });
 
+  /** Lo que la persona puede registrar o importar, sin pasar antes por el listado. */
+  private readonly actions = computed<ZcCommand[]>(() => this.session.menu().flatMap(g => g.opciones).flatMap(o => {
+    const m = moduleById(o.id); const to = routeOf(m); const name = this.optionLabel(o).replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase());
+    return [
+      ...(m.alta && this.session.can(o.id, 'crear') ? [{ id: to + '/registrar', label: this.program.recursos[o.id]?.nuevo ?? m.alta, group: 'Acción', icon: 's:add' as const, keywords: 'crear agregar registrar' }] : []),
+      ...(this.session.can(o.id, 'importar') ? [{ id: to + '/importar', label: 'Importar ' + name, group: 'Acción', icon: 's:upload-minimalistic' as const, keywords: 'subir cargar excel' }] : []),
+    ];
+  }));
+
   readonly commands = computed<ZcCommand[]>(() => [
     { id: '/dashboard', label: 'Dashboard', group: 'Ir a', icon: 's:widget-5' },
     ...this.session.menu().flatMap(g => g.opciones.map(o => ({ id: routeOf(moduleById(o.id)), label: this.optionLabel(o), group: 'Ir a · ' + g.modulo, icon: moduleById(o.id).icon }))),
+    ...this.session.tucked().map(o => ({ id: routeOf(moduleById(o.id)), label: this.optionLabel(o), group: 'Ir a · ' + this.optionLabel({ id: o.dentroDe, nombre: moduleById(o.dentroDe).nombre }), icon: moduleById(o.id).icon, keywords: moduleById(o.id).acciones.includes('importar') ? 'importar subir' : '' })),
     { id: '/cuenta', label: 'Mi cuenta', group: 'Ir a', icon: 's:user-rounded' },
+    ...this.actions(),
     ...this.records(),
   ]);
-  search() { document.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT)); }
+  /** El buscador se carga cuando el navegador está libre. Si se pide antes, se carga ya y se abre al llegar. */
+  readonly searchAsked = signal(false);
+  search() { if (this.palette()) document.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT)); else this.searchAsked.set(true); }
   async run(c: ZcCommand) {
     if (c.id !== PENDING) { void this.router.navigateByUrl(c.id); return; }
     // Enter antes de que lleguen los registros: se espera la respuesta y se abre el primero.
@@ -116,6 +137,10 @@ export class ShellComponent {
   private readonly media = matchMedia('(max-width: 767.98px)');
   private readonly narrow = signal(this.media.matches);
   constructor() {
+    effect(() => { if (this.palette() && this.searchAsked()) { this.searchAsked.set(false); queueMicrotask(() => this.search()); } });
+    // El atajo lo atiende el buscador; mientras no llega, lo atiende el shell para que no se pierda.
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && !this.palette()) { e.preventDefault(); this.search(); } };
+    document.addEventListener('keydown', key); inject(DestroyRef).onDestroy(() => document.removeEventListener('keydown', key));
     const on = () => this.narrow.set(this.media.matches);
     this.media.addEventListener('change', on);
     inject(DestroyRef).onDestroy(() => this.media.removeEventListener('change', on));
