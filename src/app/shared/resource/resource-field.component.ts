@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, Injector, OnInit, Signal, afterNextRender, computed, effect, inject, input, resource, runInInjectionContext, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, Signal, afterNextRender, computed, effect, inject, input, resource, runInInjectionContext, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { PhoneValue, fieldError } from '@zonacards/ui/core';
+import { PhoneValue, fieldError, isIsoDate } from '@zonacards/ui/core';
 import { ColorFieldComponent } from '@zonacards/ui/color';
 import { DateFieldComponent } from '@zonacards/ui/date-field';
 import { DateTimeFieldComponent } from '@zonacards/ui/datetime-field';
@@ -16,6 +16,7 @@ import { SelectComponent } from '@zonacards/ui/select';
 import { SwitchComponent } from '@zonacards/ui/switch';
 import { UbigeoSelectComponent, loadUbigeo } from '@zonacards/ui/ubigeo';
 import { PROGRAM } from '../../core/config/program-config';
+import { FormatService } from '../../core/format/format.service';
 import { DayHours, LatLng, parsePhone, phoneText } from './field-values';
 import { GalleryFieldComponent } from './gallery-field.component';
 import { ImageFieldComponent } from './image-field.component';
@@ -52,9 +53,11 @@ const FAR = 0.5;
     } @else if (f.type === 'ubigeo') {
       <div [id]="ownId" tabindex="-1" role="group" class="outline-none" [attr.aria-label]="f.label"><zc-ubigeo-select [required]="!!f.required" [error]="error()" [value]="$any(current())" (valueChange)="put($event)" /></div>
     } @else if (f.type === 'location') {
-      <div [id]="ownId" tabindex="-1" role="group" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [attr.aria-label]="f.label">
+      <div [id]="ownId" tabindex="-1" role="group" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [class]="typing() ? '' : '[&>zc-location-picker>div:not(:has(>button))]:hidden'" [attr.aria-label]="f.label">
         <!-- El mapa solo lee su centro al dibujarse: al elegir otro distrito se dibuja de nuevo. -->
         @for (k of [centerKey()]; track k) { <zc-location-picker [label]="f.label" [center]="center()" [value]="$any(current())" (valueChange)="put($event)" /> }
+        <!-- El pin ya da el dato: escribirlo queda para pegar un punto exacto o para quien no usa el mapa con el mouse. -->
+        @if (!typing()) { <button type="button" class="min-h-6 cursor-pointer justify-self-start text-body-sm font-medium text-fg underline underline-offset-2" (click)="typeCoords()">Escribir coordenadas</button> }
         @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
       </div>
     } @else if (f.type === 'schedule') {
@@ -82,8 +85,8 @@ const FAR = 0.5;
           @case ('decimal') { <zc-number-field [min]="0" [max]="f.max ?? maxInt" [decimals]="2" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('percent') { <zc-number-field [min]="0" [max]="100" [decimals]="2" suffix="%" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('money') { <zc-money-field (focusin)="selectAll($event)" [country]="region.pais" [invalid]="!!error()" [formControl]="$any(c)" /> }
-          @case ('date') { <zc-date-field [timeZone]="region.zonaHoraria" [invalid]="!!error()" [formControl]="$any(c)" /> }
-          @case ('datetime') { <zc-datetime-field class="max-sm:[&>[role=group]]:grid-cols-[minmax(0,1fr)]" [timeZone]="region.zonaHoraria" [invalid]="!!error()" [formControl]="$any(c)" /> }
+          @case ('date') { <zc-date-field [min]="min()" [max]="max()" [timeZone]="region.zonaHoraria" [invalid]="!!error()" [formControl]="$any(c)" /> }
+          @case ('datetime') { <zc-datetime-field #dt class="max-sm:[&>[role=group]]:grid-cols-[minmax(0,1fr)]" [min]="min()" [max]="max()" [timeZone]="region.zonaHoraria" [invalid]="!!error()" [value]="$any(current())" (valueChange)="put($event)" (focusout)="left()" /> }
           @default { <input zcInput [type]="f.type" [formControl]="$any(c)" [attr.maxlength]="f.maxLength ?? null" autocomplete="off" /> }
         }
       </zc-field>
@@ -127,6 +130,9 @@ export class ResourceFieldComponent implements OnInit {
   putPhone(v: PhoneValue) { this.phone.set(v); this.put(phoneText(v)); }
   /** Valor del campo del que depende este: la marca de sus locales o el distrito de su mapa. */
   readonly parent = signal<unknown>(null);
+  readonly typing = signal(false);
+  /** El enlace desaparece al usarse: el foco pasa a la latitud. */
+  typeCoords() { this.typing.set(true); afterNextRender(() => document.getElementById(this.ownId)?.querySelector<HTMLElement>('zc-location-picker input')?.focus(), { injector: this.injector }); }
   private readonly district = resource({ params: () => (this.field().type === 'location' && this.parent() ? String(this.parent()) : undefined), loader: async ({ params }) => (await loadUbigeo()).district(params) ?? null });
   readonly center = computed<[number, number]>(() => { const d = this.district.hasValue() ? this.district.value() : null; return d?.lat && d.lng ? [d.lat, d.lng] : [-12.0464, -77.0428]; });
   readonly centerKey = computed(() => this.center().join());
@@ -138,6 +144,22 @@ export class ResourceFieldComponent implements OnInit {
     effect(() => {
       if (!this.field().dependsOn || !this.lookup.hasValue() || this.lookup.isLoading()) return; const ids = new Set(this.options().map(o => o.value));
       untracked(() => { const v = this.control().value; if (Array.isArray(v) && v.some(x => !ids.has(x))) { this.control().setValue(v.filter(x => ids.has(x))); this.control().markAsDirty(); } });
+    });
+  }
+
+  /** Días que el calendario deja elegir. */
+  private readonly fmt = inject(FormatService);
+  private readonly edges = signal<{ after: unknown; before: unknown }>({ after: null, before: null });
+  readonly min = computed(() => { const f = this.field(); const days = [f.future ? this.fmt.today() : '', this.dayOf(this.edges().after)].filter(Boolean).sort(); return days.at(-1) ?? null; });
+  readonly max = computed(() => this.dayOf(this.edges().before) || null);
+  private dayOf(v: unknown) { return typeof v === 'string' && isIsoDate(v.slice(0, 10)) ? v.slice(0, 10) : ''; }
+  private readonly dt = viewChild('dt', { read: ElementRef });
+  /** Fecha y hora son dos partes: abrir el calendario o pasar de una a otra no es dejar el campo, y todavía no se marca el error. */
+  left() {
+    setTimeout(() => {
+      const el = this.dt()?.nativeElement as HTMLElement | undefined; const now = document.activeElement; if (!el || el.contains(now)) return;
+      const panel = now?.closest('zc-panel'); if (panel && !panel.contains(el)) return;
+      this.control().markAsTouched();
     });
   }
 
@@ -161,6 +183,11 @@ export class ResourceFieldComponent implements OnInit {
     const sync = () => { this.current.set(c.value); if (this.field().type === 'phone' && phoneText(this.phone()) !== (c.value ?? '')) this.phone.set(parsePhone(c.value, this.region.pais) ?? { country: this.region.pais, number: '' }); };
     sync();
     c.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => { count(); sync(); });
+    const { after, before } = this.field();
+    for (const [side, id] of [['after', after], ['before', before]] as const) {
+      const other = id ? c.parent?.get(id) : null; if (!other) continue;
+      const read = (v: unknown) => this.edges.update(e => ({ ...e, [side]: v })); read(other.value); other.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(read);
+    }
     const from = c.parent?.get(this.field().dependsOn ?? this.field().centerFrom ?? '');
     if (from) { this.parent.set(from.value); from.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(v => this.parent.set(v)); }
   }

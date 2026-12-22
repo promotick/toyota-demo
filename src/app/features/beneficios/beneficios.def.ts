@@ -130,7 +130,7 @@ export const BENEFICIOS: ResourceDef = {
       ] },
       { title: 'Campaña', step: 'Campaña y contenido', fields: [
         { id: 'inicioCampania', label: 'Inicio de campaña', type: 'date', required: true },
-        { id: 'finCampania', label: 'Fin de campaña', type: 'date', required: true },
+        { id: 'finCampania', label: 'Fin de campaña', type: 'date', required: true, future: true, after: 'inicioCampania' },
       ] },
       { title: 'Contenido', step: 'Campaña y contenido', fields: [
         { id: 'beneficios', label: 'Beneficios', type: 'textarea', required: true, maxLength: 1000, wide: true },

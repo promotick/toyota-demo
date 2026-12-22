@@ -824,3 +824,17 @@ test('participante: desde un evento se llega a su página, y Consulta no puede d
   await login(page, 'Consulta', '/beneficios/eventos/1/detalle?tab=inscritos'); await page.getByRole('main').getByRole('row').nth(1).getByRole('link').first().click(); const sheet = page.getByRole('dialog'); await sheet.locator('dd').getByRole('link').first().click();
   await page.goto('/participantes/lista/36/detalle'); await expect(h1(page)).toHaveText('Andy Benites'); await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
 });
+test('fechas: el calendario no deja elegir días pasados y el error espera a salir del campo', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/eventos/registrar'); const field = page.locator('zc-datetime-field').first(); const open = field.locator('zc-date-field button');
+  await open.click(); const sheet = page.locator('zc-panel'); const today = sheet.locator('[aria-current="date"]'); await expect(today).toBeEnabled();
+  const now = (await today.getAttribute('data-day'))!; for (const d of await sheet.locator('[data-day]').all()) { const day = (await d.getAttribute('data-day'))!; expect([day, await d.isDisabled()]).toEqual([day, day < now]); }
+  expect((await today.boundingBox())!.height).toBeGreaterThanOrEqual(44); await expect(field.locator('[aria-invalid="true"]')).toHaveCount(0); await expectAccessible(page);
+  await today.click(); await expect(field.locator('[aria-invalid="true"]')).toHaveCount(0);
+  await field.locator('zc-date-field input').fill('01/01/2020'); await field.locator('zc-time-field input').fill('10:00'); await page.getByRole('textbox', { name: /^Lugar/ }).click(); await expect(page.getByText('Elige una fecha y hora futuras.')).toBeVisible();
+});
+test('mapa: «Usar mi ubicación» está sobre el mapa', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/eventos/registrar'); const map = page.locator('zc-geo-map .zc-mapa'); const use = page.getByRole('button', { name: 'Usar mi ubicación' });
+  for (const width of [1280, 375]) { await page.setViewportSize({ width, height: 800 }); await use.scrollIntoViewIfNeeded(); const m = (await map.boundingBox())!; const b = (await use.boundingBox())!; expect(b.y).toBeGreaterThan(m.y); expect(b.y + b.height).toBeLessThan(m.y + m.height); expect(b.x + b.width).toBeLessThan(m.x + m.width); }
+  await page.context().grantPermissions(['geolocation']); await page.context().setGeolocation({ latitude: -12.05, longitude: -77.04 }); const lat = page.getByRole('textbox', { name: /^Latitud/ }); await expect(lat).toBeHidden(); await use.click(); await expect(page.locator('zc-location-picker')).toContainText(/-12[.,]05/);
+  await page.getByRole('button', { name: 'Escribir coordenadas' }).click(); await expect(lat).toBeFocused(); await expect(lat).toHaveValue(/-12[.,]05/); await expect(page.getByRole('button', { name: 'Escribir coordenadas' })).toHaveCount(0); await map.evaluate(e => e.scrollIntoView({ block: 'center' })); await expectAccessible(page);
+});

@@ -3,7 +3,7 @@ import { Action, AppModule, moduleForUrl } from '../core/access/modules';
 import { Permissions, Session } from '../core/auth/session.models';
 import { ProgramConfig } from '../core/config/program-config';
 import { RESOURCES } from '../features/registry';
-import { bodyProblems, fieldProblem } from '../shared/resource/form-builder';
+import { PAST_DATE, bodyProblems, fieldProblem } from '../shared/resource/form-builder';
 import { parsePhone, parseSchedule, phoneText, scheduleText } from '../shared/resource/field-values';
 import { fileFit } from '../shared/resource/image-fit';
 import { imageKind } from '../shared/resource/image-kind';
@@ -391,7 +391,7 @@ export class DemoServer {
     // Los campos bloqueados al editar conservan su valor aunque el cuerpo traiga otro.
     const data: Record<string, unknown> = { ...body };
     if (prev) for (const f of fields) if (f.lockedOnEdit) data[f.id] = prev[f.id];
-    const problems = bodyProblems(def, data);
+    const problems = bodyProblems(def, data, this.db.now(), prev);
     for (const f of fields) if (f.lookup && !problems[f.id] && data[f.id]) {
       const ids = new Set(this.db.lookup(f.lookup)?.filter(o => !f.dependsOn || o.padre === data[f.dependsOn]).map(o => o.value));
       if (![data[f.id]].flat().every(x => ids.has(x as number))) problems[f.id] = 'Elige una opción de la lista.';
@@ -605,6 +605,7 @@ export class DemoServer {
         if ((c.min !== undefined && n < c.min) || (c.max !== undefined && n > c.max)) return { columna: c.title, mensaje: `Debe estar entre ${c.min} y ${c.max}.` };
         v[c.key] = n;
       }
+      if (c.future && String(x) < this.db.today) return { columna: c.title, mensaje: PAST_DATE };
       if (c.lookup && !this.db.lookup(c.lookup)?.some(o => o.value === x)) return { columna: c.title, mensaje: `No existe el ID ${x}.` };
     }
     const u = UNIQUE[module];
@@ -616,7 +617,7 @@ export class DemoServer {
     if (v['localId'] && this.db.find('locales', v['localId'])?.['marcaId'] !== v['marcaId']) return { columna: 'ID local', mensaje: 'Ese local no es de la marca.' };
     // Las mismas reglas del formulario para los datos que ambos comparten.
     const mapped = this.fromImport(module, v); const shared = new Set(cols.filter(c => !c.later || v[c.key] !== undefined).map(c => c.key));
-    const p = Object.entries(bodyProblems(def, mapped)).find(([k]) => shared.has(k));
+    const p = Object.entries(bodyProblems(def, mapped, this.db.now())).map(([k, m]) => [k === 'fechaHora' ? 'fecha' : k, m] as const).find(([k]) => shared.has(k));
     return p ? { columna: cols.find(c => c.key === p[0])?.title ?? p[0], mensaje: p[1] } : null;
   }
   /** Dos locales pueden llamarse igual solo si son de marcas distintas. */

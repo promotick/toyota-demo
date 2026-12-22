@@ -112,6 +112,11 @@ export interface FieldDef {
   maxLength?: number;
   min?: number;
   max?: number;
+  /** En fechas: no puede haber pasado (`date` admite hoy; `datetime`, desde este momento). Al editar, la fecha ya guardada se conserva. */
+  future?: boolean;
+  /** En fechas: campo que marca desde o hasta qué día deja elegir el calendario. El mensaje va en `rules`. */
+  after?: string;
+  before?: string;
   pattern?: { regex: RegExp; message: string };
   options?: readonly { value: string; label: string }[];
   lookup?: LookupName;
@@ -160,7 +165,7 @@ export interface FormDef {
 }
 
 /** `decimal` se valida como texto en el motor de Excel y como número en la API. */
-export type ImportColumn = BulkColumn & { decimal?: boolean; lookup?: LookupName; /** Obligatorio en el formulario, pero en el Excel puede quedar para después. */ later?: boolean };
+export type ImportColumn = BulkColumn & { decimal?: boolean; lookup?: LookupName; /** Fecha que no puede haber pasado. */ future?: boolean; /** Obligatorio en el formulario, pero en el Excel puede quedar para después. */ later?: boolean };
 
 export interface ImportDef {
   /** Qué pasa con lo importado, si no es evidente. */

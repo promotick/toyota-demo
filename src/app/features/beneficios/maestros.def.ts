@@ -184,7 +184,7 @@ export const BLOQUEOS: ResourceDef = {
   form: {
     sections: [{ title: 'Datos del bloqueo', fields: [
       { id: 'motivo', label: 'Motivo', type: 'text', required: true, maxLength: 80, wide: true, hint: 'Ej. feriado o mantenimiento.' },
-      { id: 'desde', label: 'Desde', type: 'date', required: true }, { id: 'hasta', label: 'Hasta', type: 'date', hint: 'Vacío: un solo día.' },
+      { id: 'desde', label: 'Desde', type: 'date', required: true, future: true }, { id: 'hasta', label: 'Hasta', type: 'date', future: true, after: 'desde', hint: 'Vacío: un solo día.' },
       { id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas', required: true, wide: true },
       { id: 'localIds', label: 'Locales', type: 'multiselect', lookup: 'locales', dependsOn: 'marcaId', wide: true, hint: 'Vacío: todos los locales de la marca.' },
     ] }],

@@ -73,7 +73,7 @@ export const EVENTOS: ResourceDef = {
         { id: 'privado', label: 'Evento privado', type: 'switch', wide: true, hint: 'Muestra la etiqueta «Evento privado». No limita quién lo ve.' },
       ] },
       { id: 'lugar', title: 'Fecha y lugar', step: 'Evento', fields: [
-        { id: 'fechaHora', label: 'Fecha y hora del evento', type: 'datetime', required: true, wide: true }, { id: 'lugar', label: 'Lugar', type: 'text', required: true, maxLength: 100, wide: true, hint: 'Ej. Explanada del estadio.' },
+        { id: 'fechaHora', label: 'Fecha y hora del evento', type: 'datetime', required: true, wide: true, future: true }, { id: 'lugar', label: 'Lugar', type: 'text', required: true, maxLength: 100, wide: true, hint: 'Ej. Explanada del estadio.' },
         { id: 'direccion', label: 'Dirección', type: 'text', maxLength: 160, wide: true, hint: 'Calle y número, o una referencia.' },
         { id: 'ubigeo', label: 'Departamento, provincia y distrito', type: 'ubigeo', required: true, wide: true },
         { id: 'ubicacion', label: 'Ubicación en el mapa', type: 'location', centerFrom: 'ubigeo', wide: true },
@@ -82,7 +82,7 @@ export const EVENTOS: ResourceDef = {
       { id: 'inscripcion', title: 'Inscripción', step: 'Inscripción', fields: [
         { id: 'modalidad', label: 'Modalidad', type: 'select', options: opciones(MODALIDAD), required: true, wide: true, hint: 'Sorteo: se inscriben y luego se elige a los ganadores al azar. Entrada directa: la reciben al inscribirse, hasta agotar.' },
         { id: 'enlace', label: 'Enlace de inscripción', type: 'url', required: true, maxLength: 300, wide: true, showIf: es('externo') },
-        { id: 'fechaSorteo', label: 'Fecha y hora del sorteo', type: 'datetime', required: true, wide: true, showIf: es('sorteo'), hint: 'La inscripción cierra en ese momento.' },
+        { id: 'fechaSorteo', label: 'Fecha y hora del sorteo', type: 'datetime', required: true, wide: true, future: true, before: 'fechaHora', showIf: es('sorteo'), hint: 'La inscripción cierra en ese momento.' },
         { id: 'ganadores', label: 'Ganadores', type: 'integer', min: 1, max: 100000, required: true, showIf: es('sorteo') },
         { id: 'aforo', label: 'Entradas disponibles', type: 'integer', min: 1, max: 100000, required: true, showIf: es('directo'), hint: 'Los acompañantes también cuentan.' },
         { id: 'maxAcompanantes', label: 'Acompañantes por persona', type: 'integer', min: 0, max: 10, required: true, initial: 0, showIf: propia, hint: 'Con 0, la entrada es individual.' },

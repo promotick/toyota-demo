@@ -22,7 +22,7 @@ export const REUTILIZABLES: ResourceDef = {
       { key: 'beneficioId', title: 'ID beneficio', type: 'integer', lookup: 'beneficios', required: true, help: 'ID del beneficio.', example: 1 },
       { key: 'codigo', title: 'Código', type: 'code', required: true, maxLength: 30, help: 'Letras, números, punto o guion.', example: 'VERANO-20' },
       { key: 'limite', title: 'Límite de usos', type: 'integer', min: 1, required: true, help: 'Cantidad máxima de canjes.', example: 100 },
-      { key: 'vence', title: 'Vence', type: 'date', required: true, help: 'AAAA-MM-DD o dd/mm/aaaa.', example: '2027-03-31' },
+      { key: 'vence', title: 'Vence', type: 'date', required: true, future: true, help: 'AAAA-MM-DD o dd/mm/aaaa.', example: '2027-03-31' },
     ],
   },
 };
@@ -42,7 +42,7 @@ export const PRECARGA: ResourceDef = {
     columns: [
       { key: 'beneficioId', title: 'ID beneficio', type: 'integer', lookup: 'beneficios', required: true, help: 'ID del beneficio.', example: 1 },
       { key: 'codigo', title: 'Código', type: 'code', required: true, maxLength: 30, help: 'Único: cada código se canjea una vez.', example: 'CUP-000123' },
-      { key: 'vence', title: 'Vence', type: 'date', required: true, help: 'AAAA-MM-DD o dd/mm/aaaa.', example: '2027-03-31' },
+      { key: 'vence', title: 'Vence', type: 'date', required: true, future: true, help: 'AAAA-MM-DD o dd/mm/aaaa.', example: '2027-03-31' },
     ],
   },
 };

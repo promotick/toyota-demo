@@ -1,5 +1,5 @@
 import { AbstractControl, FormControl, FormGroup, ValidationErrors, ValidatorFn } from '@angular/forms';
-import { contrastRatio, isHex, zcValidators } from '@zonacards/ui/core';
+import { contrastRatio, isHex, isIsoDate, zcValidators } from '@zonacards/ui/core';
 import { latLngOk, phoneOk, scheduleProblem } from './field-values';
 import { FieldDef, ResourceDef, Row } from './resource.model';
 import { formFields, isEmpty, isFile } from './resource.util';
@@ -21,10 +21,16 @@ export function summaryLine(f: FieldDef, problem: string): string {
   return `${f.type === 'image' ? 'Sube' : ['select', 'multiselect', 'date', 'datetime'].includes(f.type) ? 'Elige' : 'Completa'} «${f.label}»`;
 }
 
+/** `now` es "aaaa-mm-ddThh:mm" en la zona del programa y `saved`, el valor que el registro ya tenía. Sin esto no se revisa si una fecha pasó. */
+export interface When { now: string; saved?: unknown }
+export const PAST_DATE = 'Elige hoy o una fecha futura.';
+const isPast = (f: FieldDef, v: string, w: When) => isIsoDate(v.slice(0, 10)) && v !== w.saved && (f.type === 'date' ? v < w.now.slice(0, 10) : v <= w.now);
+
 /** Reglas de un campo como función pura: las usan el formulario y la API simulada. */
-export function fieldProblem(f: FieldDef, v: unknown): string | null {
+export function fieldProblem(f: FieldDef, v: unknown, when?: When): string | null {
   if (f.type === 'permissions') return f.required && !Object.values((v ?? {}) as Record<string, unknown[]>).some(a => a.length) ? 'Concede al menos un permiso.' : null;
   if (isEmpty(v) || (typeof v === 'string' && !v.trim())) return f.required && f.type !== 'switch' ? missing(f) : null;
+  if (f.future && when && isPast(f, String(v), when)) return f.type === 'date' ? PAST_DATE : 'Elige una fecha y hora futuras.';
   if (f.type === 'richtext') return !htmlText(v) ? (f.required ? missing(f) : null) : f.maxLength && htmlLength(v) > f.maxLength ? `Usa como máximo ${f.maxLength} caracteres.` : null;
   if (f.type === 'steps') return stepsProblem(f, v);
   if (f.type === 'gallery') return galleryProblem(f, v as Photo[]);
@@ -73,7 +79,7 @@ export function isWebUrl(v: unknown): boolean {
 
 /** El campo con su obligatoriedad resuelta para esos valores. */
 export const resolved = (f: FieldDef, v: Record<string, unknown>): FieldDef => (f.requiredIf ? { ...f, required: f.requiredIf(v) } : f);
-const validatorOf = (f: FieldDef): ValidatorFn => (c: AbstractControl) => { const p = fieldProblem(resolved(f, (c.parent as ResourceForm | null)?.getRawValue() ?? {}), c.value); return p ? fail(p) : null; };
+const validatorOf = (f: FieldDef, when?: () => When): ValidatorFn => (c: AbstractControl) => { const p = fieldProblem(resolved(f, (c.parent as ResourceForm | null)?.getRawValue() ?? {}), c.value, when?.()); return p ? fail(p) : null; };
 
 export function initialValue(f: FieldDef): unknown {
   if (f.initial !== undefined) return f.initial;
@@ -90,10 +96,10 @@ export const fieldGroup = (fields: readonly FieldDef[], x: Record<string, unknow
   new FormGroup(Object.fromEntries(fields.map(f => [f.id, new FormControl<unknown>(x[f.id] ?? initialValue(f), { nonNullable: true, validators: [validatorOf(f)] })])));
 
 /** `editing`: la fila es la que se edita; si no, es de donde se copia y nada queda bloqueado. */
-export function buildForm(def: ResourceDef, row: Row | null, editing = !!row): ResourceForm {
+export function buildForm(def: ResourceDef, row: Row | null, editing = !!row, now?: () => string): ResourceForm {
   const controls: Record<string, FormControl<unknown>> = {};
   for (const f of formFields(def)) {
-    const validators = [validatorOf(f)];
+    const validators = [validatorOf(f, now && (() => ({ now: now(), saved: editing ? row?.[f.id] : undefined })))];
     if (f.type === 'date') validators.push(zcValidators.date());
     controls[f.id] = new FormControl<unknown>({ value: row?.[f.id] ?? initialValue(f), disabled: !!(editing && f.lockedOnEdit) }, { nonNullable: true, validators });
   }
@@ -109,11 +115,11 @@ export function buildForm(def: ResourceDef, row: Row | null, editing = !!row): R
 }
 
 /** Problemas de un cuerpo completo (servidor simulado): por campo visible y luego las reglas entre campos. */
-export function bodyProblems(def: ResourceDef, body: Record<string, unknown>): Record<string, string> {
+export function bodyProblems(def: ResourceDef, body: Record<string, unknown>, now?: string, saved?: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const f of formFields(def)) {
     if (isFile(f) || (f.showIf && !f.showIf(body))) continue;
-    const p = fieldProblem(resolved(f, body), body[f.id]);
+    const p = fieldProblem(resolved(f, body), body[f.id], now ? { now, saved: saved?.[f.id] } : undefined);
     if (p) out[f.id] = p;
   }
   for (const r of def.form?.rules ?? []) if (!out[r.field] && !isEmpty(body[r.field]) && !r.valid(body)) out[r.field] = r.message;

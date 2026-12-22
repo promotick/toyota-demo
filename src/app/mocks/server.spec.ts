@@ -472,6 +472,14 @@ describe('eventos, inscritos y sorteo', () => {
     expect((await save(7, { ganadores: 2 })).data.campos.ganadores).toBeTruthy(); expect((await save(7, { fechaSorteo: '2026-01-01T10:00' })).data.campos.fechaSorteo).toBeTruthy();
     expect((await save(1, { fechaSorteo: '2099-01-01T10:00' })).data.campos.fechaSorteo).toContain('antes del evento'); expect((await save(1, { ganadores: 25 })).status).toBe(200);
   });
+  it('las fechas nuevas no pueden haber pasado, y las ya guardadas se conservan', async () => {
+    await login('Administrador'); const { id: _, ...e } = await get('/beneficios/eventos/6'); const save = (x: object) => post('/beneficios/eventos/actualizar', { ...e, ...x });
+    expect((await save({ fechaHora: '2020-01-01T10:00' })).data.campos.fechaHora).toContain('futuras'); expect((await save({ fechaHora: '2099-01-01T10:00' })).status).toBe(201);
+    const past = (await post('/beneficios/eventos/listar', { start: 0, length: 50 })).data.data.find((x: any) => x.situacion === 'finalizado'); const old = await get('/beneficios/eventos/' + past.id);
+    expect((await post('/beneficios/eventos/actualizar', { ...old, titulo: 'Otro nombre' })).status).toBe(200); expect((await post('/beneficios/eventos/actualizar', { ...old, fechaHora: '2020-01-01T10:00' })).data.campos.fechaHora).toBeTruthy();
+    const block = { marcaId: 2, localIds: [], motivo: 'Feriado', desde: '2020-01-01', hasta: null }; expect((await post('/beneficios/bloqueos/guardar', block)).data.campos.desde).toBe('Elige hoy o una fecha futura.');
+    const { id: __, ...b } = await get('/beneficios/1'); expect((await post('/beneficios/guardar', { ...b, inicioCampania: '2020-01-01', finCampania: '2020-02-01' })).data.campos).toMatchObject({ finCampania: 'Elige hoy o una fecha futura.' });
+  });
   it('sin permiso de Participantes, las inscripciones llegan sin datos personales', async () => {
     await login('Administrador'); const rol = await get('/seguridad/roles/3'); const { participantes: _, ...permisos } = rol.permisos; await post('/seguridad/roles/guardar', { ...rol, permisos });
     await login('Consulta'); const [x] = await people(1); expect(x.codigo).toBeTruthy(); expect([x.participante, x.documento, x.email]).toEqual([null, null, null]);

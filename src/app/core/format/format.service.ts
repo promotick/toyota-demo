@@ -2,11 +2,15 @@ import { Injectable, inject } from '@angular/core';
 import { formatDate, formatMoney, formatNumber, isIsoDate, isoToDate, todayIso } from '@zonacards/ui/core';
 import { PROGRAM } from '../config/program-config';
 
+/** Este momento en la zona del programa: "aaaa-mm-ddThh:mm". */
+export const localNow = (zone: string) => `${todayIso(zone)}T${new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())}`;
+
 /** Fechas, montos y números con el país y la zona horaria del programa. Nada se formatea a mano en las pantallas. */
 @Injectable({ providedIn: 'root' })
 export class FormatService {
   private readonly region = inject(PROGRAM).region;
   today() { return todayIso(this.region.zonaHoraria); }
+  now() { return localNow(this.region.zonaHoraria); }
   number(n: number) { return formatNumber(n, this.region.pais); }
   /** Porcentaje con un decimal solo si hace falta: «21,8 %» o «21.8 %» según el país, «22 %». */
   percent(n: number) { return `${new Intl.NumberFormat(this.region.pais === 'pe' ? 'es-PE' : `es-${this.region.pais.toUpperCase()}`, { maximumFractionDigits: 1 }).format(n)} %`; }

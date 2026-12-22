@@ -107,7 +107,7 @@ export class ResourceFormComponent implements OnInit {
     });
   }
   ngOnInit() {
-    this.form = buildForm(this.def(), this.row() ?? this.from(), !!this.row());
+    this.form = buildForm(this.def(), this.row() ?? this.from(), !!this.row(), () => this.fmt.now());
     this.refresh();
     this.saved = this.snapshot();
     const d = this.draft();
