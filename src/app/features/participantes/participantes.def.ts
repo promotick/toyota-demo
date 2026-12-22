@@ -17,13 +17,13 @@ export const PARTICIPANTES: ResourceDef = {
   module: 'participantes', titulo: 'Participantes', singular: 'participante', plural: 'participantes', icon: 's:users-group-rounded', view: 'table', toggle: true, sort: { id: 'id', desc: true },
   search: { placeholder: 'Usuario, nombres o email', fields: ['usuario', 'nombres', 'apellidoPaterno', 'email'] },
   filters: [{ id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
-  card: { title: 'nombres', titleExtra: 'apellidoPaterno', subtitle: 'email', fields: ['nroDocumento', 'vin', 'visitas', 'canjes'] },
+  card: { title: 'nombres', titleExtra: 'apellidoPaterno', subtitle: 'email', meta: 'nroDocumento', metaLabel: 'Doc.', fields: ['visitas', 'canjes'], footer: { field: 'vin', label: 'VIN', empty: 'No registrado' } },
   columns: COLUMNAS_PARTICIPANTE,
 };
 
 /** Módulo propio en el menú: comparte la pantalla de carga del motor, pero tiene su URL y sus permisos. */
 export const CARGA_PARTICIPANTES: ResourceDef = {
-  module: 'participantes-carga', titulo: 'Carga de participantes', singular: 'participante', plural: 'participantes', icon: 's:import', view: 'table', sort: { id: 'id', desc: true }, columns: [], search: { placeholder: '', fields: [] }, card: { title: 'id', fields: [] },
+  module: 'participantes-carga', titulo: 'Carga de participantes', singular: 'participante', plural: 'participantes', icon: 's:upload-minimalistic', view: 'table', sort: { id: 'id', desc: true }, columns: [], search: { placeholder: '', fields: [] }, card: { title: 'id', fields: [] },
   importer: { template: 'formato-carga-participantes', keyOf: v => String(v['nroDocumento']), guides: [{ label: 'Catálogos válidos', lookup: 'catalogos' }], columns: [
     { key: 'tipoDocumento', title: 'Tipo documento', type: 'option', options: ['DNI', 'CE', 'PAS'], required: true, help: 'DNI, CE o PAS.', example: 'DNI' },
     { key: 'nroDocumento', title: 'Nro documento', type: 'code', maxLength: 12, required: true, help: 'Sin espacios.', example: '00000001' },

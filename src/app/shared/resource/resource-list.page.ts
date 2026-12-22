@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, linkedSignal, resource, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { BadgeComponent } from '@zonacards/ui/badge';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { CARD } from '@zonacards/ui/card';
 import { DateRangeValue, NARROW_QUERY, injectMedia } from '@zonacards/ui/core';
@@ -43,7 +44,7 @@ import { ValueComponent, textOf } from './value.component';
 @Component({
   selector: 'app-resource-list',
   imports: [
-    ...CARD, NgTemplateOutlet, RouterLink, RouterOutlet, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
+    ...CARD, BadgeComponent, NgTemplateOutlet, RouterLink, RouterOutlet, ButtonDirective, DateRangeComponent, FieldComponent, IconComponent, MenuComponent, OverlayComponent, PageHeaderComponent, PaginationComponent,
     SelectComponent, SkeletonComponent, StateComponent, CardsViewDirective, CellDefDirective, DataTableComponent, DataViewComponent, FilterBarComponent, FilterMainDirective,
     RowActionsDirective, TableViewDirective, TooltipDirective, RemoteImageComponent, StatusBadgeComponent, ValueComponent,
   ],
@@ -210,7 +211,9 @@ export class ResourceListPage {
   });
   private readonly column = (id?: string) => this.def().columns.find(c => c.id === id) ?? null;
   readonly cardMeta = computed(() => this.column(this.def().card.meta));
-  readonly cardLink = computed(() => this.column(this.def().card.link?.field));
+  readonly cardFooter = computed(() => this.column(this.def().card.footer?.field));
+  readonly subtitleOf = (r: Row) => { const c = this.column(this.def().card.subtitle); return c && r[c.id] ? textOf(c, r[c.id], this.fmt) : ''; };
+  readonly listOf = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
   readonly cardFields = computed(() => this.def().card.fields.flatMap(id => this.def().columns.find(c => c.id === id) ?? []));
   readonly rowId = (r: Row) => String(r.id);
   readonly nameOf = (r: Row) => { const c = this.def().columns.find(x => x.id === this.def().card.title); return c ? textOf(c, r[c.id], this.fmt) : String(r.id); };
@@ -263,7 +266,7 @@ export class ResourceListPage {
     try { await job(); this.toast.success('Descarga lista', { text: 'Revisa la carpeta de descargas.' }); } catch (e) { this.fail('No se pudo descargar', e); } finally { this.downloading.set(false); }
   }
   readonly mobileActions = computed<ZcMenuItem[]>(() => [
-    ...(this.canImport() ? [{ id: 'importar', label: 'Importar Excel', icon: 's:import' as const }] : []),
+    ...(this.canImport() ? [{ id: 'importar', label: 'Importar Excel', icon: 's:upload-minimalistic' as const }] : []),
     ...(this.canExport() ? [{ id: 'exportar', label: 'Descargar Excel', icon: 's:download-minimalistic' as const }] : []),
   ]);
   onMobileAction(i: ZcMenuItem) { if (i.id === 'importar') void this.router.navigate([this.importLink()]); else void this.exportAll(); }

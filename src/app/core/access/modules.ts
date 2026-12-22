@@ -50,7 +50,7 @@ export const MODULES: readonly AppModule[] = [
   { id: 'vin', path: '/administracion/vin', grupo: G.ben, nombre: 'VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
 
   { id: 'participantes', path: '/participantes', ruta: '/participantes/lista', grupo: G.par, nombre: 'Participantes', icon: 's:users-group-rounded', acciones: ['ver', 'editar'] },
-  { id: 'participantes-carga', path: '/participantes/importar', grupo: G.par, nombre: 'Carga de participantes', icon: 's:import', acciones: ['ver', 'importar'] },
+  { id: 'participantes-carga', path: '/participantes/importar', grupo: G.par, nombre: 'Carga de participantes', icon: 's:upload-minimalistic', acciones: ['ver', 'importar'] },
 
   { id: 'reporte-participantes', path: '/reportes/participantes', grupo: G.rep, nombre: 'Participantes', icon: 's:user-check', acciones: REPORT },
   { id: 'reporte-consumos', path: '/reportes/consumos', grupo: G.rep, nombre: 'Consumos', icon: 's:bill-list', acciones: REPORT },

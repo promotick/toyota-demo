@@ -4,7 +4,7 @@ export const USUARIOS: ResourceDef = {
   module: 'usuarios', titulo: 'Usuarios', singular: 'usuario', plural: 'usuarios', nuevo: 'Nuevo usuario', icon: 's:user-rounded', view: 'table', toggle: true, sort: { id: 'nombre', desc: false },
   search: { placeholder: 'Nombre o correo', fields: ['nombre', 'correo'] },
   filters: [{ id: 'rolId', label: 'Rol', type: 'select', lookup: 'roles' }, { id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
-  card: { title: 'nombre', subtitle: 'correo', fields: ['rol', 'ultimoIngreso'] },
+  card: { title: 'nombre', subtitle: 'correo', meta: 'rol', fields: [], footer: { field: 'ultimoIngreso', label: 'Último ingreso', empty: 'Aún no ingresa' } },
   columns: [{ id: 'nombre', header: 'Nombre', sortable: true }, { id: 'correo', header: 'Correo', sortable: true }, { id: 'rol', header: 'Rol', sortable: true }, { id: 'ultimoIngreso', header: 'Último ingreso', type: 'datetime', sortable: true }],
   form: { sections: [{ title: 'Datos del usuario', description: 'Al crearlo, recibe un correo para definir su contraseña.', fields: [
     { id: 'nombre', label: 'Nombre completo', type: 'text', required: true, maxLength: 80 }, { id: 'correo', label: 'Correo', type: 'email', required: true, maxLength: 120, lockedOnEdit: true }, { id: 'rolId', label: 'Rol', type: 'select', lookup: 'roles', required: true },
@@ -25,7 +25,7 @@ export const ROLES: ResourceDef = {
 export const MENUS: ResourceDef = {
   module: 'menus', titulo: 'Menú', singular: 'opción', plural: 'opciones', icon: 's:hamburger-menu', view: 'table', toggle: true, sort: { id: 'orden', desc: false },
   search: { placeholder: 'Opción o grupo', fields: ['nombre', 'grupo'] },
-  card: { title: 'nombre', subtitle: 'grupo', fields: ['orden', 'url'] },
+  card: { title: 'nombre', subtitle: 'grupo', meta: 'orden', fields: [], footer: { field: 'url', empty: 'Sin ruta' } },
   columns: [{ id: 'orden', header: 'Orden', type: 'number', sortable: true }, { id: 'nombre', header: 'Opción', sortable: true }, { id: 'grupo', header: 'Grupo', sortable: true }, { id: 'url', header: 'Ruta' }],
   form: { sections: [{ title: 'Datos de la opción', fields: [
     { id: 'nombre', label: 'Nombre en el menú', type: 'text', required: true, maxLength: 40 }, { id: 'grupo', label: 'Grupo', type: 'text', required: true, maxLength: 40 }, { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 999, required: true }, { id: 'url', label: 'Ruta', type: 'text', required: true, lockedOnEdit: true },

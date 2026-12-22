@@ -96,6 +96,27 @@ export interface ResourceEndpoints {
 
 export interface RowDownload { id: string; label: string; path: (row: Row) => string; when?: (row: Row) => boolean }
 
+/**
+ * Tarjeta de un registro (siempre en móvil). De arriba abajo: quién es, cómo está, sus datos y un pie.
+ * El ID no va aquí: está en el detalle y en la tabla. Los datos van de a dos; uno suelto va en `meta` o en el pie.
+ */
+export interface CardDef {
+  title: string;
+  /** Columna que completa el nombre, p. ej. el apellido. */
+  titleExtra?: string;
+  subtitle?: string;
+  /** Foto a todo el ancho. */
+  image?: string;
+  /** Imagen pequeña junto al título (logos). Sin imagen se ve el ícono del módulo. */
+  thumb?: string;
+  /** Dato corto junto al estado, p. ej. «Orden 1». `metaLabel` cambia su etiqueta; vacía, la quita. */
+  meta?: string;
+  metaLabel?: string;
+  fields: readonly string[];
+  /** Una línea al pie: enlace, etiquetas (tipo `list`) o un dato con su etiqueta. `empty` lo reemplaza cuando no hay. */
+  footer?: { field: string; /** Columna que lo completa: mes y año. */ extra?: string; label?: string; empty: string };
+}
+
 export interface ResourceDef {
   /** id del módulo (core/access/modules.ts): da la ruta, el prefijo de la API y los permisos. */
   module: string;
@@ -108,8 +129,7 @@ export interface ResourceDef {
   nuevo?: string;
   icon: IconName;
   columns: readonly ColumnDef[];
-  /** Tarjeta (siempre en móvil): título, subtítulo, foto y los datos clave. */
-  card: { title: string; /** Columna que completa el nombre, p. ej. el apellido. */ titleExtra?: string; subtitle?: string; image?: string; fields: readonly string[]; /** Dato corto junto al estado, p. ej. «Orden 1». */ meta?: string; /** Enlace al pie de la tarjeta y el texto que lo reemplaza cuando no hay. */ link?: { field: string; empty: string } };
+  card: CardDef;
   view: 'cards' | 'table';
   search: { placeholder: string; fields: readonly string[] };
   filters?: readonly FilterDef[];

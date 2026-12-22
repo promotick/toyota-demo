@@ -23,18 +23,18 @@ export const REPORTES: Record<string, ResourceDef> = {
   }),
   'reporte-canjes': report({
     module: 'reporte-canjes', titulo: 'Reporte de canjes', icon: 's:ticket-sale', sort: { id: 'fecha', desc: true }, search: { placeholder: 'Promoción, marca, cupón o código', fields: ['promocion', 'marca', 'cupon', 'identificador'] },
-    filters: [periodo(1), SUBVENCION], card: { title: 'promocion', subtitle: 'marca', fields: ['fecha', 'cupon', 'montoCupon', 'subvencionado'] },
+    filters: [periodo(1), SUBVENCION], card: { title: 'promocion', subtitle: 'marca', fields: ['cupon', 'montoCupon'], footer: { field: 'fecha', label: 'Fecha', empty: 'Sin fecha' } },
     columns: [{ id: 'id', header: 'Ítem', type: 'number' }, { id: 'promocion', header: 'Promoción' }, ...PROMO, { id: 'promocionId', header: 'Código promoción', type: 'number', hidden: true }, { id: 'dispositivo', header: 'Dispositivo', hidden: true }, { id: 'cupon', header: 'Código cupón' },
       { id: 'subvencionado', header: '¿Subvencionado?', type: 'boolean' }, { id: 'operador', header: 'Operador', hidden: true }, { id: 'montoCupon', header: 'Monto del cupón', type: 'money', sortable: true }, ...FECHA, { id: 'vin', header: 'VIN', module: 'vin' }],
   }),
   'reporte-visitados': report({
     module: 'reporte-visitados', titulo: 'Beneficios visitados', icon: 's:eye', sort: { id: 'visitas', desc: true }, search: { placeholder: 'Documento, promoción o marca', fields: ['documento', 'promocion', 'marca'] },
-    filters: [periodo(1)], card: { title: 'promocion', subtitle: 'marca', fields: ['documento', 'visitas', 'mes', 'anio'] },
+    filters: [periodo(1)], card: { title: 'promocion', subtitle: 'marca', fields: ['documento', 'visitas'], footer: { field: 'mes', extra: 'anio', label: 'Visitado en', empty: 'Sin fecha' } },
     columns: [{ id: 'documento', header: 'Documento' }, { id: 'vin', header: 'VIN', module: 'vin' }, ...PROMO, { id: 'promocionId', header: 'Código promoción', type: 'number', hidden: true }, { id: 'promocion', header: 'Promoción' }, { id: 'visitas', header: 'Cantidad de visitas', type: 'number', sortable: true }, { id: 'anio', header: 'Año visita' }, { id: 'mes', header: 'Mes visita' }],
   }),
   'reporte-canjeados': report({
     module: 'reporte-canjeados', titulo: 'Beneficios canjeados', icon: 's:check-circle', sort: { id: 'fecha', desc: true }, search: { placeholder: 'Documento, usuario, beneficio o cupón', fields: ['documento', 'usuario', 'promocion', 'cupon'] },
-    filters: [periodo(3)], card: { title: 'promocion', subtitle: 'marca', fields: ['documento', 'cupon', 'fecha'] },
+    filters: [periodo(3)], card: { title: 'promocion', subtitle: 'marca', fields: ['documento', 'cupon'], footer: { field: 'fecha', label: 'Fecha', empty: 'Sin fecha' } },
     columns: [{ id: 'documento', header: 'Nro. documento' }, { id: 'vin', header: 'VIN', module: 'vin' }, { id: 'usuario', header: 'Usuario' }, { id: 'categoria', header: 'Categoría', sortable: true }, { id: 'marca', header: 'Marca', sortable: true }, { id: 'promocion', header: 'Beneficio' }, { id: 'cupon', header: 'Código de cupón' }, { id: 'fecha', header: 'Fecha de creación', type: 'date', sortable: true }, { id: 'anio', header: 'Año canje' }, { id: 'mes', header: 'Mes canje' }],
   }),
   'reporte-intentos': report({

@@ -16,7 +16,7 @@ export const BENEFICIOS: ResourceDef = {
   module: 'beneficios', titulo: 'Beneficios', singular: 'beneficio', plural: 'beneficios', nuevo: 'Nuevo beneficio', icon: 's:gift',
   view: 'cards', toggle: true, sort: { id: 'id', desc: true },
   search: { placeholder: 'Título, subtítulo, marca o categoría', fields: ['titulo', 'subtitulo', 'marca', 'categoria'] },
-  card: { title: 'titulo', subtitle: 'marca', image: 'imagen', fields: ['categoria', 'catalogo', 'finCampania', 'valor'] },
+  card: { title: 'titulo', subtitle: 'marca', image: 'imagen', meta: 'valor', metaLabel: '', fields: ['categoria', 'catalogo'], footer: { field: 'finCampania', label: 'Fin de campaña', empty: 'Sin fecha' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true },
     { id: 'imagen', header: 'Imagen', type: 'image' },

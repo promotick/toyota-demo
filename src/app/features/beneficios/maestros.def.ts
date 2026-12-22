@@ -6,7 +6,7 @@ const CATALOGO_GUIA = [{ label: 'Catálogos', lookup: 'catalogos' as const }];
 export const CATEGORIAS: ResourceDef = {
   module: 'categorias', titulo: 'Categorías', singular: 'categoría', plural: 'categorías', nuevo: 'Nueva categoría', icon: 's:tag', view: 'table', toggle: true, sort: { id: 'orden', desc: false },
   search: { placeholder: 'Nombre de la categoría', fields: ['nombre'] }, filters: [ESTADO],
-  card: { title: 'nombre', image: 'imagen', fields: ['catalogos', 'orden'] },
+  card: { title: 'nombre', image: 'imagen', meta: 'orden', fields: [], footer: { field: 'catalogos', empty: 'Sin catálogos' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' },
     { id: 'catalogos', header: 'Catálogos', type: 'list' }, { id: 'orden', header: 'Orden', type: 'number', sortable: true },
@@ -28,7 +28,7 @@ export const CATEGORIAS: ResourceDef = {
 export const MARCAS: ResourceDef = {
   module: 'marcas', titulo: 'Marcas', singular: 'marca', plural: 'marcas', nuevo: 'Nueva marca', icon: 's:shop-2', view: 'table', toggle: true, sort: { id: 'nombre', desc: false },
   search: { placeholder: 'Nombre de la marca', fields: ['nombre'] }, filters: [ESTADO],
-  card: { title: 'nombre', image: 'imagen', fields: ['id', 'beneficios'] },
+  card: { title: 'nombre', thumb: 'imagen', meta: 'beneficios', fields: [] },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true },
     { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true },
@@ -47,7 +47,7 @@ export const LOCALES: ResourceDef = {
   module: 'locales', titulo: 'Locales', singular: 'local', plural: 'locales', nuevo: 'Nuevo local', icon: 's:map-point', view: 'table', toggle: true, sort: { id: 'nombre', desc: false },
   search: { placeholder: 'Nombre, dirección o marca', fields: ['nombre', 'direccion', 'marca'] },
   filters: [{ id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' }, ESTADO],
-  card: { title: 'nombre', subtitle: 'marca', fields: ['direccion', 'latitud', 'longitud'] },
+  card: { title: 'nombre', subtitle: 'marca', fields: [], footer: { field: 'direccion', empty: 'Sin dirección' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'marca', header: 'Marca', sortable: true }, { id: 'marcaId', header: 'ID marca', type: 'number', hidden: true },
     { id: 'direccion', header: 'Dirección' }, { id: 'latitud', header: 'Latitud' }, { id: 'longitud', header: 'Longitud' },
@@ -76,7 +76,7 @@ export const LOCALES: ResourceDef = {
 export const EVENTOS: ResourceDef = {
   module: 'eventos', titulo: 'Eventos', singular: 'evento', plural: 'eventos', nuevo: 'Nuevo evento', icon: 's:calendar', view: 'cards', toggle: true, sort: { id: 'fechaHora', desc: true },
   search: { placeholder: 'Título o descripción', fields: ['titulo', 'descripcion'] }, filters: [ESTADO],
-  card: { title: 'titulo', image: 'imagen', fields: ['fechaHora', 'enlace'] },
+  card: { title: 'titulo', subtitle: 'fechaHora', image: 'imagen', fields: [], footer: { field: 'enlace', empty: 'Sin link de inscripción' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'titulo', header: 'Título', sortable: true }, { id: 'descripcion', header: 'Descripción', hidden: true },
     { id: 'fechaHora', header: 'Fecha y hora', type: 'datetime', sortable: true }, { id: 'enlace', header: 'Inscripción', type: 'link' },
@@ -99,7 +99,7 @@ export const EVENTOS: ResourceDef = {
 export const VIN: ResourceDef = {
   module: 'vin', titulo: 'VIN', singular: 'VIN', plural: 'VIN', nuevo: 'Nuevo VIN', icon: 's:qr-code', view: 'table', toggle: true, sort: { id: 'id', desc: true },
   search: { placeholder: 'VIN', fields: ['vin'] }, filters: [{ id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' }, ESTADO],
-  card: { title: 'vin', fields: ['catalogo', 'id'] },
+  card: { title: 'vin', subtitle: 'catalogo', fields: [] },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'vin', header: 'VIN', sortable: true }, { id: 'catalogo', header: 'Catálogo' }, { id: 'catalogoId', header: 'ID catálogo', type: 'number', hidden: true },
   ],

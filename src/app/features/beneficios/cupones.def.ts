@@ -5,7 +5,7 @@ const ESTADOS = [{ value: 'disponible', label: 'Disponible' }, { value: 'canjead
 export const REUTILIZABLES: ResourceDef = {
   module: 'reutilizables', titulo: 'Cupones reutilizables', singular: 'cupón', plural: 'cupones', icon: 's:refresh', view: 'table', sort: { id: 'id', desc: true },
   search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'] },
-  card: { title: 'codigo', subtitle: 'beneficio', fields: ['usos', 'limite', 'vence'] },
+  card: { title: 'codigo', subtitle: 'beneficio', fields: ['usos', 'limite'], footer: { field: 'vence', label: 'Vence', empty: 'Sin vencimiento' } },
   columns: [
     { id: 'codigo', header: 'Código', sortable: true }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true }, { id: 'beneficio', header: 'Beneficio' },
     { id: 'usos', header: 'Usos', type: 'number', sortable: true }, { id: 'limite', header: 'Límite de usos', type: 'number' }, { id: 'vence', header: 'Vence', type: 'date', sortable: true },

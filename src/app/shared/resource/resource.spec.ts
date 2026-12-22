@@ -17,7 +17,10 @@ describe('definiciones de recursos', () => {
     it(`${d.module}: tarjeta, orden y filtros apuntan a columnas que existen`, () => {
       const cols = d.columns.map(c => c.id);
       expect(new Set(cols).size).toBe(cols.length);
-      expect(cols).toEqual(expect.arrayContaining([d.card.title, ...d.card.fields]));
+      const { title, titleExtra, subtitle, image, thumb, meta, fields, footer } = d.card;
+      expect(cols).toEqual(expect.arrayContaining([title, titleExtra, subtitle, image, thumb, meta, footer?.field, footer?.extra, ...fields].filter(Boolean)));
+      // Estructura de la tarjeta: sin ID y sin un dato suelto.
+      expect(fields).not.toContain('id'); expect(fields.length % 2).toBe(0);
       expect(d.columns.find(c => c.id === d.sort.id) ?? { sortable: true }).toBeTruthy();
       expect((d.filters ?? []).length).toBeLessThanOrEqual(3);
       const ids = formFields(d).map(f => f.id);
