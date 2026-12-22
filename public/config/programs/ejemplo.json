@@ -9,7 +9,7 @@
   "api": { "base": "/api" },
   "sesion": { "avisoSegundos": 60 },
   "archivos": { "imagenMaxMb": 3, "excelMaxMb": 5, "comprimidoMaxMb": 50, "comprimidos": [".zip"] },
-  "modulos": { "desactivados": ["vin", "eventos"] },
+  "modulos": { "desactivados": ["vin", "eventos", "inscripciones"] },
   "recursos": {
     "participantes": { "titulo": "Socios", "singular": "socio", "etiquetas": { "id": "ID socio" } },
     "catalogos": { "titulo": "Segmentos", "singular": "segmento", "nuevo": "Nuevo segmento" }

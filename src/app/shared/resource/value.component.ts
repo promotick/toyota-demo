@@ -6,9 +6,11 @@ import { moduleById, routeOf } from '../../core/access/modules';
 import { SessionService } from '../../core/auth/session.service';
 import { FormatService } from '../../core/format/format.service';
 import { RemoteImageComponent } from '../ui/remote-image.component';
+import { phoneLabel } from './field-values';
 import { isWebUrl } from './form-builder';
 import { ColumnDef, Row } from './resource.model';
 import { isEmpty } from './resource.util';
+import { Photo, htmlText } from './rich-text';
 import { SheetLinks, SheetRef } from './sheet-links';
 
 /** Texto de un dato según el tipo de su columna. También lo usan la descarga y el detalle. */
@@ -22,6 +24,10 @@ export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
     case 'datetime': return f.dateTime(String(v));
     case 'boolean': return v ? 'Sí' : 'No';
     case 'state': return c.states?.[String(v)]?.label ?? String(v);
+    case 'phone': return phoneLabel(v);
+    case 'html': return htmlText(v);
+    case 'steps': return (v as string[]).map((x, i) => `${i + 1}. ${x}`).join('\n');
+    case 'photos': { const n = (v as Photo[]).length; return `${n} ${n === 1 ? 'foto' : 'fotos'}`; }
     case 'list': return Array.isArray(v) ? v.join(', ') : String(v);
     default: return String(v);
   }
@@ -49,9 +55,21 @@ export function textOf(c: ColumnDef, v: unknown, f: FormatService): string {
             </a>
           } @else { <span class="break-words">{{ text() }}</span> }
         }
-        @case ('note') { <span class="break-words whitespace-pre-line">{{ text() }}</span> }
+        @case ('note') { <span [class]="clamp() ? 'line-clamp-2 min-w-44 max-w-[420px] whitespace-normal' : 'break-words whitespace-pre-line'" [title]="clamp() ? text() : ''">{{ text() }}</span> }
+        @case ('html') {
+          <!-- Angular limpia lo que recibe innerHTML: nunca se confía en que el servidor ya lo hizo. -->
+          @if (clamp()) { <span class="line-clamp-2 min-w-44 max-w-[420px] whitespace-normal" [title]="text()">{{ text() }}</span> } @else { <div class="app-prose break-words font-normal" [innerHTML]="value()"></div> }
+        }
+        @case ('steps') {
+          @if (clamp()) { <span class="line-clamp-2 min-w-44 max-w-[420px] whitespace-normal" [title]="text()">{{ text() }}</span> }
+          @else { <ol class="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-2 p-0">@for (s of $any(value()); track $index) { <li class="flex min-w-0 gap-2"><span class="num grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-caption font-semibold">{{ $index + 1 }}</span><span class="min-w-0 pt-0.5 break-words">{{ s }}</span></li> }</ol> }
+        }
+        @case ('photos') {
+          @if (clamp()) { <span class="num">{{ text() }}</span> }
+          @else { <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3">@for (p of $any(value()); track $index) { <li class="min-w-0"><app-image class="aspect-[4/3] w-full rounded-sm" [src]="p.src" [alt]="p.alt" /></li> }</ul> }
+        }
         @case ('datetime') { <span class="num">{{ text() }}</span> }
-        @default { <span class="num" [class]="!clamp() ? 'break-words' : column().wide ? 'line-clamp-2 max-w-[420px] whitespace-normal' : 'block max-w-[260px] truncate'" [title]="clamp() ? text() : ''">{{ text() }}</span> }
+        @default { <span class="num" [class]="!clamp() ? 'break-words' : column().wide ? 'line-clamp-2 min-w-44 max-w-[420px] whitespace-normal' : 'block max-w-[260px] truncate'" [title]="clamp() ? text() : ''">{{ text() }}</span> }
       }
     }`,
 })

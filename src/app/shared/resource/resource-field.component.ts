@@ -1,24 +1,40 @@
-import { ChangeDetectionStrategy, Component, Injector, OnInit, Signal, computed, inject, input, runInInjectionContext, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, OnInit, Signal, afterNextRender, computed, effect, inject, input, resource, runInInjectionContext, signal, untracked, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { fieldError } from '@zonacards/ui/core';
+import { PhoneValue, fieldError } from '@zonacards/ui/core';
+import { ColorFieldComponent } from '@zonacards/ui/color';
 import { DateFieldComponent } from '@zonacards/ui/date-field';
 import { DateTimeFieldComponent } from '@zonacards/ui/datetime-field';
 import { FieldComponent, InputDirective } from '@zonacards/ui/field';
 import { ZcOption } from '@zonacards/ui/listbox';
+import { LocationPickerComponent } from '@zonacards/ui/location-picker';
 import { MoneyFieldComponent } from '@zonacards/ui/money-field';
 import { NumberFieldComponent } from '@zonacards/ui/number-field';
+import { PhoneFieldComponent } from '@zonacards/ui/phone-field';
+import { RichTextComponent } from '@zonacards/ui/rich-text';
 import { SelectComponent } from '@zonacards/ui/select';
 import { SwitchComponent } from '@zonacards/ui/switch';
+import { UbigeoSelectComponent, loadUbigeo } from '@zonacards/ui/ubigeo';
 import { PROGRAM } from '../../core/config/program-config';
+import { DayHours, LatLng, parsePhone, phoneText } from './field-values';
+import { GalleryFieldComponent } from './gallery-field.component';
 import { ImageFieldComponent } from './image-field.component';
+import { ListFieldComponent } from './list-field.component';
 import { PermissionsFieldComponent } from './permissions-field.component';
 import { ResourceApi } from './resource-api.service';
-import { FieldDef } from './resource.model';
+import { FieldDef, FieldNote } from './resource.model';
+import { htmlLength } from './rich-text';
+import { ScheduleFieldComponent } from './schedule-field.component';
+import { StepsFieldComponent } from './steps-field.component';
+
+let seq = 0;
+/** Más lejos que esto (en grados, unos 50 km), el punto marcado ya no es del distrito elegido. */
+const FAR = 0.5;
 
 /** Un campo del formulario: el tipo de su definición elige el control del sistema de diseño. */
 @Component({
   selector: 'app-resource-field',
-  imports: [ReactiveFormsModule, DateFieldComponent, DateTimeFieldComponent, FieldComponent, InputDirective, MoneyFieldComponent, NumberFieldComponent, SelectComponent, SwitchComponent, ImageFieldComponent, PermissionsFieldComponent],
+  imports: [ColorFieldComponent, ReactiveFormsModule, DateFieldComponent, DateTimeFieldComponent, FieldComponent, InputDirective, LocationPickerComponent, MoneyFieldComponent, NumberFieldComponent, PhoneFieldComponent, RichTextComponent, SelectComponent, SwitchComponent, UbigeoSelectComponent, GalleryFieldComponent, ImageFieldComponent, ListFieldComponent, PermissionsFieldComponent, ScheduleFieldComponent, StepsFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0', '[class.@lg:col-span-2]': 'field().wide' },
   template: `
@@ -30,56 +46,122 @@ import { FieldDef } from './resource.model';
         @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
       </div>
     } @else if (f.type === 'image') {
-      <app-image-field #img [label]="f.label" [hint]="f.hint ?? ''" [required]="!!f.required" [error]="error()" [formControl]="$any(c)" />
+      <app-image-field #img [label]="f.label" [hint]="f.hint ?? ''" [space]="f.space" [required]="!!f.required" [error]="error()" [formControl]="$any(c)" />
     } @else if (f.type === 'permissions') {
       <app-permissions-field #perm [error]="error()" [formControl]="$any(c)" />
+    } @else if (f.type === 'ubigeo') {
+      <div [id]="ownId" tabindex="-1" role="group" class="outline-none" [attr.aria-label]="f.label"><zc-ubigeo-select [required]="!!f.required" [error]="error()" [value]="$any(current())" (valueChange)="put($event)" /></div>
+    } @else if (f.type === 'location') {
+      <div [id]="ownId" tabindex="-1" role="group" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [attr.aria-label]="f.label">
+        <!-- El mapa solo lee su centro al dibujarse: al elegir otro distrito se dibuja de nuevo. -->
+        @for (k of [centerKey()]; track k) { <zc-location-picker [label]="f.label" [center]="center()" [value]="$any(current())" (valueChange)="put($event)" /> }
+        @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
+      </div>
+    } @else if (f.type === 'schedule') {
+      <app-schedule-field [label]="f.label" [hint]="f.hint ?? ''" [controlId]="ownId" [error]="error()" [value]="$any(current() ?? [])" (valueChange)="put($event)" />
+    } @else if (f.type === 'steps') {
+      <app-steps-field [field]="f" [list]="c" [controlId]="ownId" [error]="error()" />
+    } @else if (f.type === 'gallery') {
+      <app-gallery-field [field]="f" [list]="c" [controlId]="ownId" [error]="error()" />
+    } @else if (f.type === 'list') {
+      <app-list-field [field]="f" [list]="c" [controlId]="ownId" [error]="error()" />
     } @else {
       <zc-field [class]="hint() || error() || counter() ? '' : '[&>p]:-mt-2 [&>p]:min-h-0'" [label]="f.label" [hint]="hint()" [required]="!!f.required" [error]="error()" [counter]="counter()">
         @switch (f.type) {
           @case ('textarea') { <textarea zcInput rows="4" [formControl]="$any(c)" [attr.maxlength]="f.maxLength ?? null"></textarea> }
+          @case ('richtext') { <zc-rich-text [value]="$any(current()) || ''" (valueChange)="put($event)" [maxLength]="f.maxLength ?? 1000" (focusout)="c.markAsTouched()" /> }
           @case ('select') { <zc-select [options]="options()" [placeholder]="loading() ? 'Cargando…' : 'Elige una opción'" [invalid]="!!error()" [formControl]="$any(c)" /> }
-          @case ('multiselect') { <zc-select [options]="options()" [multiple]="true" [placeholder]="loading() ? 'Cargando…' : 'Elige una o más'" [invalid]="!!error()" [formControl]="$any(c)" /> }
+          @case ('multiselect') {
+            <!-- Dentro de un formulario, zc-select ignora «disabled»: el que depende de otro campo se enlaza a mano. -->
+            @if (f.dependsOn) { <zc-select [options]="options()" [multiple]="true" [disabled]="!parent()" [placeholder]="loading() ? 'Cargando…' : parent() ? 'Elige una o más' : 'Primero elige la marca'" [invalid]="!!error()" [value]="$any(current())" (valueChange)="put($any($event))" (focusout)="c.markAsTouched()" /> }
+            @else { <zc-select [options]="options()" [multiple]="true" [placeholder]="loading() ? 'Cargando…' : 'Elige una o más'" [invalid]="!!error()" [formControl]="$any(c)" /> }
+          }
+          @case ('phone') { <zc-phone-field [invalid]="!!error()" [value]="phone()" (valueChange)="putPhone($event)" (focusout)="c.markAsTouched()" /> }
+          @case ('color') { <zc-color-field [value]="$any(current()) || '#172948'" (valueChange)="put($event)" (focusout)="c.markAsTouched()" /> }
           @case ('integer') { <zc-number-field [min]="f.min ?? 0" [max]="f.max ?? maxInt" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('decimal') { <zc-number-field [min]="0" [max]="f.max ?? maxInt" [decimals]="2" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('percent') { <zc-number-field [min]="0" [max]="100" [decimals]="2" suffix="%" [invalid]="!!error()" [formControl]="$any(c)" /> }
-          @case ('money') { <zc-money-field [country]="region.pais" [invalid]="!!error()" [formControl]="$any(c)" /> }
+          @case ('money') { <zc-money-field (focusin)="selectAll($event)" [country]="region.pais" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('date') { <zc-date-field [timeZone]="region.zonaHoraria" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('datetime') { <zc-datetime-field class="max-sm:[&>[role=group]]:grid-cols-[minmax(0,1fr)]" [timeZone]="region.zonaHoraria" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @default { <input zcInput [type]="f.type" [formControl]="$any(c)" [attr.maxlength]="f.maxLength ?? null" autocomplete="off" /> }
         }
       </zc-field>
+      <!-- Siempre presente: un lector de pantalla solo anuncia los cambios de una región que ya existía. -->
+      @if (f.note) {
+        <div role="status" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-body-sm" [class]="note()?.warn ? 'text-warning' : 'text-muted'">
+          @if (note(); as n) {
+            <span>{{ n.text }}</span>
+            @if (n.badge) { <span class="inline-flex min-h-7 items-center rounded-full border border-border bg-surface px-3 font-medium text-fg">{{ n.badge }}</span> }
+            @if (n.use; as u) { <button type="button" class="min-h-6 cursor-pointer font-medium text-fg underline underline-offset-2" (click)="use(u.value)">{{ u.label }}</button> }
+          }
+        </div>
+      }
     }`,
 })
 export class ResourceFieldComponent implements OnInit {
   private readonly injector = inject(Injector);
+  private readonly destroy = inject(DestroyRef);
+  /** zc-money-field reescribe su texto al recibir el foco y pierde la selección: sin esto, 39 más «90» quedaba en 3990. */
+  selectAll(e: FocusEvent) { const input = e.target as HTMLInputElement; afterNextRender(() => { if (document.activeElement === input) input.select(); }, { injector: this.injector }); }
+  readonly ownId = `campo-${++seq}`;
   readonly region = inject(PROGRAM).region;
   readonly maxInt = Number.MAX_SAFE_INTEGER;
   readonly field = input.required<FieldDef>();
   readonly control = input.required<FormControl<unknown>>();
   /** Interruptor en la misma fila que un campo con etiqueta: baja para quedar a la altura del control. */
   readonly beside = input(false);
+  readonly note = input<FieldNote | null>(null);
+  /** El botón desaparece al usarse: el foco pasa al campo que se llenó. */
+  use(v: unknown) { const c = this.control(); c.setValue(v); c.markAsDirty(); c.markAsTouched(); document.getElementById(this.controlId)?.focus(); }
   private readonly lookup = inject(ResourceApi).lookup(() => this.field().lookup);
   readonly loading = computed(() => this.lookup.isLoading());
-  readonly options = computed<ZcOption<unknown>[]>(() => (this.field().lookup ? (this.lookup.hasValue() ? this.lookup.value() : []) : this.field().options ?? []).map(o => ({ value: o.value, label: o.label })));
+  readonly options = computed<ZcOption<unknown>[]>(() => (this.field().lookup ? (this.lookup.hasValue() ? this.lookup.value().filter(o => !this.field().dependsOn || o.padre === this.parent()) : []) : this.field().options ?? []).map(o => ({ value: o.value, label: o.label })));
   readonly hint = computed(() => (this.lookup.error() ? 'No se pudieron cargar las opciones. Recarga la página.' : this.field().hint ?? ''));
+
+  /** Valor de los controles que no son de formularios reactivos. */
+  readonly current = signal<unknown>(null);
+  put(v: DayHours[] | LatLng | string | null) { const c = this.control(); if (JSON.stringify(v) === JSON.stringify(c.value)) return; c.setValue(v); c.markAsDirty(); }
+  /** El país elegido se conserva aunque todavía no haya número. */
+  readonly phone = signal<PhoneValue>({ country: this.region.pais, number: '' });
+  putPhone(v: PhoneValue) { this.phone.set(v); this.put(phoneText(v)); }
+  /** Valor del campo del que depende este: la marca de sus locales o el distrito de su mapa. */
+  readonly parent = signal<unknown>(null);
+  private readonly district = resource({ params: () => (this.field().type === 'location' && this.parent() ? String(this.parent()) : undefined), loader: async ({ params }) => (await loadUbigeo()).district(params) ?? null });
+  readonly center = computed<[number, number]>(() => { const d = this.district.hasValue() ? this.district.value() : null; return d?.lat && d.lng ? [d.lat, d.lng] : [-12.0464, -77.0428]; });
+  readonly centerKey = computed(() => this.center().join());
+
+  constructor() {
+    // Otro distrito: un punto que quedó lejos ya no sirve.
+    effect(() => { this.centerKey(); if (!this.district.hasValue()) return; const [lat, lng] = this.center(); untracked(() => { const p = this.current() as LatLng | null; if (p && Math.hypot(p.lat - lat, p.lng - lng) > FAR) this.put(null); }); });
+    // Otra marca: se quitan los locales que no son suyos.
+    effect(() => {
+      if (!this.field().dependsOn || !this.lookup.hasValue() || this.lookup.isLoading()) return; const ids = new Set(this.options().map(o => o.value));
+      untracked(() => { const v = this.control().value; if (Array.isArray(v) && v.some(x => !ids.has(x))) { this.control().setValue(v.filter(x => ids.has(x))); this.control().markAsDirty(); } });
+    });
+  }
 
   private readonly message = signal<Signal<string | null>>(signal(null));
   readonly error = computed(() => this.message()());
   // zc-field reserva una línea para su mensaje; sin mensaje, esa línea se cierra para no dejar huecos.
   readonly length = signal(0);
-  readonly counter = computed(() => (this.field().type === 'textarea' && this.field().maxLength ? `${this.length()}/${this.field().maxLength}` : null));
+  readonly counter = computed(() => (['textarea', 'richtext'].includes(this.field().type) && this.field().maxLength ? `${this.length()}/${this.field().maxLength}` : null));
 
   private readonly zcField = viewChild(FieldComponent);
   private readonly img = viewChild<ImageFieldComponent>('img');
   private readonly perm = viewChild<PermissionsFieldComponent>('perm');
   /** Id del control para el resumen de errores: el enlace lo enfoca. */
-  get controlId(): string { return this.zcField()?.controlId ?? this.img()?.controlId ?? this.perm()?.controlId ?? ''; }
+  get controlId(): string { return this.zcField()?.controlId ?? this.img()?.controlId ?? this.perm()?.controlId ?? this.ownId; }
 
   ngOnInit() {
     runInInjectionContext(this.injector, () => this.message.set(fieldError(this.control())));
     const c = this.control();
-    const count = () => this.length.set(typeof c.value === 'string' ? c.value.length : 0);
+    const count = () => this.length.set(typeof c.value !== 'string' ? 0 : this.field().type === 'richtext' ? htmlLength(c.value) : c.value.length);
     count();
-    c.valueChanges.subscribe(count);
+    const sync = () => { this.current.set(c.value); if (this.field().type === 'phone' && phoneText(this.phone()) !== (c.value ?? '')) this.phone.set(parsePhone(c.value, this.region.pais) ?? { country: this.region.pais, number: '' }); };
+    sync();
+    c.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => { count(); sync(); });
+    const from = c.parent?.get(this.field().dependsOn ?? this.field().centerFrom ?? '');
+    if (from) { this.parent.set(from.value); from.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(v => this.parent.set(v)); }
   }
 }

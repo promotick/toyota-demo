@@ -17,6 +17,7 @@
         "build": {
           "builder": "@angular/build:application",
           "options": {
+            "allowedCommonJsDependencies": ["leaflet"],
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "assets": [
@@ -44,7 +45,7 @@
                 "output": "geo"
               },
               {
-                "glob": "pe.svg",
+                "glob": "{pe,ec,bo,co,cl,mx,us,ar,br,es}.svg",
                 "input": "node_modules/flag-icons/flags/4x3",
                 "output": "flags"
               }
@@ -102,7 +103,7 @@
                   "output": "geo"
                 },
                 {
-                  "glob": "pe.svg",
+                  "glob": "{pe,ec,bo,co,cl,mx,us,ar,br,es}.svg",
                   "input": "node_modules/flag-icons/flags/4x3",
                   "output": "flags"
                 },
@@ -142,7 +143,7 @@
                   "output": "geo"
                 },
                 {
-                  "glob": "pe.svg",
+                  "glob": "{pe,ec,bo,co,cl,mx,us,ar,br,es}.svg",
                   "input": "node_modules/flag-icons/flags/4x3",
                   "output": "flags"
                 },
@@ -155,7 +156,7 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "900kB",
+                  "maximumWarning": "950kB",
                   "maximumError": "1.1MB"
                 },
                 {

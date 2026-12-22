@@ -12,6 +12,15 @@ export function resourceRoutes(def: ResourceDef): Routes {
     ...(def.nuevo ? [{ path: 'registrar', title: def.nuevo, canActivate: [actionGuard(id, 'crear')], canDeactivate: [unsavedChangesGuard], loadComponent: form }] : []),
     { path: ':id', title: `Editar ${def.singular}`, canActivate: [actionGuard(id, 'editar')], canDeactivate: [unsavedChangesGuard], loadComponent: form },
   ] : [];
+  // La página del registro, y sobre ella editar una de sus tarjetas o registrar algo suyo.
+  const hub: Routes = def.hub ? [{
+    path: ':id/detalle', title: `Detalle de ${def.singular}`, loadComponent: () => import('./resource-hub.page').then(m => m.ResourceHubPage),
+    children: [
+      { path: 'editar/:seccion', title: `Editar ${def.singular}`, canActivate: [actionGuard(id, 'editar')], canDeactivate: [unsavedChangesGuard], loadComponent: form },
+      // Un alta no hereda el ID de la página.
+      ...def.hub.tabs.flatMap(t => { const child = t.list?.create?.form?.(); return child ? [{ path: `${child.module}/registrar`, title: child.nuevo, data: { resourceDef: child, id: undefined }, canMatch: [moduleEnabled(child.module)], canActivate: [actionGuard(child.module, 'crear')], canDeactivate: [unsavedChangesGuard], loadComponent: form }] : []; }),
+    ],
+  }] : [];
   const list = { path: '', loadComponent: () => import('./resource-list.page').then(m => m.ResourceListPage) };
   return [{
     path: routeOf(moduleById(id)).slice(1),
@@ -20,6 +29,8 @@ export function resourceRoutes(def: ResourceDef): Routes {
     canMatch: [moduleEnabled(id)],
     children: [
       ...(def.importer ? [{ path: 'importar', title: `Importar ${def.plural}`, canActivate: [actionGuard(id, 'importar')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./resource-import.page').then(m => m.ResourceImportPage) }] : []),
+      ...(def.complete ? [{ path: 'completar', title: `Completar ${def.plural}`, data: { completing: true }, canActivate: [actionGuard(id, 'editar'), actionGuard(id, 'exportar')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./resource-import.page').then(m => m.ResourceImportPage) }] : []),
+      ...hub,
       // En panel, el formulario es hijo del listado, que sigue visible detrás; con página propia, es su hermano.
       ...(def.form?.page ? [{ ...list, pathMatch: 'full' as const }, ...forms] : [{ ...list, children: forms }]),
     ],

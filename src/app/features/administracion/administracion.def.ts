@@ -1,4 +1,5 @@
 import { ResourceDef } from '../../shared/resource/resource.model';
+import { BANNER } from '../image-specs';
 
 export const BANNERS: ResourceDef = {
   module: 'banners', titulo: 'Banners', singular: 'banner', plural: 'banners', nuevo: 'Nuevo banner', icon: 's:gallery', view: 'cards', toggle: true, sort: { id: 'orden', desc: false },
@@ -14,7 +15,24 @@ export const BANNERS: ResourceDef = {
     { id: 'nombre', label: 'Nombre', type: 'text', required: true, maxLength: 60, hint: 'Para reconocerlo en el Admin.' }, { id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos', required: true },
     { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 99, required: true },
     { id: 'url', label: 'Enlace', type: 'url', maxLength: 300, wide: true, hint: 'Opcional. Página que se abre al tocar el banner, con https://.' },
-    { id: 'imagen', label: 'Imagen', type: 'image', required: true, wide: true },
+    { id: 'imagen', label: 'Imagen', type: 'image', space: BANNER, required: true, wide: true },
+  ] }] },
+};
+
+/** Pantalla Ayuda de la plataforma. Los términos y condiciones son una pregunta más. */
+export const PREGUNTAS: ResourceDef = {
+  module: 'preguntas', titulo: 'Preguntas frecuentes', singular: 'pregunta', plural: 'preguntas', nuevo: 'Nueva pregunta', icon: 's:question-circle', view: 'table', toggle: true, sort: { id: 'orden', desc: false },
+  search: { placeholder: 'Pregunta o respuesta', fields: ['pregunta', 'respuesta'], global: ['pregunta'] },
+  filters: [{ id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
+  card: { title: 'pregunta', meta: 'orden', fields: [], footer: { field: 'respuesta', label: '', empty: 'Sin respuesta' } },
+  columns: [
+    { id: 'pregunta', header: 'Pregunta', sortable: true, wide: true }, { id: 'id', header: 'ID', type: 'number', sortable: true, hidden: true },
+    { id: 'respuesta', header: 'Respuesta', type: 'html' }, { id: 'orden', header: 'Orden', type: 'number', sortable: true },
+  ],
+  form: { sections: [{ title: 'Datos de la pregunta', fields: [
+    { id: 'pregunta', label: 'Pregunta', type: 'text', required: true, maxLength: 120, wide: true },
+    { id: 'respuesta', label: 'Respuesta', type: 'richtext', required: true, maxLength: 2000, wide: true, hint: 'Lo que pegues de Word o de una web conserva sus listas, enlaces y negritas.' },
+    { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 99, required: true, hint: 'Posición en la pantalla Ayuda.' },
   ] }] },
 };
 

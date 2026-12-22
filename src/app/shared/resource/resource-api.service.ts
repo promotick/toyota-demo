@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
 import { ActivitySummary, BulkResult, ChangeEntry, Impact, ImportRecord, ImportSummary, ListResponse, LookupName, LookupOption, RelatedGroup, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { Photo } from './rich-text';
 import { endpointsOf, toExportParams, toListBody } from './resource.util';
 
 /** Única puerta HTTP de los recursos. Si el backend cambia de contrato, se adapta aquí y no en las pantallas. */
@@ -42,20 +43,25 @@ export class ResourceApi {
   toggleMany(def: ResourceDef, ids: readonly number[], activo: boolean, also: readonly string[] = []) {
     return firstValueFrom(this.http.post<BulkResult>(endpointsOf(def, this.base).toggleMany, { ids, estado: activo ? 1 : 0, ...(also.length ? { incluir: also } : {}) }));
   }
+  cancel(def: ResourceDef, ids: readonly number[], motivo: string) { return firstValueFrom(this.http.post<BulkResult>(endpointsOf(def, this.base).cancel, { ids, motivo })); }
   impact(def: ResourceDef, ids: readonly number[]) { return firstValueFrom(this.http.post<Impact[]>(endpointsOf(def, this.base).impact, { ids })); }
   /** Segundo envío, como en el Admin anterior: primero los datos y luego las imágenes con el id. */
-  uploadImages(def: ResourceDef, id: number, files: Record<string, File>) {
+  uploadImages(def: ResourceDef, id: number, files: Record<string, File | readonly Photo[]>) {
     const body = new FormData();
     body.set('id', String(id));
-    for (const [k, f] of Object.entries(files)) body.set(k, f, f.name);
+    for (const [k, f] of Object.entries(files)) {
+      if (f instanceof File) { body.set(k, f, f.name); continue; }
+      // Una galería va completa y en orden: las fotos que siguen, por su dirección; las nuevas, por el nombre de su archivo.
+      body.set(k, JSON.stringify(f.map(({ src, alt }, i) => { if (typeof src === 'string') return { url: src, alt }; body.set(`${k}.${i}`, src, src.name); return { archivo: `${k}.${i}`, alt }; })));
+    }
     return firstValueFrom(this.http.post<void>(endpointsOf(def, this.base).images, body));
   }
   /** Con `review` el servidor revisa el archivo y no guarda nada. */
-  async importXlsx(def: ResourceDef, file: File, review: boolean): Promise<ImportSummary> {
+  async importXlsx(def: ResourceDef, file: File, review: boolean, completing = false): Promise<ImportSummary> {
     const body = new FormData();
     body.set('excelfile', file, file.name);
     if (review) body.set('validar', '1');
-    return firstValueFrom(this.http.post<ImportSummary>(endpointsOf(def, this.base).importXlsx, body));
+    return firstValueFrom(this.http.post<ImportSummary>(endpointsOf(def, this.base)[completing ? 'completeUpload' : 'importXlsx'], body));
   }
 
   /** Con `ids` descarga solo esos registros, en el orden del listado. */
@@ -63,6 +69,8 @@ export class ResourceApi {
     const params = ids ? { orden: toExportParams(q)['orden'], ids: ids.join(',') } : toExportParams(q);
     return this.download(endpointsOf(def, this.base).exportXlsx, [def.titulo, def.views?.find(v => v.module === def.module)?.label.toLowerCase()].filter(Boolean).join(' '), params);
   }
+  /** Los registros incompletos, listos para llenar. */
+  completeXlsx(def: ResourceDef) { return this.download(endpointsOf(def, this.base).completeXlsx, `${def.titulo} por completar`); }
   importErrors(def: ResourceDef) { return this.download(endpointsOf(def, this.base).importErrors, `errores ${def.titulo}`); }
   async download(url: string, title: string, params: Record<string, string> = {}): Promise<void> {
     const full = url.startsWith(this.base) ? url : this.base + url;

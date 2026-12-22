@@ -1,16 +1,21 @@
-import { ResourceDef } from '../../shared/resource/resource.model';
+import { ColumnDef, ResourceDef } from '../../shared/resource/resource.model';
 
-const ESTADOS = [{ value: 'disponible', label: 'Disponible' }, { value: 'canjeado', label: 'Canjeado' }, { value: 'vencido', label: 'Vencido' }];
+const DISPONIBLE = { label: 'Disponible', tone: 'success', icon: 's:check-circle' } as const; const VENCIDO = { label: 'Vencido', tone: 'neutral', icon: 's:clock-circle' } as const; const ANULADO = { label: 'Anulado', tone: 'danger', icon: 's:close-circle' } as const;
+const UN_USO: NonNullable<ColumnDef['states']> = { disponible: DISPONIBLE, canjeado: { label: 'Canjeado', tone: 'info', icon: 's:ticket-sale' }, vencido: VENCIDO, anulado: ANULADO };
+const VARIOS_USOS: NonNullable<ColumnDef['states']> = { disponible: DISPONIBLE, 'por-agotarse': { label: 'Por agotarse', tone: 'warning', icon: 's:danger-triangle' }, agotado: { label: 'Agotado', tone: 'neutral', icon: 's:close-circle' }, vencido: VENCIDO, anulado: ANULADO };
+const opciones = (s: NonNullable<ColumnDef['states']>) => Object.entries(s).map(([value, x]) => ({ value, label: x.label }));
+const MOTIVO: ColumnDef = { id: 'motivo', header: 'Motivo de anulación', hidden: true };
 
 export const REUTILIZABLES: ResourceDef = {
   module: 'reutilizables', titulo: 'Cupones reutilizables', singular: 'cupón', plural: 'cupones', icon: 's:refresh', view: 'table', sort: { id: 'id', desc: true },
   search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'], global: ['codigo'] },
-  card: { title: 'codigo', subtitle: 'beneficio', fields: ['usos', 'limite'], footer: { field: 'vence', label: 'Vence', empty: 'Sin vencimiento' } },
+  card: { title: 'codigo', subtitle: 'beneficio', fields: ['usos', 'limite'], footer: { field: 'vence', state: 'disponibilidad', label: 'Vence', empty: 'Sin vencimiento' } },
+  cancel: { when: r => ['disponible', 'por-agotarse'].includes(String(r['disponibilidad'])), reason: 'Solo se anulan cupones disponibles.', note: 'Ya no se podrá usar y el código no se puede volver a cargar. Los canjes hechos se conservan.' },
   columns: [
     { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Cupón', below: ['beneficio'] } }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true }, { id: 'beneficio', header: 'Beneficio', ref: { module: 'beneficios', id: 'beneficioId' } },
-    { id: 'usos', header: 'Usos', type: 'number', sortable: true, cell: { join: ['limite'], separator: ' de ' } }, { id: 'limite', header: 'Límite de usos', type: 'number' }, { id: 'vence', header: 'Vence', type: 'date', sortable: true },
+    { id: 'disponibilidad', header: 'Situación', type: 'state', states: VARIOS_USOS }, { id: 'usos', header: 'Usos', type: 'number', sortable: true, cell: { join: ['limite'], separator: ' de ' } }, { id: 'limite', header: 'Límite de usos', type: 'number' }, { id: 'vence', header: 'Vence', type: 'date', sortable: true }, MOTIVO,
   ],
-  filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'disponibilidad', label: 'Disponibilidad', type: 'select', options: [{ value: 'disponible', label: 'Disponible' }, { value: 'por-agotarse', label: 'Por agotarse' }, { value: 'agotado', label: 'Agotado' }, { value: 'vencido', label: 'Vencido' }] }],
+  filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'disponibilidad', label: 'Situación', type: 'select', options: opciones(VARIOS_USOS) }],
   importer: {
     template: 'formato-carga-beneficios-reutilizables', keyOf: v => String(v['codigo']), guides: [{ label: 'Beneficios', lookup: 'beneficios' }],
     columns: [
@@ -25,12 +30,13 @@ export const REUTILIZABLES: ResourceDef = {
 export const PRECARGA: ResourceDef = {
   module: 'precarga', titulo: 'Cupones de un solo uso', singular: 'cupón', plural: 'cupones', icon: 's:ticket', view: 'table', sort: { id: 'id', desc: true },
   search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'], global: ['codigo'] },
-  card: { title: 'codigo', subtitle: 'beneficio', fields: ['situacionTexto', 'vence'] },
+  card: { title: 'codigo', subtitle: 'beneficio', fields: [], footer: { field: 'vence', state: 'situacion', label: 'Vence', empty: 'Sin vencimiento' } },
+  cancel: { when: r => r['situacion'] === 'disponible', reason: 'Solo se anulan cupones disponibles.', note: 'Ya no se podrá canjear y el código no se puede volver a cargar.' },
   columns: [
     { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Cupón', below: ['beneficio'] } }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true }, { id: 'beneficio', header: 'Beneficio', ref: { module: 'beneficios', id: 'beneficioId' } },
-    { id: 'situacionTexto', header: 'Situación' }, { id: 'vence', header: 'Vence', type: 'date', sortable: true },
+    { id: 'situacion', header: 'Situación', type: 'state', states: UN_USO }, { id: 'vence', header: 'Vence', type: 'date', sortable: true }, MOTIVO,
   ],
-  filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'situacion', label: 'Situación', type: 'select', options: ESTADOS }],
+  filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'situacion', label: 'Situación', type: 'select', options: opciones(UN_USO) }],
   importer: {
     template: 'formato-carga-cupones', keyOf: v => String(v['codigo']), guides: [{ label: 'Beneficios', lookup: 'beneficios' }],
     columns: [

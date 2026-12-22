@@ -5,6 +5,7 @@ import { FileUploadComponent, UploadAdded, UploadItem } from '@zonacards/ui/file
 import { IconComponent } from '@zonacards/ui/icon';
 import { PROGRAM } from '../../core/config/program-config';
 import { RemoteImageComponent } from '../ui/remote-image.component';
+import { ImageSpec, fileFit, ratioOf, specText } from './image-fit';
 import { imageKind } from './image-kind';
 
 let seq = 0;
@@ -20,8 +21,8 @@ let seq = 0;
     <span [id]="labelId" class="text-body-sm font-medium leading-5">{{ label() }}@if (required()) {<span class="text-danger" aria-hidden="true"> *</span><span class="sr-only"> (obligatorio)</span>}</span>
     @if (src(); as s) {
       <div class="flex min-w-0 flex-wrap items-center gap-3 rounded-md border border-border p-3">
-        <app-image class="h-20 w-32 shrink-0 rounded-sm" [src]="s" [alt]="'Vista previa: ' + label()" />
-        <span class="grid min-w-0 flex-1 basis-28 gap-0.5 text-body-sm"><span class="truncate font-medium">{{ fileName() || 'Imagen actual' }}</span><span class="text-caption text-muted">{{ fileName() ? 'Se subirá al guardar' : 'Guardada' }}</span></span>
+        <app-image class="h-20 shrink-0 rounded-sm" [class.w-32]="!space()" [style.aspect-ratio]="ratio()" [src]="s" [alt]="'Vista previa: ' + label()" />
+        <span class="grid min-w-0 flex-1 basis-28 gap-0.5 text-body-sm"><span class="truncate font-medium">{{ fileName() || 'Imagen actual' }}</span><span class="text-caption text-muted">{{ fileName() ? 'Se subirá al guardar' : 'Guardada' }}</span>@if (note()) { <span class="flex items-start gap-1.5 text-caption text-warning" role="status"><zc-icon name="s:danger-triangle" [size]="16" class="shrink-0" />{{ note() }}</span> }</span>
         <button [id]="controlId" type="button" zcButton variant="outline" size="sm" [disabled]="disabled()" [attr.aria-label]="'Cambiar ' + label()" (click)="clear()"><zc-icon name="s:refresh" [size]="16" />Cambiar</button>
       </div>
     } @else {
@@ -29,13 +30,18 @@ let seq = 0;
         <zc-file-upload [label]="'Subir ' + label()" accept=".jpg,.jpeg,.png,.webp" [maxMb]="maxMb" [items]="items()" (itemsChange)="items.set($event)" (added)="pick($event)" />
       </div>
     }
-    <p [id]="messageId" class="flex items-start gap-1.5 text-caption leading-5" [class]="message() ? 'min-h-5 text-danger' : hint() ? 'min-h-5 text-muted' : '-mt-1.5'" aria-live="polite">
-      @if (message()) { <zc-icon name="s:danger-circle" [size]="16" class="mt-0.5 shrink-0" />{{ message() }} } @else if (hint()) { {{ hint() }} }
+    <p [id]="messageId" class="flex items-start gap-1.5 text-caption leading-5" [class]="message() ? 'min-h-5 text-danger' : help() ? 'min-h-5 text-muted' : '-mt-1.5'" aria-live="polite">
+      @if (message()) { <zc-icon name="s:danger-circle" [size]="16" class="mt-0.5 shrink-0" />{{ message() }} } @else if (help()) { {{ help() }} }
     </p>`,
 })
 export class ImageFieldComponent implements ControlValueAccessor {
   readonly label = input.required<string>();
   readonly hint = input('');
+  /** El espacio donde se mostrará: define la vista previa, la ayuda y lo que se acepta. */
+  readonly space = input<ImageSpec>();
+  readonly ratio = computed(() => { const s = this.space(); return s ? ratioOf(s) : null; });
+  readonly help = computed(() => { const s = this.space(); return [s ? specText(s) : '', this.hint()].filter(Boolean).join(' '); });
+  readonly note = signal('');
   readonly required = input(false);
   readonly error = input<string | null>(null);
   readonly maxMb = inject(PROGRAM).archivos.imagenMaxMb;
@@ -68,11 +74,13 @@ export class ImageFieldComponent implements ControlValueAccessor {
     if (!file) return;
     this.items.set([]);
     if (!(await imageKind(file))) { this.rejected.set('El archivo no es una imagen JPG, PNG o WebP válida.'); return; }
+    const fit = await fileFit(this.space(), file);
+    if (fit.problem) { this.rejected.set(fit.problem); return; }
     this.rejected.set(null);
-    this.commit(file);
+    this.commit(file); this.note.set(fit.note ?? '');
   }
   clear() { this.commit(null); }
-  private commit(v: File | null) { this.value.set(v); this.onChange(v); this.onTouched(); }
+  private commit(v: File | null) { this.note.set(''); this.value.set(v); this.onChange(v); this.onTouched(); }
 
   writeValue(v: string | File | null) { this.value.set(v ?? null); }
   registerOnChange(fn: (v: string | File | null) => void) { this.onChange = fn; }

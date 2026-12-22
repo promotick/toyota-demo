@@ -7,7 +7,7 @@ import { Action, AppModule, MODULES } from '../../core/access/modules';
 import { Permissions } from '../../core/auth/session.models';
 import { SessionService } from '../../core/auth/session.service';
 
-const LABELS: Record<Action, string> = { ver: 'Ver', crear: 'Crear', editar: 'Editar y cambiar estado', importar: 'Importar', exportar: 'Descargar' };
+const LABELS: Record<Action, string> = { ver: 'Ver', crear: 'Crear', editar: 'Editar y cambiar estado', importar: 'Importar', exportar: 'Descargar', anular: 'Anular' };
 
 type Preset = 'ninguno' | 'ver' | 'todo';
 

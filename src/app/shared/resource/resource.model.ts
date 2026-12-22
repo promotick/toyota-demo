@@ -1,3 +1,5 @@
+import { ImageSpec } from './image-fit';
+import { Type } from '@angular/core';
 import { BulkColumn, BulkValues } from '@zonacards/ui/core';
 import { IconName } from '@zonacards/ui/icon';
 
@@ -5,8 +7,9 @@ import { IconName } from '@zonacards/ui/icon';
 export type Row = Record<string, unknown> & { id: number };
 
 /** Listas de referencia: GET {api}/opciones/{nombre}. */
-export type LookupName = 'catalogos' | 'categorias' | 'marcas' | 'localizaciones' | 'roles' | 'beneficios' | 'usuarios';
-export interface LookupOption { value: number; label: string }
+export type LookupName = 'catalogos' | 'categorias' | 'marcas' | 'localizaciones' | 'roles' | 'beneficios' | 'usuarios' | 'locales' | 'distritos' | 'eventos';
+/** `padre`: el registro del que depende la opción, p. ej. la marca de un local. */
+export interface LookupOption { value: number; label: string; padre?: number; /** Página web, en marcas. */ web?: string | null }
 
 /**
  * Celda de tabla que junta varias columnas: `image` a la izquierda, `join` en la misma línea y `below` debajo, en gris.
@@ -17,7 +20,9 @@ export interface CellDef { header?: string; image?: string; join?: readonly stri
 export interface ColumnDef {
   id: string;
   header: string;
-  type?: 'text' | 'number' | 'money' | 'percent' | 'date' | 'datetime' | 'boolean' | 'image' | 'link' | 'list' | 'note' | 'state';
+  type?: 'text' | 'number' | 'money' | 'percent' | 'date' | 'datetime' | 'boolean' | 'image' | 'link' | 'list' | 'note' | 'state' | 'phone' | 'records' | 'map'
+    /** Texto con formato, pasos numerados y fotos `{src, alt}`. */
+    | 'html' | 'steps' | 'photos';
   /** En `state`: cómo se muestra cada valor. */
   states?: Record<string, { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'; icon: IconName }>;
   sortable?: boolean;
@@ -30,6 +35,8 @@ export interface ColumnDef {
   cell?: CellDef;
   /** Texto largo: en tablas y tarjetas ocupa hasta dos líneas en vez de cortarse en una. */
   wide?: boolean;
+  /** Vacío quiere decir que no aplica a este registro: en la ficha no se muestra. */
+  optional?: boolean;
   /** Solo en pantalla: el Excel no la lleva. */
   screenOnly?: boolean;
   /** El dato es el nombre de un registro de otro módulo: enlaza a su ficha. `id` es el campo de la fila con su ID (o sus ID, en listas). Si el módulo cambia en cada fila, `from` es el campo que lo dice. */
@@ -51,8 +58,15 @@ export interface RelatedDef {
   show?: { title?: string; detail?: string; date?: string; link?: { module: string; id: string } };
 }
 
-/** Registros activos de otro módulo que dependen de este: se avisa al desactivarlo y se ofrece desactivarlos también. */
-export interface DependentDef { module: string; filter: string }
+/**
+ * Registros activos de otro módulo que dependen de este: se avisa al desactivarlo y se ofrece desactivarlos también.
+ * `hides`: dejan de mostrarse mientras este siga inactivo, sin cambiar de estado; al reactivarlo vuelven solos.
+ */
+export interface DependentDef { module: string; filter: string; hides?: boolean }
+/** Retirar registros para siempre, con un motivo. Pide la acción «anular». `when` dice cuáles se pueden; el servidor aplica la misma regla. */
+export interface CancelDef { when: (r: Row) => boolean; /** Por qué no se pudo. */ reason: string; /** Qué implica, antes de confirmar. */ note: string }
+/** Aviso al inicio de la ficha. */
+export interface NoticeDef { tone: 'warning' | 'info'; title: string; when: (r: Row) => boolean; text: (r: Row) => string }
 export interface Impact { modulo: string; total: number }
 
 export interface FilterDef {
@@ -73,13 +87,27 @@ export interface FilterDef {
 }
 
 export type FieldType =
-  | 'text' | 'textarea' | 'email' | 'url' | 'integer' | 'decimal' | 'money' | 'percent' | 'select' | 'multiselect' | 'switch' | 'date' | 'datetime' | 'image' | 'permissions';
+  | 'text' | 'textarea' | 'email' | 'url' | 'integer' | 'decimal' | 'money' | 'percent' | 'select' | 'multiselect' | 'switch' | 'date' | 'datetime' | 'image' | 'permissions'
+  /** `phone`: «+51987654321». `ubigeo`: código INEI del distrito. `location`: {lat, lng}. `schedule`: días que abre. `list`: varios registros con los campos de `fields`. */
+  | 'phone' | 'ubigeo' | 'location' | 'schedule' | 'list'
+  /** «#EB0A1E», que se lea con texto blanco encima. */
+  | 'color'
+  /** `richtext`: HTML con pocas etiquetas; `maxLength` cuenta solo el texto. `steps`: lista de textos; `max` limita los pasos y `maxLength`, cada uno. `gallery`: fotos con su descripción. */
+  | 'richtext' | 'steps' | 'gallery';
+
+/** Lo que una nota puede usar además de los valores del formulario. */
+export interface FieldContext { iniciales: Record<string, unknown>; money: (n: number) => string }
+/** Línea bajo un campo que cambia mientras se escribe. `use` ofrece un valor: no se pone solo, para no pisar lo escrito. */
+export interface FieldNote { text: string; badge?: string; warn?: boolean; use?: { label: string; value: unknown } }
 
 export interface FieldDef {
   id: string;
   label: string;
   type: FieldType;
   required?: boolean;
+  /** Obligatorio solo si se cumple. */
+  requiredIf?: (v: Record<string, unknown>) => boolean;
+  note?: (v: Record<string, unknown>, x: FieldContext) => FieldNote | null;
   hint?: string;
   maxLength?: number;
   min?: number;
@@ -87,9 +115,23 @@ export interface FieldDef {
   pattern?: { regex: RegExp; message: string };
   options?: readonly { value: string; label: string }[];
   lookup?: LookupName;
+  /** Campo que acota las opciones de `lookup` a las suyas (`padre`): los locales de la marca elegida. */
+  dependsOn?: string;
+  /** En `location`: campo de tipo `ubigeo` que centra el mapa. */
+  centerFrom?: string;
+  /** En `list`: los datos de cada registro, sin campos de imagen ni condiciones; el primero es su nombre y el segundo lo describe. */
+  fields?: readonly FieldDef[];
+  /** En `list`: «Contacto». */
+  itemLabel?: string;
+  /** Etiqueta corta en la ficha. */
+  short?: string;
   initial?: unknown;
+  /** Dato de la configuración del programa con el que empieza un alta, en lugar de `initial`. */
+  initialFrom?: string;
   /** El campo existe solo si se cumple: oculto no valida ni se envía. */
   showIf?: (v: Record<string, unknown>) => boolean;
+  /** En `image` y `gallery`: el espacio donde se mostrará. */
+  space?: ImageSpec;
   /** Ocupa las dos columnas. */
   wide?: boolean;
   /** Solo lectura al editar (identificadores). */
@@ -98,7 +140,7 @@ export interface FieldDef {
 }
 
 /** `step`: al registrar, las secciones con el mismo paso se muestran juntas y se avanza paso a paso. Al editar se ve todo en una página. */
-export interface FormSection { title: string; description?: string; step?: string; fields: readonly FieldDef[] }
+export interface FormSection { /** Para abrirla sola desde la página del registro. */ id?: string; title: string; description?: string; step?: string; fields: readonly FieldDef[] }
 
 export interface FormRule {
   field: string;
@@ -111,20 +153,32 @@ export interface FormDef {
   page?: boolean;
   sections: readonly FormSection[];
   rules?: readonly FormRule[];
+  /** Cómo se verá lo que se escribe. El componente recibe `values`, `context` y `done`, que se llama al cerrar. */
+  preview?: () => Promise<Type<unknown>>;
   /** Se puede duplicar: el alta se abre con los datos de otro registro. `clear` son los campos que se dejan vacíos y `note` dice qué falta. */
   duplicate?: { clear: readonly string[]; note: string };
 }
 
 /** `decimal` se valida como texto en el motor de Excel y como número en la API. */
-export type ImportColumn = BulkColumn & { decimal?: boolean; lookup?: LookupName };
+export type ImportColumn = BulkColumn & { decimal?: boolean; lookup?: LookupName; /** Obligatorio en el formulario, pero en el Excel puede quedar para después. */ later?: boolean };
 
 export interface ImportDef {
+  /** Qué pasa con lo importado, si no es evidente. */
+  note?: string;
+  /** Listado de lo que quedó por completar, al terminar. */
+  pending?: { label: string; query: Record<string, string> };
   template: string;
   columns: readonly ImportColumn[];
   keyOf?: (v: BulkValues) => string;
   /** Listas de IDs que ayudan a llenar el Excel. */
   guides?: readonly { label: string; lookup: LookupName }[];
 }
+
+/**
+ * Completar registros con Excel: se descargan los que tienen datos obligatorios sin llenar, se llenan `fields` y se sube el mismo archivo.
+ * `context` son columnas que ayudan a reconocer cada fila y no se leen al subir. `filter` es el listado de los incompletos.
+ */
+export interface CompleteDef { label: string; note: string; context: readonly string[]; fields: readonly string[]; filter: { id: string; value: string } }
 
 export interface ResourceEndpoints {
   list: string;
@@ -136,13 +190,22 @@ export interface ResourceEndpoints {
   activity: (id: number) => string;
   related: (id: number) => string;
   impact: string;
+  cancel: string;
   images: string;
   exportXlsx: string;
   importXlsx: string;
   importErrors: string;
+  completeXlsx: string;
+  completeUpload: string;
   imports: string;
   importErrorsOf: (id: number) => string;
 }
+
+/**
+ * Acción propia de un recurso, sobre un registro, que abre su diálogo. Pide la acción «editar». El diálogo recibe `def`, `row` y `done`,
+ * que se llama al cerrar con `true` si cambió algo. Si el programa no usa `module`, la acción desaparece.
+ */
+export interface RowActionDef { id: string; label: (r: Row) => string; icon: IconName; when: (r: Row) => boolean; module?: string; load: () => Promise<Type<unknown>> }
 
 export interface RowDownload { id: string; label: string; path: (row: Row) => string; when?: (row: Row) => boolean }
 
@@ -176,7 +239,25 @@ export interface TotalDef { id: string; label: string; op: 'count' | 'sum' | 'di
  * Ficha de un registro. `groups` ordena sus datos de lo más a lo menos importante; sin grupos se listan todas las columnas.
  * `extra` son datos que no están en el listado: se piden con el registro completo. `activity` agrega la pestaña de visitas y canjes.
  */
-export interface DetailDef { groups: readonly { title: string; icon?: IconName; fields: readonly string[] }[]; extra?: readonly ColumnDef[]; activity?: boolean; /** La fila es un cambio de otro registro (`modulo` y `cambios`): muestra el antes y el después. */ changes?: boolean; /** La fila es una importación: muestra sus `errores`, que llegan con el registro completo (`extra`). */ errors?: boolean }
+export interface DetailDef { groups: readonly { title: string; icon?: IconName; fields: readonly string[]; /** `id` de la sección del formulario que lo edita, en la página del registro. */ section?: string }[]; extra?: readonly ColumnDef[]; activity?: boolean; /** La fila es un cambio de otro registro (`modulo` y `cambios`): muestra el antes y el después. */ changes?: boolean; /** La fila es una importación: muestra sus `errores`, que llegan con el registro completo (`extra`). */ errors?: boolean }
+
+/** Una pestaña de la página de un registro. */
+export interface HubTab {
+  id: string;
+  label: string;
+  /** Grupos de la ficha que van aquí y no en «General». */
+  groups?: readonly string[];
+  /** Listado de otro módulo que ya está en `related`, con estas columnas. Sin ese módulo o sin permiso, desaparece. */
+  list?: {
+    module: string; columns: readonly string[];
+    /** Nombre de la pestaña cuando no hay listado y quedan sus grupos. */
+    without?: string;
+    /** Alta desde aquí: `field` llega con este registro. Con `form` se abre en el panel; sin él, en la página de ese módulo. */
+    create?: { field: string; form?: () => ResourceDef };
+  };
+}
+/** Página propia de un registro del que dependen otros: cabecera, datos y un listado por módulo. Desde otro módulo se sigue abriendo su ficha en el panel. */
+export interface HubDef { /** Imagen junto al nombre. */ image?: string; /** Datos bajo el nombre. */ facts: readonly string[]; /** Columna con la cantidad que muestra cada pestaña. */ counts: readonly { field: string; tab: string }[]; tabs: readonly HubTab[] }
 
 export interface ResourceDef {
   /** id del módulo (core/access/modules.ts): da la ruta, el prefijo de la API y los permisos. */
@@ -198,6 +279,7 @@ export interface ResourceDef {
   totals?: readonly TotalDef[];
   sort: { id: string; desc: boolean };
   detail?: DetailDef;
+  hub?: HubDef;
   /** Pestaña «Relacionados» de la ficha. */
   related?: readonly RelatedDef[];
   dependents?: readonly DependentDef[];
@@ -205,12 +287,20 @@ export interface ResourceDef {
   views?: readonly { module: string; label: string }[];
   /** Cargas que son un módulo aparte y se abren desde este listado. */
   uploads?: readonly { module: string; label: string }[];
+  /** Módulos que se consultan desde este listado y no están en el menú. */
+  shortcuts?: readonly { module: string; label: string }[];
   /** Agrega a esa pestaña lo que esta persona cambió en el panel (usuarios). */
   changes?: boolean;
   /** Tiene estado activo o inactivo con interruptor. */
   toggle?: boolean;
+  /** Dato que, si es verdadero, oculta el registro aunque esté activo: se ve «Oculto» en lugar de «Activo». */
+  hiddenBy?: string;
+  notices?: readonly NoticeDef[];
+  cancel?: CancelDef;
+  actions?: readonly RowActionDef[];
   form?: FormDef;
   importer?: ImportDef;
+  complete?: CompleteDef;
   downloads?: readonly RowDownload[];
   endpoints?: Partial<ResourceEndpoints>;
 }
@@ -230,7 +320,7 @@ export interface ListResponse { data: Row[]; recordsTotal: number; recordsFilter
 /** Cambio de estado en bloque: lo que no se pudo vuelve con su motivo y no detiene al resto. */
 export interface BulkResult { actualizados: number[]; errores: { id: number; mensaje: string }[] }
 
-export type ChangeAction = 'crear' | 'importar' | 'editar' | 'activar' | 'desactivar';
+export type ChangeAction = 'crear' | 'importar' | 'editar' | 'activar' | 'desactivar' | 'anular' | 'sortear';
 /** Un dato que cambió. Los de listas de referencia llegan con su nombre, no con su ID. */
 export interface FieldChange { campo: string; antes: unknown; despues: unknown }
 export interface ChangeEntry { id: number; fecha: string; usuario: string; accion: ChangeAction; cambios: FieldChange[] }
@@ -247,4 +337,4 @@ export interface RelatedGroup { grupo: string; total: number; registros: Related
 export interface ImportRecord { id: number; fecha: string; usuario: string; archivo: string; total: number; correctos: number; conError: number }
 export interface ImportRowError { fila: number; columna: string; mensaje: string }
 /** `guardado` es false solo cuando fue una revisión (`validar=1`). */
-export interface ImportSummary { total: number; correctos: number; conError: number; errores: ImportRowError[]; guardado: boolean }
+export interface ImportSummary { total: number; correctos: number; conError: number; errores: ImportRowError[]; guardado: boolean; /** Al completar: filas que no traen nada nuevo. */ sinCambios?: number }

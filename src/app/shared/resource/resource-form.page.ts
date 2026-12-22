@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, linkedSignal, resource, signal, untracked, viewChild } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AlertComponent } from '@zonacards/ui/alert';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { IconComponent } from '@zonacards/ui/icon';
@@ -11,6 +11,7 @@ import { StateComponent } from '@zonacards/ui/state';
 import { ToastService } from '@zonacards/ui/toast';
 import { HasUnsavedChanges } from '@zonacards/ui/unsaved';
 import { moduleById, routeOf } from '../../core/access/modules';
+import { safeReturnUrl } from '../../core/auth/guards';
 import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
 import { AppError, errorMessage } from '../../core/http/app-error';
@@ -18,7 +19,7 @@ import { FormSubmit, ResourceFormComponent } from './resource-form.component';
 import { ResourceApi } from './resource-api.service';
 import { Draft, ResourceMemory, warnOnUnload } from './resource-memory';
 import { ResourcePanel } from './resource-panel';
-import { ResourceDef } from './resource.model';
+import { FieldDef, ResourceDef } from './resource.model';
 import { applyProgram, formFields } from './resource.util';
 
 /** Tiempo de la salida animada del panel antes de cambiar la URL. */
@@ -60,7 +61,7 @@ const PANEL_OUT = 240;
         <div class="grid gap-4" aria-busy="true"><zc-skeleton variant="block" [class]="short() ? 'h-22' : 'h-64'" />@if (!short()) { <zc-skeleton variant="block" class="h-48" /> }</div>
       } @else {
         @for (round of [round()]; track round) {
-        <app-resource-form [def]="def()" [row]="editing() ? current() : null" [from]="copy()" [busy]="busy()" [panel]="!!panel" [index]="index()" [submitLabel]="submitLabel()" [draft]="draft()" (draftChange)="keep($event)" (save)="save($event)" (cancel)="back()">
+        <app-resource-form [def]="def()" [row]="editing() ? current() : null" [from]="copy()" [busy]="busy()" [panel]="!!panel" [index]="index()" [only]="section()?.id ?? null" [submitLabel]="submitLabel()" [draft]="draft()" (draftChange)="keep($event)" (save)="save($event)" (cancel)="back()">
           @if (copy()) { <zc-alert tone="info" [title]="'Copia de «' + subtitle() + '»'">{{ def().form!.duplicate!.note }}</zc-alert> }
           @if (draft()) {
             <zc-alert tone="info" title="Recuperamos lo que habías escrito">
@@ -89,13 +90,25 @@ export class ResourceFormPage implements HasUnsavedChanges {
   readonly id = input<string>();
   /** Id del registro que se duplica (`registrar?desde=5`). */
   readonly desde = input<string>();
-  readonly def = computed(() => applyProgram(this.resourceDef(), this.program));
+  /** En la página del registro: la única sección que se edita. */
+  readonly seccion = input<string>();
+  /** Pantalla del panel desde la que se llegó: ahí se vuelve en lugar del listado. */
+  readonly volver = input<string>();
+  /** Listas de referencia que llegan elegidas (`p.marcaId=1`). */
+  private readonly preset = inject(ActivatedRoute).snapshot.queryParamMap;
+  readonly section = computed(() => (this.panel ? this.def().form?.sections.find(s => s.id && s.id === this.seccion()) : undefined));
+  readonly def = computed(() => {
+    let def = applyProgram(this.resourceDef(), this.program); const given = (f: FieldDef) => (f.lookup && f.type === 'select' && /^\d+$/.test(this.preset.get('p.' + f.id) ?? '') ? Number(this.preset.get('p.' + f.id)) : null);
+    if (def.form && this.id() === undefined && formFields(def).some(f => given(f))) def = { ...def, form: { ...def.form, sections: def.form.sections.map(s => ({ ...s, fields: s.fields.map(f => (given(f) ? { ...f, initial: given(f) } : f)) })) } };
+    const v = this.session.session()?.iniciales;
+    return !v || !def.form || !formFields(def).some(f => f.initialFrom) ? def : { ...def, form: { ...def.form, sections: def.form.sections.map(s => ({ ...s, fields: s.fields.map(f => (f.initialFrom && v[f.initialFrom] ? { ...f, initial: v[f.initialFrom] } : f)) })) } };
+  });
   readonly base = computed(() => routeOf(moduleById(this.def().module)));
   readonly editing = computed(() => this.id() !== undefined);
   /** Al registrar guían los pasos; al editar o duplicar todo va en una página y, si es larga, lleva índice. */
   readonly index = computed(() => !this.panel && (this.editing() || !!this.copy()) && (this.def().form?.sections.length ?? 0) > 3);
   private readonly source = computed(() => (!this.editing() && this.def().form?.duplicate ? this.desde() : undefined));
-  readonly title = computed(() => (this.editing() ? `Editar ${this.def().singular}` : this.source() ? `Duplicar ${this.def().singular}` : this.def().nuevo ?? ''));
+  readonly title = computed(() => (this.section() ? `Editar ${this.section()!.title.toLowerCase()}` : this.editing() ? `Editar ${this.def().singular}` : this.source() ? `Duplicar ${this.def().singular}` : this.def().nuevo ?? ''));
   /** Un solo campo: un panel de toda la altura quedaría vacío. */
   readonly short = computed(() => formFields(this.def()).length === 1);
   readonly submitLabel = computed(() => (this.editing() ? 'Guardar cambios' : `Registrar ${this.def().singular}`));
@@ -141,7 +154,8 @@ export class ResourceFormPage implements HasUnsavedChanges {
 
   /** Vuelve al listado con sus filtros. Con cambios sin guardar, el panel sigue abierto mientras el guard pregunta. */
   back() {
-    const go = () => void this.router.navigate([this.base()], { queryParams: { desde: null }, queryParamsHandling: 'merge', scroll: this.panel ? 'manual' : 'after-transition' });
+    const to = safeReturnUrl(this.volver()); const keys = this.preset.keys.filter(k => k.startsWith('p.'));
+    const go = () => void (to !== '/' ? this.router.navigateByUrl(to) : this.router.navigate([this.panel?.home() ?? this.base()], { queryParams: { desde: null, ...Object.fromEntries(keys.map(k => [k, null])) }, queryParamsHandling: 'merge', scroll: this.panel ? 'manual' : 'after-transition' }));
     clearTimeout(this.leaving);
     if (!this.panel) go();
     else if (this.hasUnsavedChanges()) { this.drawer()?.open.set(true); go(); }

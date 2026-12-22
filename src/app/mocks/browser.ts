@@ -20,7 +20,7 @@ export async function startMocks(program: ProgramConfig): Promise<void> {
   const token = /(?:^|; )XSRF-TOKEN=([^;]+)/.exec(document.cookie)?.[1] ?? crypto.randomUUID();
   document.cookie = `XSRF-TOKEN=${token}; path=/; samesite=strict`;
   const scenario = () => new URLSearchParams(location.search).get('escenario');
-  const server = new DemoServer(program, new DemoDb(program.region.zonaHoraria, sessionStorage), sessionStorage, () => token, scenario);
+  const server = new DemoServer(program, new DemoDb(program.region.zonaHoraria, sessionStorage, program.id === 'toyota' ? undefined : { programa: program.nombre, cliente: program.cliente }), sessionStorage, () => token, scenario);
   const api = new URL(program.api.base + '/', document.baseURI).href;
   const network = globalThis.fetch.bind(globalThis);
   globalThis.fetch = async (input, init) => {

@@ -1,24 +1,31 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, afterNextRender, computed, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
+import { NgComponentOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, Type, afterNextRender, computed, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ButtonDirective } from '@zonacards/ui/button';
+import { IconComponent } from '@zonacards/ui/icon';
+import { ToastService } from '@zonacards/ui/toast';
 import { applyServerErrors } from '@zonacards/ui/core';
 import { FormSummaryComponent, StepperComponent, ZcFormError } from '@zonacards/ui/stepper';
 import { TocComponent } from '@zonacards/ui/toc';
-import { ResourceForm, buildForm, summaryLine } from './form-builder';
+import { SessionService } from '../../core/auth/session.service';
+import { FormatService } from '../../core/format/format.service';
+import { ResourceForm, buildForm, resolved, summaryLine } from './form-builder';
 import { ResourceFieldComponent } from './resource-field.component';
 import { Draft } from './resource-memory';
-import { FieldDef, FormSection, ResourceDef, Row } from './resource.model';
-import { formFields } from './resource.util';
+import { FieldContext, FieldDef, FormSection, ResourceDef, Row } from './resource.model';
+import { formFields, isFile } from './resource.util';
+import { Photo } from './rich-text';
 
-/** `kept`: campos de imagen que siguen con la que ya tenían. */
-export interface FormSubmit { body: Record<string, unknown>; files: Record<string, File>; kept: string[] }
+/** `files`: imágenes nuevas y galerías que cambiaron. `kept`: campos de imagen que siguen con lo que ya tenían. */
+export interface FormSubmit { body: Record<string, unknown>; files: Record<string, File | readonly Photo[]>; kept: string[] }
 
 let seq = 0;
+const print = (x: unknown) => JSON.stringify(x, (_k, v: unknown) => (v instanceof File ? `file:${v.name}:${v.size}` : v));
 
 /** Formulario dibujado desde la definición: secciones, campos condicionales, reglas entre campos, pasos (solo al registrar) y resumen de errores. */
 @Component({
   selector: 'app-resource-form',
-  imports: [ReactiveFormsModule, ButtonDirective, FormSummaryComponent, ResourceFieldComponent, StepperComponent, TocComponent],
+  imports: [IconComponent, NgComponentOutlet, ReactiveFormsModule, ButtonDirective, FormSummaryComponent, ResourceFieldComponent, StepperComponent, TocComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0' },
   template: `
@@ -30,22 +37,24 @@ let seq = 0;
       <div #body class="grid grid-cols-[minmax(0,1fr)] gap-6">
       @for (s of sections(); track s.title) {
         <section class="@container grid grid-cols-[minmax(0,1fr)] gap-4" [class]="panel() ? '' : 'rounded-lg border border-border bg-surface p-4 md:p-6'" [attr.aria-label]="s.title" [hidden]="!inStep(s)">
-          @if (!panel() || sections().length > 1) { <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold outline-none" tabindex="-1">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div> }
+          @if (!panel() || (sections().length > 1 && !alone())) { <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold outline-none" tabindex="-1">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div> }
           @else if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }
           <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-x-5 gap-y-5 @lg:grid-cols-2">
-            @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [beside]="besideField(s, f)" /> }
+            @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [note]="f.note?.(values(), context()) ?? null" [beside]="besideField(s, f)" /> }
           </div>
         </section>
       }
       </div>
       @if (!panel()) { <div class="sticky bottom-0 z-(--z-sticky) -mx-(--margin-page) flex flex-wrap items-center justify-end gap-3 border-t border-border bg-bg px-(--margin-page) py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
+        @if (def().form?.preview) { <button type="button" zcButton variant="outline" class="mr-auto max-sm:w-full" (click)="showPreview()"><zc-icon name="s:eye" [size]="16" />Vista previa</button> }
         @if (step() > 0) { <button type="button" zcButton variant="outline" [disabled]="busy()" (click)="goTo(step() - 1)">Atrás</button> }
         @else { <button type="button" zcButton variant="outline" [disabled]="busy()" (click)="cancel.emit()">Cancelar</button> }
         <button type="submit" zcButton [disabled]="busy()" [attr.aria-busy]="busy() || null">{{ busy() ? 'Guardando…' : lastStep() ? submitLabel() : 'Siguiente' }}</button>
       </div> }
     </form>
     @if (index()) { <zc-toc class="sticky top-[calc(var(--topbar-h)+1.5rem)] self-start max-xl:hidden" label="Secciones" [for]="body" [offset]="96" [scrollTop]="false" /> }
-    </div>`,
+    </div>
+    @if (preview(); as p) { <ng-container *ngComponentOutlet="p; inputs: { values: values(), context: context(), done: closePreview }" /> }`,
 })
 export class ResourceFormComponent implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -57,6 +66,8 @@ export class ResourceFormComponent implements OnInit {
   readonly submitLabel = input.required<string>();
   /** En el panel lateral: sin tarjetas, y los botones van en el pie del panel (`form` + `formId`). */
   readonly panel = input(false);
+  /** `id` de la única sección que se muestra, al editar una tarjeta de la página del registro. Lo demás se envía como estaba. */
+  readonly only = input<string | null>(null);
   /** Con índice de secciones al costado (pantallas anchas). */
   readonly index = input(false);
   /** Lo que se había escrito antes de recargar; al cambiar algo se avisa con `draftChange`. */
@@ -68,11 +79,19 @@ export class ResourceFormComponent implements OnInit {
 
   form!: ResourceForm;
   readonly sections = signal<FormSection[]>([]);
+  /** Lo escrito hasta ahora, para las notas de los campos. */
+  readonly values = signal<Record<string, unknown>>({});
+  private readonly session = inject(SessionService);
+  private readonly fmt = inject(FormatService);
+  readonly context = computed<FieldContext>(() => ({ iniciales: this.session.session()?.iniciales ?? {}, money: n => this.fmt.money(n) }));
   /** Los pasos ocultos siguen dibujados: conservan archivos elegidos y se validan al final. */
   readonly steps = computed(() => (this.row() || this.from() || this.panel() ? [] : [...new Set(this.sections().flatMap(s => (s.step ? [s.step] : [])))]));
   readonly step = signal(0);
   readonly lastStep = computed(() => this.step() >= this.steps().length - 1);
   readonly errors = signal<ZcFormError[]>([]);
+  /** Si lo que impide guardar está en otra sección, se muestran todas. */
+  private readonly showAll = signal(false);
+  readonly alone = computed(() => !!this.only() && !this.showAll());
   private readonly summary = viewChild.required(FormSummaryComponent, { read: ElementRef });
   private readonly fields = viewChildren(ResourceFieldComponent);
   private saved = '';
@@ -84,7 +103,7 @@ export class ResourceFormComponent implements OnInit {
       if (!this.panel() || !this.row()) return;
       const el = this.host.nativeElement; const now = document.activeElement; const dialog = el.closest('[role="dialog"]');
       const idle = !now || now === document.body || now === dialog || (dialog?.contains(now) && !!now.closest('button')?.getAttribute('aria-label')?.startsWith('Cerrar'));
-      if (idle) el.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), [role="combobox"]:not([disabled])')?.focus({ preventScroll: true });
+      if (idle) el.querySelector<HTMLElement>('section:not([hidden]) :is(input, textarea, [role="combobox"]):not([disabled])')?.focus({ preventScroll: true });
     });
   }
   ngOnInit() {
@@ -93,12 +112,12 @@ export class ResourceFormComponent implements OnInit {
     this.saved = this.snapshot();
     const d = this.draft();
     if (d) {
-      this.form.patchValue(Object.fromEntries(formFields(this.def()).filter(f => f.type !== 'image' && f.id in d.values).map(f => [f.id, d.values[f.id]])), { emitEvent: false });
+      this.form.patchValue(Object.fromEntries(formFields(this.def()).filter(f => !isFile(f) && f.id in d.values).map(f => [f.id, d.values[f.id]])), { emitEvent: false });
       this.refresh(); this.step.set(Math.max(0, Math.min(d.step, this.steps().length - 1)));
     }
     this.form.valueChanges.subscribe(() => { this.refresh(); this.keep(); });
   }
-  private keep() { this.draftChange.emit({ step: this.step(), values: Object.fromEntries(formFields(this.def()).filter(f => f.type !== 'image').map(f => [f.id, this.form.controls[f.id].value])) }); }
+  private keep() { this.draftChange.emit({ step: this.step(), values: Object.fromEntries(formFields(this.def()).filter(f => !isFile(f)).map(f => [f.id, this.form.controls[f.id].value])) }); }
   /** Dos columnas: cada campo ancho ocupa su propia fila y los demás van de a dos. */
   besideField(s: FormSection, f: FieldDef): boolean {
     let row: FieldDef[] = [];
@@ -112,24 +131,29 @@ export class ResourceFormComponent implements OnInit {
 
   /** Muestra los campos que corresponden al valor actual. Uno oculto se deshabilita: no valida ni se envía. */
   private refresh() {
-    const v = this.form.getRawValue();
+    const v = this.form.getRawValue(); this.values.set(v);
     const editing = !!this.row();
-    const next = (this.def().form?.sections ?? []).map(s => ({ ...s, fields: s.fields.filter(f => !f.showIf || f.showIf(v)) })).filter(s => s.fields.length);
+    const next = (this.def().form?.sections ?? []).map(s => ({ ...s, fields: s.fields.filter(f => !f.showIf || f.showIf(v)).map(f => resolved(f, v)) })).filter(s => s.fields.length);
     const visible = new Set(next.flatMap(s => s.fields.map(f => f.id)));
     for (const f of formFields(this.def())) {
       const c = this.form.controls[f.id]; const on = visible.has(f.id) && !(editing && f.lockedOnEdit);
       if (on && c.disabled) c.enable({ emitEvent: false }); else if (!on && c.enabled) c.disable({ emitEvent: false });
     }
-    for (const r of this.def().form?.rules ?? []) this.form.controls[r.field]?.updateValueAndValidity({ emitEvent: false });
-    const key = (l: readonly FormSection[]) => l.map(s => s.title + s.fields.map(f => f.id)).join('|');
+    for (const id of new Set([...(this.def().form?.rules ?? []).map(r => r.field), ...formFields(this.def()).filter(f => f.requiredIf).map(f => f.id)])) this.form.controls[id]?.updateValueAndValidity({ emitEvent: false });
+    const key = (l: readonly FormSection[]) => l.map(s => s.title + s.fields.map(f => f.id + (f.required ? '*' : ''))).join('|');
     if (key(next) !== key(this.sections())) this.sections.set(next);
   }
-  private snapshot() { return JSON.stringify(this.form.getRawValue(), (_k, v: unknown) => (v instanceof File ? `file:${v.name}:${v.size}` : v)); }
+  readonly preview = signal<Type<unknown> | null>(null);
+  private readonly toast = inject(ToastService);
+  readonly closePreview = () => this.preview.set(null);
+  async showPreview() { try { this.preview.set(await this.def().form!.preview!()); } catch { this.toast.error('No se pudo abrir la vista previa', { text: 'Revisa tu conexión y vuelve a intentarlo.' }); } }
+  private get start(): Record<string, unknown> { return this.row() ?? this.from() ?? {}; }
+  private snapshot() { return print(this.form.getRawValue()); }
   get dirty() { return this.snapshot() !== this.saved; }
   /** Lo guardado pasa a ser el punto de partida: salir ya no pide confirmación. */
   markSaved() { this.saved = this.snapshot(); }
 
-  inStep(s: FormSection) { return !this.steps().length || s.step === this.steps()[this.step()]; }
+  inStep(s: FormSection) { return this.alone() ? s.id === this.only() : !this.steps().length || s.step === this.steps()[this.step()]; }
   private invalidIn(sections: readonly FormSection[]) { return sections.flatMap(s => s.fields).filter(f => this.form.controls[f.id].invalid); }
   goTo(i: number) {
     this.step.set(i); this.errors.set([]); this.keep();
@@ -148,11 +172,12 @@ export class ResourceFormComponent implements OnInit {
     this.form.markAllAsTouched();
     if (this.form.invalid) { this.showErrors(); return; }
     this.errors.set([]);
-    const body: Record<string, unknown> = {}; const files: Record<string, File> = {}; const kept: string[] = [];
+    const body: Record<string, unknown> = {}; const files: FormSubmit['files'] = {}; const kept: string[] = [];
     const v = this.form.getRawValue();
     for (const f of this.sections().flatMap(s => s.fields)) {
       const x = v[f.id];
-      if (f.type === 'image') { if (x instanceof File) files[f.id] = x; else if (x) kept.push(f.id); } else body[f.id] = typeof x === 'string' ? x.trim() : x;
+      if (f.type === 'gallery') { const l = (x ?? []) as Photo[]; if (print(l) !== print(this.start[f.id] ?? [])) files[f.id] = l.map(p => ({ ...p, alt: p.alt.trim() })); if (l.some(p => typeof p.src === 'string')) kept.push(f.id); }
+      else if (f.type === 'image') { if (x instanceof File) files[f.id] = x; else if (x) kept.push(f.id); } else body[f.id] = typeof x === 'string' ? x.trim() : x;
     }
     this.save.emit({ body, files, kept });
   }
@@ -164,6 +189,7 @@ export class ResourceFormComponent implements OnInit {
   }
   /** Con pasos, muestra los errores del paso actual o abre el primero que los tenga: un enlace a un campo oculto no llevaría a nada. */
   private showErrors() {
+    if (this.alone() && !this.invalidIn(this.sections().filter(s => this.inStep(s))).length && this.invalidIn(this.sections()).length) this.showAll.set(true);
     const at = (i: number) => this.invalidIn(this.sections().filter(s => s.step === this.steps()[i]));
     if (this.steps().length && !at(this.step()).length) { const i = this.steps().findIndex((_, n) => at(n).length); if (i >= 0) this.step.set(i); }
     this.errors.set(this.invalidIn(this.sections().filter(s => this.inStep(s))).map(f => ({

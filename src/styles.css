@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @source not "../e2e";
 @import "@zonacards/ui/styles/zonacards.css";
+@import "@zonacards/ui/styles/geo-map.css";
 
 /* El riel lleva palabras completas («Administración»), no abreviaturas: así el texto visible coincide con el que anuncia el lector de pantalla. */
 html:root { --sidebar-rail-w: 6.5rem; }
@@ -28,3 +29,15 @@ zc-data-view > zc-data-table > div:first-child { grid-area: 1 / 1; }
 
 /* Las filas tienen una sola altura: se quita el selector de densidad de la tabla, que no se puede apagar. */
 zc-data-view > zc-data-table > div:first-child > [role="radiogroup"] { display: none; }
+
+/* Texto con formato ya guardado (respuestas de Ayuda): los mismos espacios que en el editor. */
+.app-prose > :first-child { margin-top: 0; }
+.app-prose > :last-child { margin-bottom: 0; }
+.app-prose :is(p, ul, ol, blockquote, table) { margin: 0 0 .6em; }
+.app-prose :is(h2, h3) { margin: .8em 0 .3em; font-weight: var(--fw-semibold); }
+.app-prose :is(ul, ol) { padding-left: 1.5em; list-style: disc; }
+.app-prose ol { list-style: decimal; }
+.app-prose blockquote { padding-left: 12px; border-left: 3px solid var(--border-strong); color: var(--text-muted); }
+.app-prose a { color: var(--info-fg); text-decoration: underline; }
+.app-prose table { width: 100%; border-collapse: collapse; }
+.app-prose :is(th, td) { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }

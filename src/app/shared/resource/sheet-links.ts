@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Injectable, InjectionToken, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { moduleById, routeOf } from '../../core/access/modules';
@@ -27,8 +28,10 @@ export function pushSheet(refs: readonly SheetRef[], next: SheetRef): SheetRef[]
 @Injectable()
 export class SheetLinks {
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
   open: ((ref: SheetRef) => void) | null = null;
-  href(ref: SheetRef) { return this.router.serializeUrl(this.router.createUrlTree([routeOf(moduleById(ref.module))], { queryParams: { ficha: ref.id } })); }
+  /** Con la ruta base del sitio: la demo publicada vive en una subcarpeta. */
+  href(ref: SheetRef) { return this.location.prepareExternalUrl(this.router.serializeUrl(this.router.createUrlTree([routeOf(moduleById(ref.module))], { queryParams: { ficha: ref.id } }))); }
   click(e: MouseEvent, ref: SheetRef) {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !this.open) return;
     e.preventDefault(); this.open(ref);

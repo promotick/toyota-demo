@@ -8,8 +8,8 @@ import { ColumnDef, FieldDef, RelatedDef, ResourceDef, ResourceEndpoints, Resour
 export function endpointsOf(def: Pick<ResourceDef, 'module' | 'endpoints'>, apiBase: string): ResourceEndpoints {
   const b = apiBase + moduleById(def.module).path;
   const conv: ResourceEndpoints = {
-    list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, toggleMany: `${b}/actualizar-estados`, history: id => `${b}/${id}/historial`, activity: id => `${b}/${id}/actividad`, related: id => `${b}/${id}/relacionados`, impact: `${b}/impacto-estado`, images: `${b}/cargar-imagenes`,
-    exportXlsx: `${b}/descargar-excel`, importXlsx: `${b}/subir-excel`, importErrors: `${b}/descargar-excel-error`, imports: `${b}/importaciones`, importErrorsOf: id => `${b}/importaciones/${id}/errores`,
+    list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, toggleMany: `${b}/actualizar-estados`, history: id => `${b}/${id}/historial`, activity: id => `${b}/${id}/actividad`, related: id => `${b}/${id}/relacionados`, impact: `${b}/impacto-estado`, cancel: `${b}/anular`, images: `${b}/cargar-imagenes`,
+    exportXlsx: `${b}/descargar-excel`, importXlsx: `${b}/subir-excel`, importErrors: `${b}/descargar-excel-error`, completeXlsx: `${b}/descargar-excel-completar`, completeUpload: `${b}/completar-excel`, imports: `${b}/importaciones`, importErrorsOf: id => `${b}/importaciones/${id}/errores`,
   };
   const own = Object.fromEntries(Object.entries(def.endpoints ?? {}).map(([k, v]) => [k, typeof v === 'string' ? apiBase + v : v]));
   return { ...conv, ...own };
@@ -32,14 +32,20 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
     columns: def.columns.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header), ref: c.ref && !off.has(c.ref.module ?? '') ? c.ref : undefined, cell: c.cell && { ...c.cell, header: c.cell.header && tag('celda.' + c.id, c.cell.header) } })),
     related: def.related?.filter(x => !off.has(x.module)),
     dependents: def.dependents?.filter(x => !off.has(x.module)),
+    actions: def.actions?.filter(x => !x.module || !off.has(x.module)),
+    shortcuts: def.shortcuts?.filter(x => !off.has(x.module)),
     card: { ...def.card, fields: def.card.fields.filter(f => def.columns.some(c => c.id === f && keep(c))) },
     detail: def.detail && { ...def.detail, extra: def.detail.extra?.filter(keep).map(c => ({ ...c, header: tag(c.id, c.header) })) },
+    hub: def.hub && {
+      ...def.hub, facts: def.hub.facts.filter(f => !hidden.has(f)), counts: def.hub.counts.filter(c => !hidden.has(c.field) && def.columns.some(x => x.id === c.field && keep(x))),
+      tabs: def.hub.tabs.map(t => (t.list && off.has(t.list.module) ? { ...t, label: t.list.without ?? t.label, list: undefined } : t)).filter(t => t.list || t.groups?.length),
+    },
     totals: def.totals?.filter(t => !t.field || !hidden.has(t.field)).map(t => ({ ...t, label: tag('total.' + t.id, t.label) })),
     filters: def.filters?.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label), ...(f.options ? { options: f.options.filter(x => !x.module || !off.has(x.module)) } : {}) })),
     form: def.form && {
       ...def.form,
       sections: def.form.sections
-        .map(s => ({ ...s, fields: s.fields.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label) })) }))
+        .map(s => ({ ...s, fields: s.fields.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label), space: o.proporciones?.[f.id] ?? f.space })) }))
         .filter(s => s.fields.length),
     },
   };
@@ -144,5 +150,10 @@ export function sortChoices(def: ResourceDef): { id: string; label: string }[] {
 export const formFields = (def: ResourceDef): FieldDef[] => (def.form?.sections ?? []).flatMap(s => s.fields);
 export const visibleFields = (def: ResourceDef, v: Record<string, unknown>) => formFields(def).filter(f => !f.showIf || f.showIf(v));
 /** Hay algo que registrar en su historial: se crea, se edita o cambia de estado desde el panel. */
-export const hasHistory = (def: ResourceDef) => !!(def.form || def.toggle || def.importer);
+export const hasHistory = (def: ResourceDef) => !!(def.form || def.toggle || def.importer || def.cancel);
+/** Se sube aparte, después de guardar los datos. */
+export const isFile = (f: { type: string }) => f.type === 'image' || f.type === 'gallery';
 export const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+
+/** Campos obligatorios del formulario que un registro ya guardado no tiene: pasa con lo que llega por Excel. */
+export const missingFields = (def: ResourceDef, r: Record<string, unknown>) => formFields(def).filter(f => f.required && (!f.showIf || f.showIf(r)) && isEmpty(r[f.id])).map(f => f.label);

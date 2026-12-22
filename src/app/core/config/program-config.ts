@@ -1,3 +1,4 @@
+import { ImageSpec, specOk } from '../../shared/resource/image-fit';
 import { InjectionToken } from '@angular/core';
 import { CountryCode, isScopeCountry } from '@zonacards/ui/core';
 
@@ -10,6 +11,8 @@ export interface ResourceOverride {
   etiquetas?: Record<string, string>;
   /** ids de columnas, filtros o campos que este programa no usa. */
   ocultar?: string[];
+  /** id de campo de imagen → proporción y anchos con los que la plataforma la muestra. */
+  proporciones?: Record<string, ImageSpec>;
 }
 
 /** Todo lo que cambia entre un programa de beneficios y otro. Se lee al arrancar: replicar el Admin no exige recompilar. */
@@ -66,6 +69,7 @@ export function programConfigErrors(c: unknown): string[] {
   need(list(a['comprimidos']) && a['comprimidos'].every(x => ['.zip', '.rar'].includes(x)), 'archivos.comprimidos', '".zip" y/o ".rar"');
   need(list(obj(c['modulos']) ? c['modulos']['desactivados'] : null), 'modulos.desactivados', 'lista de ids de módulo');
   need(obj(c['recursos']), 'recursos', 'objeto (puede ir vacío)');
+  if (obj(c['recursos'])) for (const [k, r] of Object.entries(c['recursos'])) if (obj(r) && r['proporciones'] !== undefined) need(obj(r['proporciones']) && Object.values(r['proporciones']).every(specOk), `recursos.${k}.proporciones`, 'por campo: { "proporcion": "16:9", "minimo": 640, "ideal": 1200 }');
   return e;
 }
 

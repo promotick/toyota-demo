@@ -1,17 +1,24 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, resource, untracked } from '@angular/core';
-import { IconName } from '@zonacards/ui/icon';
+import { AlertComponent } from '@zonacards/ui/alert';
+import { GeoMapComponent } from '@zonacards/ui/geo-map';
+import { RouterLink } from '@angular/router';
+import { ButtonDirective } from '@zonacards/ui/button';
+import { IconComponent, IconName } from '@zonacards/ui/icon';
 import { TabPanelDirective, TabsComponent, ZcTab } from '@zonacards/ui/tabs';
 import { GroupCardComponent } from '../ui/group-card.component';
 import { RemoteImageComponent } from '../ui/remote-image.component';
 import { PROGRAM } from '../../core/config/program-config';
 import { ChangeListComponent } from './change-list.component';
+import { LatLng, latLngOk } from './field-values';
+import { RecordsComponent } from './records.component';
 import { ResourceActivityComponent } from './resource-activity.component';
 import { ResourceApi } from './resource-api.service';
 import { ResourceHistoryComponent } from './resource-history.component';
 import { ResourceRelatedComponent } from './resource-related.component';
+import { ratioOf } from './image-fit';
 import { ColumnDef, FieldChange, ImportRowError, ResourceDef, Row } from './resource.model';
-import { applyProgram, hasHistory } from './resource.util';
+import { applyProgram, formFields, hasHistory, isEmpty } from './resource.util';
 import { RESOURCE_LOOKUP } from './sheet-links';
 import { StatusBadgeComponent } from './status-badge.component';
 import { ValueComponent } from './value.component';
@@ -19,11 +26,11 @@ import { ValueComponent } from './value.component';
 /** Ficha de un registro: sus datos por grupos, su actividad y su historial. Cada pestaña pide lo suyo al abrirse. */
 @Component({
   selector: 'app-resource-detail',
-  imports: [NgTemplateOutlet, TabPanelDirective, TabsComponent, ChangeListComponent, GroupCardComponent, RemoteImageComponent, ResourceActivityComponent, ResourceHistoryComponent, ResourceRelatedComponent, StatusBadgeComponent, ValueComponent],
+  imports: [AlertComponent, ButtonDirective, IconComponent, RouterLink, NgTemplateOutlet, TabPanelDirective, TabsComponent, ChangeListComponent, GeoMapComponent, GroupCardComponent, RecordsComponent, RemoteImageComponent, ResourceActivityComponent, ResourceHistoryComponent, ResourceRelatedComponent, StatusBadgeComponent, ValueComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0' },
   template: `
-    @if (tabs().length > 1) {
+    @if (!only() && tabs().length > 1) {
       <zc-tabs [tabs]="tabs()" label="Secciones de la ficha" [value]="tab()" (valueChange)="select($event)">
         <div zcTabPanel="datos">@if (tab() === 'datos') { <ng-container [ngTemplateOutlet]="data" /> }</div>
         @if (hasRelated()) { <div zcTabPanel="relacionados">@if (tab() === 'relacionados') { <app-resource-related [def]="def()" [row]="row()" /> }</div> }
@@ -33,20 +40,26 @@ import { ValueComponent } from './value.component';
     } @else { <ng-container [ngTemplateOutlet]="data" /> }
 
     <ng-template #data>
-      <div class="grid grid-cols-[minmax(0,1fr)] gap-4">
-        @if (image(); as src) { <app-image class="aspect-video w-full rounded-md" [src]="src" /> }
-        @if (def().toggle && groups().length > 1) { <app-status class="justify-self-start" [active]="!!row()['estado']" /> }
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-4" [class]="only() && groups().length > 1 ? 'lg:grid-cols-2 lg:items-start' : ''">
+        @if (!only() && image(); as src) { <app-image class="w-full rounded-md" [style.aspect-ratio]="imageRatio()" [src]="src" /> }
+        @if (!only() && def().toggle && groups().length > 1) { <app-status class="justify-self-start" [active]="!!row()['estado']" [hidden]="hidden()" /> }
+        @for (n of notices(); track n.title) { <zc-alert [tone]="n.tone" [title]="n.title">{{ n.text(row()) }}</zc-alert> }
         @for (g of groups(); track g.title) {
-          <app-group-card [heading]="g.title" [icon]="g.icon">
-            <dl class="m-0 grid grid-cols-[minmax(0,1fr)] gap-3 p-3">
-              @if (def().toggle && groups().length === 1) { <div class="{{ rowClass }}"><dt class="text-body-sm text-muted">Estado</dt><dd class="m-0"><app-status [active]="!!row()['estado']" /></dd></div> }
+          <app-group-card [heading]="g.title" [icon]="g.icon" [class]="only() && !g.columns.length ? 'lg:col-span-full' : ''">
+            @if (editing() && g.section) { <a groupAside zcButton variant="ghost" size="icon" class="shrink-0" [routerLink]="editing()!.concat(g.section)" queryParamsHandling="merge" [attr.aria-label]="'Editar ' + g.title.toLowerCase()"><zc-icon name="s:pen" /></a> }
+            @if (g.columns.length) { <dl class="m-0 grid grid-cols-[minmax(0,1fr)] gap-3 p-3">
+              @if (!only() && def().toggle && groups().length === 1) { <div class="{{ rowClass }}"><dt class="text-body-sm text-muted">Estado</dt><dd class="m-0"><app-status [active]="!!row()['estado']" [hidden]="hidden()" /></dd></div> }
               @for (c of g.columns; track c.id) {
-                <div class="{{ c.type === 'note' ? 'grid gap-1' : rowClass }}">
+                <div class="{{ stacked(c) ? 'grid grid-cols-[minmax(0,1fr)] gap-1' : rowClass }}">
                   <dt class="min-w-0 break-words text-body-sm text-muted">{{ c.header }}</dt>
                   <dd class="m-0 min-w-0 text-body-sm font-medium"><app-value [column]="c" [value]="values()[c.id]" [row]="values()" /></dd>
                 </div>
               }
-            </dl>
+            </dl> }
+            @for (b of g.blocks; track b.id) {
+              @if (b.type === 'records') { <app-records [fields]="itemFields(b.id)" [value]="values()[b.id]" [wide]="!!only()" /> }
+              @else if (point(b.id); as p) { <div class="px-3 pb-3"><zc-geo-map [label]="b.header" [points]="p" /></div> }
+            }
           </app-group-card>
         }
         @if (changed.value(); as d) {
@@ -72,6 +85,10 @@ export class ResourceDetailComponent {
   readonly row = input.required<Row>();
   /** Pestaña inicial: los datos o, al volver a una ficha, la que se estaba viendo. */
   readonly startTab = input('datos');
+  /** En la página del registro: solo estos grupos, sin pestañas y a dos columnas. */
+  readonly only = input<readonly string[] | null>(null);
+  /** Enlace que edita un grupo, al que se le suma su sección. Sin él, no se ofrece. */
+  readonly editing = input<unknown[] | null>(null);
   readonly tabChange = output<string>();
   readonly tab = linkedSignal<Row, string>({ source: this.row, computation: () => untracked(this.startTab) });
   readonly hasRelated = computed(() => !!this.def().related?.length || !!this.def().changes);
@@ -79,7 +96,7 @@ export class ResourceDetailComponent {
   readonly tabs = computed<ZcTab[]>(() => [
     { value: 'datos', label: 'Datos' }, ...(this.hasRelated() ? [{ value: 'relacionados', label: 'Relacionados' }] : []), ...(this.def().detail?.activity ? [{ value: 'actividad', label: 'Actividad' }] : []), ...(hasHistory(this.def()) ? [{ value: 'historial', label: 'Historial' }] : []),
   ]);
-  readonly record = inject(ResourceApi).record(this.def, () => (this.def().detail?.extra?.length ? this.row().id : undefined));
+  readonly record = inject(ResourceApi).record(this.def, () => (!this.only() && this.def().detail?.extra?.length ? this.row().id : undefined));
   readonly values = computed<Row>(() => (this.record.hasValue() ? { ...this.row(), ...this.record.value() } : this.row()));
   /** En el registro de cambios, los campos se leen con la definición del módulo que cambió. */
   readonly changes = computed(() => (this.def().detail?.changes ? (this.row()['cambios'] as FieldChange[] | undefined) ?? [] : []));
@@ -87,12 +104,24 @@ export class ResourceDetailComponent {
   private readonly lookup = inject(RESOURCE_LOOKUP);
   readonly changed = resource({ params: () => (this.changes().length ? String(this.row()['modulo']) : undefined), loader: async ({ params }) => { const d = await this.lookup(params); return d && applyProgram(d, this.program); } });
   readonly errors = computed(() => (this.def().detail?.errors ? (this.values()['errores'] as ImportRowError[] | undefined) ?? null : null));
+  readonly hidden = computed(() => { const k = this.def().hiddenBy; return !!k && !!this.row()[k]; });
+  readonly notices = computed(() => (this.def().notices ?? []).filter(n => n.when(this.row())));
+  /** La proporción con la que la verá el participante. */
+  readonly imageRatio = computed(() => { const s = formFields(this.def()).find(f => f.id === this.def().card.image)?.space; return s ? ratioOf(s) : 16 / 9; });
   readonly image = computed(() => { const k = this.def().card.image; const v = k ? this.row()[k] : null; return typeof v === 'string' ? v : ''; });
-  readonly groups = computed<{ title: string; icon?: IconName; columns: ColumnDef[] }[]>(() => {
+  /** Texto largo o fotos: el dato va debajo de su nombre, a todo el ancho. */
+  stacked(c: ColumnDef) { return ['note', 'html', 'steps', 'photos'].includes(c.type ?? ''); }
+  itemFields(id: string) { return formFields(this.def()).find(f => f.id === id)?.fields ?? []; }
+  private readonly points = computed(() => new Map(this.groups().flatMap(g => g.blocks).filter(b => b.type === 'map').map(b => { const v = this.values()[b.id]; const { lat, lng } = (v ?? {}) as LatLng; return [b.id, latLngOk(v) ? [{ name: String(this.row()[this.def().card.title]), lat, lng }] : null] as const; })));
+  point(id: string) { return this.points().get(id); }
+  /** `blocks`: contactos y mapas, que ocupan todo el ancho y no van como dato con etiqueta. */
+  readonly groups = computed<{ title: string; icon?: IconName; section?: string; columns: ColumnDef[]; blocks: ColumnDef[] }[]>(() => {
     const { detail, columns } = this.def();
-    if (!detail) return [{ title: '', columns: columns.filter(c => c.type !== 'image' && !columns.some(x => x.ref?.id === c.id)) }];
+    if (!detail) return [{ title: '', columns: columns.filter(c => c.type !== 'image' && !columns.some(x => x.ref?.id === c.id)), blocks: [] }];
     // Los datos extra aparecen al llegar el registro completo: antes se verían como vacíos.
-    const known = [...columns, ...(this.record.hasValue() ? detail.extra ?? [] : [])];
-    return detail.groups.map(g => ({ title: g.title, icon: g.icon, columns: g.fields.flatMap(id => known.find(c => c.id === id) ?? []) })).filter(g => g.columns.length);
+    const known = [...columns, ...(this.only() || this.record.hasValue() ? detail.extra ?? [] : [])];
+    const block = (c: ColumnDef) => c.type === 'records' || c.type === 'map';
+    const only = this.only(); const sections = new Set(this.def().form?.sections.map(s => s.id));
+    return detail.groups.filter(g => !only || only.includes(g.title)).map(g => { const all = g.fields.flatMap(id => known.find(c => c.id === id) ?? []); return { title: g.title, icon: g.icon, section: g.section && sections.has(g.section) ? g.section : undefined, columns: all.filter(c => !block(c) && !(c.optional && isEmpty(this.values()[c.id]))), blocks: all.filter(block) }; }).filter(g => g.columns.length || g.blocks.length);
   });
 }

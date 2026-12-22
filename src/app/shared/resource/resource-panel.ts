@@ -8,5 +8,7 @@ import { Subject } from 'rxjs';
 @Injectable()
 export class ResourcePanel {
   /** Registro guardado: el listado se actualiza sin perder búsqueda, filtros ni posición. */
+  /** A dónde vuelve al cerrarse, si no es el listado del módulo. */
+  home: () => string | null = () => null;
   readonly saved = new Subject<{ id: number; created: boolean }>();
 }

@@ -13,6 +13,9 @@ import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
 import { errorMessage } from '../../core/http/app-error';
+import { specText } from '../../shared/resource/image-fit';
+import { applyProgram, formFields } from '../../shared/resource/resource.util';
+import { BENEFICIOS } from './beneficios.def';
 import { warnOnUnload } from '../../shared/resource/resource-memory';
 
 export interface ImageResult { archivo: string; ok: boolean; mensaje: string }
@@ -30,7 +33,7 @@ interface Entry { id: string; file: File; zipped: boolean; results: ImageResult[
       <section class="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="nombres">
         <h2 id="nombres" class="text-title-sm font-semibold">Nombra cada archivo con el ID del beneficio</h2>
         <ul class="m-0 grid gap-1.5 pl-5 text-body-sm">
-          <li><code class="num">125.jpg</code>: imagen del beneficio</li><li><code class="num">125-detalle.jpg</code>: imagen del detalle</li><li><code class="num">125-app.jpg</code>: imagen para la app</li>
+          <li><code class="num">125.jpg</code>: imagen del beneficio. {{ sizes.imagen }}</li><li><code class="num">125-detalle.jpg</code>: imagen del detalle. {{ sizes.imagenDetalle }}</li><li><code class="num">125-app.jpg</code>: imagen para la app</li>
         </ul>
       </section>
       @if (canUpload()) {
@@ -71,6 +74,9 @@ export class ImageUploadPage implements HasUnsavedChanges {
   private readonly program = inject(PROGRAM);
   private readonly url = this.program.api.base + '/beneficios/carga-imagenes';
   readonly files = this.program.archivos;
+  private size(id: string) { const s = formFields(applyProgram(BENEFICIOS, this.program)).find(f => f.id === id)?.space; return s ? specText(s) : ''; }
+  /** Las mismas medidas que pide el formulario. */
+  readonly sizes = { imagen: this.size('imagen'), imagenDetalle: this.size('imagenDetalle') };
   readonly formats = this.files.comprimidos.map(x => x.slice(1).toUpperCase()).join(' o ');
   readonly accept = ['.jpg', '.jpeg', '.png', '.webp', ...this.files.comprimidos].join(',');
   private readonly session = inject(SessionService);
