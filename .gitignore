@@ -46,3 +46,6 @@ Thumbs.db
 # Pruebas
 /test-results
 /playwright-report
+
+# Notas internas: no se publican
+/docs

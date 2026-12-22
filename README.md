@@ -31,10 +31,3 @@ En la pantalla de ingreso hay un botón por cada rol de prueba. Las cuentas est�
 ## Demo publicada
 
 Cada vez que se sube a `main`, GitHub publica la demo en https://promotick.github.io/toyota-demo/ (`.github/workflows/pages.yml`). Es pública y usa solo datos simulados: lo que cada persona cambia queda en su navegador.
-
-## Documentación
-
-- [Arquitectura](docs/ARQUITECTURA.md): cómo está armado y cómo agregar un módulo
-- [Replicar](docs/REPLICAR.md): crear el Admin de otro programa
-- [API](docs/API.md): contrato que debe cumplir el backend
-- [Producción](docs/PRODUCCION.md): qué falta y qué revisar antes de publicar
