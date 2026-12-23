@@ -15,7 +15,7 @@ import { SheetStack } from './sheet-stack';
       @for (s of stack.sheet() ? [stack.sheet()!] : []; track s.key) {
         <div class="min-w-0 outline-none" tabindex="-1" role="group" [attr.aria-label]="s.title" data-sheet>
           @if (stack.backLabel(); as label) { <button zcButton variant="ghost" size="sm" class="-mt-2 mb-2 -ml-3 max-w-full" (click)="stack.back()"><zc-icon name="l:arrow-left" [size]="16" class="shrink-0" /><span class="truncate">{{ label }}</span></button> }
-          <app-resource-detail [def]="s.def" [row]="s.row" [startTab]="stack.tabs.get(s.key) ?? 'datos'" (tabChange)="stack.tabs.set(s.key, $event)" />
+          <app-resource-detail [def]="s.def" [row]="s.row" [startTab]="stack.tabs.get(s.key) ?? 'datos'" (tabChange)="stack.tabs.set(s.key, $event)" (changed)="stack.changed(s.ref)" />
         </div>
       }
       <div zcOverlayFooter><ng-content /></div>

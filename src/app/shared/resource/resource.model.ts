@@ -8,9 +8,9 @@ import { IconName } from '@zonacards/ui/icon';
 export type Row = Record<string, unknown> & { id: number };
 
 /** Listas de referencia: GET {api}/opciones/{nombre}. */
-export type LookupName = 'catalogos' | 'categorias' | 'marcas' | 'localizaciones' | 'roles' | 'beneficios' | 'locales' | 'distritos' | 'eventos';
+export type LookupName = 'lotes-reutilizables' | 'lotes-un-solo-uso' | 'catalogos' | 'categorias' | 'marcas' | 'localizaciones' | 'roles' | 'beneficios' | 'locales' | 'distritos' | 'eventos';
 /** `padre`: el registro del que depende la opción, p. ej. la marca de un local. */
-export interface LookupOption { value: number; label: string; padre?: number; /** Página web, en marcas. */ web?: string | null }
+export interface LookupOption { value: number; label: string; padre?: number; /** Página web, en marcas. */ web?: string | null; /** Departamento, en locales. */ grupo?: string; /** En locales. */ direccion?: string; /** Desactivado: se puede elegir, pero no cuenta. */ inactivo?: boolean }
 
 /**
  * Celda de tabla que junta varias columnas: `image` a la izquierda, `join` en la misma línea y `below` debajo, en gris.
@@ -65,11 +65,15 @@ export interface RelatedDef {
  */
 export interface DependentDef { module: string; filter: string; hides?: boolean }
 /** Retirar registros para siempre, con un motivo. Pide la acción «anular». `when` dice cuáles se pueden; el servidor aplica la misma regla. */
-export interface CancelDef { when: (r: Row) => boolean; /** Por qué no se pudo. */ reason: string; /** Qué implica, antes de confirmar. */ note: string }
+export interface CancelDef { /** Registros que entraron en un mismo Excel: se anulan juntos. `field`, su id; `name`, cómo se llama; `across`, el dato que dice de cuántos `acrossName` son. */ batch?: { field: string; name: string; across: string; acrossName: string; note: string }; when: (r: Row) => boolean; /** Por qué no se pudo. */ reason: string; /** Qué implica, antes de confirmar. */ note: string }
 /** Aviso al inicio de la ficha. */
 /** Cómo se ve el estado de un registro. */
 export interface StatusLook { tone: 'neutral' | 'success' | 'warning' | 'info'; icon: IconName; text: string }
-export interface NoticeDef { tone: 'warning' | 'info'; title: string; when: (r: Row) => boolean; text: (r: Row) => string }
+export interface NoticeDef { tone: 'warning' | 'info'; title: string; when: (r: Row) => boolean; text: (r: Row) => string; /** Se resuelve activando otro registro. */ activate?: ActivateDef }
+/** `id` y `name`: datos de la fila con ese registro. `effect`: qué pasa al activarlo. `denied`: qué hacer sin permiso. */
+export interface ActivateDef { module: string; id: string; name: string; label: string; effect: string; denied: string }
+/** `anulables`: los que siguen disponibles. `grupos`: de cuántos `across` son. */
+export interface BatchResult { total: number; anulables: number; grupos: number; anulado: boolean }
 export interface Impact { modulo: string; total: number }
 
 export interface FilterDef {
@@ -129,6 +133,8 @@ export interface FieldDef {
   lookup?: LookupName;
   /** Campo que acota las opciones de `lookup` a las suyas (`padre`): los locales de la marca elegida. */
   dependsOn?: string;
+  /** En `multiselect`: ofrece elegir de una vez las opciones de cada `grupo` y dice, después de este texto, a qué grupos se llega. */
+  groups?: string;
   /** En `location`: campo de tipo `ubigeo` que centra el mapa. */
   centerFrom?: string;
   initial?: unknown;
@@ -136,6 +142,10 @@ export interface FieldDef {
   initialFrom?: string;
   /** El campo existe solo si se cumple: oculto no valida ni se envía. */
   showIf?: (v: Record<string, unknown>) => boolean;
+  /** Con `showIf`: en vez de desaparecer, el campo se queda en su lugar, desactivado, y este texto dice por qué. Así lo demás no se mueve. */
+  idle?: string;
+  /** Lo pone el formulario: ahora mismo no aplica. */
+  off?: boolean;
   /** En `image` y `gallery`: el espacio donde se mostrará. */
   space?: ImageSpec;
   /** En `image`: el espacio según el valor de otro campo de opciones. `space` es el de los demás valores. */
@@ -207,6 +217,7 @@ export interface ResourceEndpoints {
   related: (id: number) => string;
   impact: string;
   cancel: string;
+  cancelBatch: string;
   images: string;
   exportXlsx: string;
   importXlsx: string;
@@ -322,8 +333,8 @@ export interface ResourceDef {
   shortcuts?: readonly { module: string; label: string }[];
   /** Tiene estado activo o inactivo con interruptor. */
   toggle?: boolean;
-  /** Dato que, si es verdadero, oculta el registro aunque esté activo: se ve «Oculto» en lugar de «Activo». */
-  hiddenBy?: string;
+  /** Si `field` es verdadero, el registro no se muestra aunque esté activo: en lugar de «Activo» se lee `text`, que dice por qué. */
+  hiddenBy?: { field: string; text: string };
   /** Activo, pero con un paso pendiente: se ve `look` en lugar de «Activo». */
   pending?: { when: (r: Row) => boolean; look: StatusLook };
   notices?: readonly NoticeDef[];

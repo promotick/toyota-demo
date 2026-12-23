@@ -5,7 +5,7 @@ import { resourceRoutes } from '../shared/resource/resource.routes';
 import { BANNERS, CATALOGOS, PREGUNTAS } from './administracion/administracion.def';
 import { BENEFICIOS } from './beneficios/beneficios.def';
 import { CUPONES_UNICOS, PRECARGA, REUTILIZABLES } from './beneficios/cupones.def';
-import { BLOQUEOS, CATEGORIAS, LOCALES, MARCAS, VIN } from './beneficios/maestros.def';
+import { CATEGORIAS, LOCALES, MARCAS, VIN } from './beneficios/maestros.def';
 import { EVENTOS, INSCRIPCIONES, INVITADOS } from './eventos/eventos.def';
 import { PROGRAMA } from './configuracion/configuracion.def';
 import { CARGA_PARTICIPANTES, PARTICIPANTES } from './participantes/participantes.def';
@@ -22,6 +22,6 @@ export const DOMAIN_ROUTES: Routes = [
     path: 'administracion/programa', title: 'Configuración del programa', data: { resourceDef: PROGRAMA }, canMatch: [moduleEnabled('programa')], canDeactivate: [unsavedChangesGuard],
     loadComponent: () => import('./configuracion/program-settings.page').then(m => m.ProgramSettingsPage),
   },
-  ...[BANNERS, PREGUNTAS, CATALOGOS, BENEFICIOS, REUTILIZABLES, PRECARGA, CUPONES_UNICOS, CATEGORIAS, MARCAS, LOCALES, BLOQUEOS, EVENTOS, INSCRIPCIONES, INVITADOS, VIN, PARTICIPANTES, ...Object.values(REPORTES), USUARIOS, ROLES, MENUS].flatMap(resourceRoutes),
+  ...[BANNERS, PREGUNTAS, CATALOGOS, BENEFICIOS, REUTILIZABLES, PRECARGA, CUPONES_UNICOS, CATEGORIAS, MARCAS, LOCALES, EVENTOS, INSCRIPCIONES, INVITADOS, VIN, PARTICIPANTES, ...Object.values(REPORTES), USUARIOS, ROLES, MENUS].flatMap(resourceRoutes),
   { path: '**', title: 'No encontrada', data: { kind: '404' }, loadComponent: () => import('./sistema/system-page.component').then(m => m.SystemPage) },
 ];

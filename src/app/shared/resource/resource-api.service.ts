@@ -4,7 +4,7 @@ import { downloadBlob, exportFileName, MIME } from '@zonacards/ui/core';
 import { firstValueFrom } from 'rxjs';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
-import { ActivitySummary, BulkResult, ImageAssignment, ImageMatch, Guests, GuestCount, GuestFile, Impact, ImportSummary, ListResponse, LookupName, LookupOption, RelatedGroup, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { ActivitySummary, BatchResult, BulkResult, ImageAssignment, ImageMatch, Guests, GuestCount, GuestFile, Impact, ImportSummary, ListResponse, LookupName, LookupOption, RelatedGroup, ResourceDef, ResourceQuery, Row } from './resource.model';
 import { Photo } from './rich-text';
 import { endpointsOf, toExportParams, toListBody } from './resource.util';
 
@@ -42,6 +42,8 @@ export class ResourceApi {
     return firstValueFrom(this.http.post<BulkResult>(endpointsOf(def, this.base).toggleMany, { ids, estado: activo ? 1 : 0, ...(also.length ? { incluir: also } : {}) }));
   }
   cancel(def: ResourceDef, ids: readonly number[], motivo: string) { return firstValueFrom(this.http.post<BulkResult>(endpointsOf(def, this.base).cancel, { ids, motivo })); }
+  /** Sin motivo solo revisa cuántos se anularían. */
+  cancelBatch(def: ResourceDef, lote: number, motivo?: string) { return firstValueFrom(this.http.post<BatchResult>(endpointsOf(def, this.base).cancelBatch, motivo ? { lote, motivo } : { lote, validar: true })); }
   impact(def: ResourceDef, ids: readonly number[]) { return firstValueFrom(this.http.post<Impact[]>(endpointsOf(def, this.base).impact, { ids })); }
   /** Segundo envío, como en el Admin anterior: primero los datos y luego las imágenes con el id. */
   uploadImages(def: ResourceDef, id: number, files: Record<string, File | readonly Photo[]>) {

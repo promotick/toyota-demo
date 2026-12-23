@@ -1,8 +1,8 @@
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, Type, afterNextRender, computed, effect, inject, input, resource, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, Type, afterNextRender, computed, effect, inject, input, resource, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
-import { AlertComponent } from '@zonacards/ui/alert';
+import { NoticeComponent } from './notice.component';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { IconComponent } from '@zonacards/ui/icon';
 import { PageHeaderComponent } from '@zonacards/ui/page-header';
@@ -36,7 +36,7 @@ import { ValueComponent, textOf } from './value.component';
 /** Página de un registro del que dependen otros (`hub`): quién es, sus datos por tarjetas y un listado por módulo. La pestaña vive en la URL. */
 @Component({
   selector: 'app-resource-hub',
-  imports: [NgComponentOutlet, NgTemplateOutlet, RouterLink, RouterOutlet, AlertComponent, ButtonDirective, CancelDialogComponent, IconComponent, PageHeaderComponent, RemoteImageComponent, ResourceActivityComponent, ResourceDetailComponent, ResourceHubListComponent, SheetPanelComponent, SkeletonComponent, StateComponent, StateDialogComponent, StatusBadgeComponent, TabPanelDirective, TabsComponent, ValueComponent],
+  imports: [NgComponentOutlet, NgTemplateOutlet, RouterLink, RouterOutlet, NoticeComponent, ButtonDirective, CancelDialogComponent, IconComponent, PageHeaderComponent, RemoteImageComponent, ResourceActivityComponent, ResourceDetailComponent, ResourceHubListComponent, SheetPanelComponent, SkeletonComponent, StateComponent, StateDialogComponent, StatusBadgeComponent, TabPanelDirective, TabsComponent, ValueComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ResourcePanel, SheetLinks, SheetStack],
   template: `
@@ -58,7 +58,7 @@ import { ValueComponent, textOf } from './value.component';
             @if (canEdit()) { <a zcButton [variant]="actions().length ? 'outline' : 'primary'" [routerLink]="brief() ? [base(), r.id, 'detalle', 'editar', brief()] : [base(), r.id]" [queryParams]="brief() ? {} : { volver: router.url }" [queryParamsHandling]="brief() ? 'merge' : ''"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a> }
           }
         </zc-page-header>
-        @for (n of notices(); track n.title) { <zc-alert [tone]="n.tone" [title]="n.title">{{ n.text(r) }}</zc-alert> }
+        @for (n of notices(); track n.title) { <app-notice [notice]="n" [row]="r" (fixed)="refresh()" /> }
         @if (figures().length) {
           <dl class="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-flow-col md:auto-cols-fr md:grid-cols-none">
             @for (f of figures(); track f.label) { <div class="bg-surface p-4 md:px-6"><dt class="text-body-sm text-muted">{{ f.label }}</dt><dd class="num m-0 text-title font-semibold">{{ f.value }}</dd></div> }
@@ -187,6 +187,7 @@ export class ResourceHubPage {
     const panel = inject(ResourcePanel); const memory = inject(ResourceMemory);
     panel.home = () => `${this.base()}/${this.id()}/detalle`;
     panel.saved.pipe(takeUntilDestroyed()).subscribe(() => this.refresh());
+    effect(() => { if (this.stack.changes()) untracked(() => this.refresh()); });
     // Al volver al listado, el foco regresa a este registro.
     inject(DestroyRef).onDestroy(() => { if (this.router.getCurrentNavigation()?.finalUrl?.toString().split('?')[0] === this.base()) memory.leaveRecord(this.def().module, Number(this.id())); });
   }

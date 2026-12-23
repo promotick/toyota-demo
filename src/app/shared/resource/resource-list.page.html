@@ -123,7 +123,7 @@
                     @else {
                       <span class="flex min-w-0" [class.justify-end]="c.type === 'number'">
                         <app-value [column]="c" [value]="r[c.id]" [row]="r" [clamp]="true" />
-                        @for (j of cell.join; track j.id) { @if (!isEmpty(r[j.id])) { <span class="shrink-0 whitespace-pre">{{ cell.separator }}</span><app-value [column]="j" [value]="r[j.id]" [row]="r" [clamp]="true" /> } }
+                        @for (j of cell.join; track j.id) { @if (!isEmpty(r[j.id]) || j.empty) { <span class="shrink-0 whitespace-pre">{{ cell.separator }}</span><app-value [column]="j" [value]="r[j.id]" [row]="r" [clamp]="true" /> } }
                       </span>
                     }
                     @for (b of cell.below; track b.id) { @if (!isEmpty(r[b.id]) && !(c.id === def().card.title && r[b.id] === r[c.id])) { <app-value class="block text-body-sm text-muted" [column]="b" [value]="r[b.id]" [row]="r" [clamp]="true" /> } }
@@ -215,7 +215,7 @@
         @if (foot.status && def().toggle && (!cardState() || !r['estado'])) { <app-status class="mr-auto inline-flex" [active]="!!r['estado']" [as]="lookOf(r)" /> }
         @else if (cardState(); as s) { <app-value class="mr-auto" [column]="s" [value]="r[s.id]" /> }
         @if (cardFooter(); as c) {
-        @if (foot.label; as l) { <span class="text-muted" [class.mr-auto]="!cardState() && !foot.status">{{ l }}</span> }
+        @if (foot.label && (r[c.id] || foot.empty === '—')) { <span class="text-muted" [class.mr-auto]="!cardState() && !foot.status">{{ foot.label }}</span> }
         @if (c.type === 'list' && listOf(r[c.id]); as all) {
           @let max = foot.status ? 1 : 2;
           @for (x of all.slice(0, max); track x) { <zc-badge tone="neutral">{{ x }}</zc-badge> }

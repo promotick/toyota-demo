@@ -24,7 +24,8 @@ interface Step { id: number; text: string }
           <span class="num mt-1.5 grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-body-sm font-semibold" aria-hidden="true">{{ $index + 1 }}</span>
           <textarea zcInput rows="1" class="field-sizing-content min-h-(--shape-field-h)! min-w-0 flex-1 basis-40 resize-none!" [attr.maxlength]="field().maxLength ?? null" [attr.aria-label]="'Paso ' + ($index + 1)" [attr.aria-invalid]="error() ? true : null" [placeholder]="$first ? 'Ej. Muestra tu cupón antes de pagar.' : ''"
             [value]="s.text" (input)="write(s, $any($event.target).value)" (keydown.enter)="$event.preventDefault(); add($index + 1)" (paste)="paste($event, $index)" (blur)="list().markAsTouched()"></textarea>
-          <app-order-buttons class="max-sm:basis-full max-sm:justify-end" [name]="'paso ' + ($index + 1)" [index]="$index" [count]="steps().length" (move)="move($index, $event)" (remove)="remove($index)" />
+          <!-- Con un solo paso no hay nada que ordenar ni que quitar. -->
+          @if (steps().length > 1) { <app-order-buttons class="max-sm:basis-full max-sm:justify-end" [name]="'paso ' + ($index + 1)" [index]="$index" [count]="steps().length" (move)="move($index, $event)" (remove)="remove($index)" /> }
         </li>
       }
     </ol>

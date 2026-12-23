@@ -40,7 +40,7 @@ const print = (x: unknown) => JSON.stringify(x, (_k, v: unknown) => (v instanceo
           @if (!panel() || (sections().length > 1 && !alone())) { <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold outline-none" tabindex="-1">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div> }
           @else if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }
           <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-x-5 gap-y-5 @lg:grid-cols-2">
-            @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [note]="f.note?.(values(), context()) ?? null" [beside]="besideField(s, f)" [record]="row()?.id ?? null" /> }
+            @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [note]="f.off ? (f.note ? { text: f.idle! } : null) : f.note?.(values(), context()) ?? null" [beside]="besideField(s, f)" [record]="row()?.id ?? null" /> }
           </div>
         </section>
       }
@@ -133,14 +133,14 @@ export class ResourceFormComponent implements OnInit {
   private refresh() {
     const v = this.form.getRawValue(); this.values.set(v);
     const editing = !!this.row();
-    const next = (this.def().form?.sections ?? []).map(s => ({ ...s, fields: s.fields.filter(f => !f.showIf || f.showIf(v)).map(f => resolved(f, v)) })).filter(s => s.fields.length);
-    const visible = new Set(next.flatMap(s => s.fields.map(f => f.id)));
+    const next = (this.def().form?.sections ?? []).map(s => ({ ...s, fields: s.fields.flatMap(f => (!f.showIf || f.showIf(v) ? [resolved(f, v)] : f.idle ? [{ ...f, off: true, required: false, ...(f.note ? {} : { hint: f.idle }) }] : [])) })).filter(s => s.fields.length);
+    const visible = new Set(next.flatMap(s => s.fields.filter(f => !f.off).map(f => f.id)));
     for (const f of formFields(this.def())) {
       const c = this.form.controls[f.id]; const on = visible.has(f.id) && !(editing && f.lockedOnEdit);
       if (on && c.disabled) c.enable({ emitEvent: false }); else if (!on && c.enabled) c.disable({ emitEvent: false });
     }
     for (const id of new Set([...(this.def().form?.rules ?? []).map(r => r.field), ...formFields(this.def()).filter(f => f.requiredIf).map(f => f.id)])) this.form.controls[id]?.updateValueAndValidity({ emitEvent: false });
-    const key = (l: readonly FormSection[]) => l.map(s => s.title + s.fields.map(f => f.id + (f.required ? '*' : '') + (f.spaces ? f.space?.proporcion : ''))).join('|');
+    const key = (l: readonly FormSection[]) => l.map(s => s.title + s.fields.map(f => f.id + (f.required ? '*' : '') + (f.off ? '-' : '') + (f.spaces ? f.space?.proporcion : ''))).join('|');
     if (key(next) !== key(this.sections())) this.sections.set(next);
   }
   readonly preview = signal<Type<unknown> | null>(null);
@@ -174,7 +174,7 @@ export class ResourceFormComponent implements OnInit {
     this.errors.set([]);
     const body: Record<string, unknown> = {}; const files: FormSubmit['files'] = {}; const kept: string[] = [];
     const v = this.form.getRawValue();
-    for (const f of this.sections().flatMap(s => s.fields)) {
+    for (const f of this.sections().flatMap(s => s.fields).filter(f => !f.off)) {
       const x = v[f.id];
       if (f.type === 'gallery') { const l = (x ?? []) as Photo[]; if (print(l) !== print(this.start[f.id] ?? [])) files[f.id] = l.map(p => ({ ...p, alt: p.alt.trim() })); if (l.some(p => typeof p.src === 'string')) kept.push(f.id); }
       else if (f.type === 'image') { if (x instanceof File) files[f.id] = x; else if (x) kept.push(f.id); } else body[f.id] = typeof x === 'string' ? x.trim() : x;

@@ -42,6 +42,8 @@ async function cleanTexts(def: ResourceDef, body: Record<string, unknown>) {
   }
 }
 const SAME_STORE = 'Esta marca ya tiene un local con ese nombre.';
+const NOT_ONLINE = 'Solo va si se usa en línea. Escribe linea o ambos en «Dónde se usa».';
+const NO_STORE = 'La marca no tiene locales activos: elige «En línea», o registra o activa un local.';
 
 /** Acción que exige un endpoint según su nombre. Un endpoint que no se reconoce se rechaza. */
 export function requiredAction(method: string, tail: string, hasId: boolean): Action | null {
@@ -51,7 +53,7 @@ export function requiredAction(method: string, tail: string, hasId: boolean): Ac
   if (method === 'GET' && /^descargar-/.test(tail)) return 'exportar';
   if (method === 'POST' && tail === 'subir-excel') return 'importar';
   if (method === 'POST' && (tail === 'actualizar-estado' || tail === 'actualizar-estados' || tail === 'impacto-estado' || ['cargar-imagenes', 'asignar-imagenes', 'revisar-comprimido', 'cargar-comprimido', 'contar-invitados', 'leer-invitados'].includes(tail))) return 'editar';
-  if (method === 'POST' && tail === 'anular') return 'anular';
+  if (method === 'POST' && (tail === 'anular' || tail === 'anular-lote')) return 'anular';
   if (method === 'POST' && /^\d+\/sortear$/.test(tail)) return 'editar';
   if ((method === 'GET' && /^\d+\/invitacion$/.test(tail)) || (method === 'POST' && /^\d+\/invitar$/.test(tail))) return 'editar';
   if (method === 'POST' && /^(guardar|actualizar)/.test(tail)) return hasId ? 'editar' : 'crear';
@@ -214,6 +216,7 @@ export class DemoServer {
     if (tail === 'impacto-estado') { const can = this.permissions(user); return json((def.dependents ?? []).filter(x => can[x.module]?.includes('ver')).map(x => ({ modulo: x.module, total: this.dependents(x, this.idsOf(body['ids'])).length })).filter(x => x.total)); }
     if (tail === 'actualizar-estado') return this.toggle(def, table, body, user);
     if (tail === 'anular') return this.cancel(def, table, body);
+    if (tail === 'anular-lote') return this.cancelBatch(def, table, body);
     if (tail === 'actualizar-estados') return this.toggleMany(def, table, body, user);
     if (def.images && tail === 'asignar-imagenes') return Array.isArray(body['archivos']) && body['archivos'].length <= MAX_IMAGES ? json({ resultados: this.matchImages(mod.id, def, body['archivos'].map(String)) }) : fail(422, `Sube como máximo ${MAX_IMAGES} imágenes a la vez.`);
     if (def.images && tail === 'revisar-comprimido') { const x = await this.openArchive(await req.formData()); return x instanceof Response ? x : json({ archivos: x.map(e => e.nombre) }); }
@@ -345,6 +348,16 @@ export class DemoServer {
     this.db.save();
     return json({ actualizados, errores });
   }
+  /** Un lote puede tener miles de cupones: el servidor los busca, no se le mandan los ids. Con `validar` solo cuenta. */
+  private cancelBatch(def: ResourceDef, table: keyof Tables, body: Record<string, unknown>) {
+    const batch = def.cancel?.batch; if (!batch) return fail(404, 'La dirección no existe.');
+    const all = this.db.rows(def.module).filter(r => r[batch.field] === body['lote']); if (!all.length) return fail(404, 'El lote no existe.');
+    const live = all.filter(def.cancel!.when); const result = { total: all.length, anulables: live.length, grupos: new Set(live.map(r => r[batch.across])).size };
+    if (body['validar'] === true) return json({ ...result, anulado: false });
+    const motivo = typeof body['motivo'] === 'string' ? body['motivo'].trim() : ''; if (!motivo || motivo.length > 200) return fail(422, 'Escribe el motivo, de hasta 200 caracteres.', { motivo: 'Escribe el motivo.' });
+    for (const r of live) Object.assign(this.db.find(table, r.id)!, table === 'precarga' ? { situacion: 'anulado', motivo } : { anulado: true, motivo });
+    this.db.save(); return json({ ...result, anulado: true });
+  }
   private setState(def: ResourceDef, table: keyof Tables, id: unknown, on: boolean, user: Rec): { status: number; mensaje: string } | null {
     const r = this.db.find(table, id);
     if (!r || !def.toggle) return { status: 404, mensaje: 'El registro no existe o fue retirado.' };
@@ -370,6 +383,7 @@ export class DemoServer {
     if ((table === 'locales' || table === 'eventos') && !problems['ubigeo'] && !this.db.district(data['ubigeo'])) problems['ubigeo'] = 'Elige un distrito de la lista.';
     const uniq = UNIQUE[def.module];
     if (uniq && fields.some(f => f.id === uniq) && !problems[uniq] && this.db.tables[table].some(x => x !== prev && strip(x[uniq]) === strip(data[uniq]))) problems[uniq] = `Ya existe otro registro con ese dato.`;
+    if (table === 'beneficios' && ['dondeSeUsa', 'marcaId', 'localIds'].some(k => !prev || JSON.stringify(prev[k] ?? null) !== JSON.stringify(data[k] ?? null)) && !problems['dondeSeUsa'] && !problems['marcaId'] && data['dondeSeUsa'] !== 'linea' && !this.db.hasStore(data)) problems[(data['localIds'] as unknown[] | null)?.length ? 'localIds' : 'dondeSeUsa'] ??= (data['localIds'] as unknown[] | null)?.length ? 'Ninguno de los locales elegidos está activo.' : NO_STORE;
     if (table === 'locales' && !problems['nombre'] && this.sameStore(data, prev)) problems['nombre'] = SAME_STORE;
     if (table === 'eventos' && prev) for (const [k, v] of Object.entries(this.eventLocks(prev, data))) problems[k] ??= v;
     if (table === 'reutilizables' && prev?.['anulado']) return fail(409, 'El cupón está anulado: su límite ya no se puede cambiar.');
@@ -378,6 +392,7 @@ export class DemoServer {
     if (table === 'usuarios' && prev && prev.id === user.id && data['rolId'] !== prev['rolId']) problems['rolId'] = 'No puedes cambiar tu propio rol.';
     if (Object.keys(problems).length) return fail(422, 'Revisa los datos marcados.', problems);
     const clean = Object.fromEntries(fields.filter(f => !isFile(f)).map(f => [f.id, !f.showIf || f.showIf(data) ? data[f.id] ?? null : f.type === 'switch' ? false : null]));
+    if (table === 'beneficios') { clean['precargado'] = clean['origenCupon'] === 'precargados'; clean['reutilizable'] = clean['origenCupon'] === 'reutilizables'; delete clean['origenCupon']; }
     if (prev) { Object.assign(prev, clean); this.db.save(); return json({ id: prev.id }); }
     // Un duplicado conserva las imágenes que no se cambiaron.
     const from = body['copiaDe'] as { id?: unknown; imagenes?: unknown } | undefined; const source = from && this.db.find(table, from.id);
@@ -588,7 +603,9 @@ export class DemoServer {
     if (!review) {
       let next = this.db.nextId(table);
       for (const x of editados) Object.assign(x.r, x.next);
-      for (const v of nuevos) this.db.tables[table].push({ id: next++, ...this.fromImport(module, v) } as Rec);
+      // Los cupones que entran juntos forman un lote: así se pueden anular juntos.
+      let lote = {}; if (nuevos.length && (table === 'precarga' || table === 'reutilizables')) { const file = form.get('excelfile'); lote = { loteId: this.db.nextId('lotes') }; this.db.tables.lotes.push({ id: this.db.nextId('lotes'), tabla: table, archivo: (file instanceof File ? file.name : 'cupones.xlsx').slice(-80), fecha: this.db.now() }); }
+      for (const v of nuevos) this.db.tables[table].push({ id: next++, ...this.fromImport(module, v), ...lote } as Rec);
       this.db.save();
     }
     this.lastErrors.set(module, errores);
@@ -620,11 +637,14 @@ export class DemoServer {
     // Una celda cuenta como cambio si sin ella el registro quedaría distinto: «987 654 321» y «+51987654321» son el mismo teléfono.
     const changed = cols.filter(c => c.key in v && !same(full, this.fromImport(module, { ...merged, [c.key]: current[c.key] })));
     const at = (key: string, mensaje: string) => ({ columna: cols.find(c => c.key === key)?.title ?? 'Fila', mensaje });
+    if (table === 'beneficios' && v['lineaDepartamentoIds'] && prev['dondeSeUsa'] === 'locales' && merged['dondeSeUsa'] === 'locales') return at('lineaDepartamentoIds', NOT_ONLINE);
     if (!changed.length) return { changed, next: {}, current, merged };
     if (table === 'precarga' && prev['situacion'] !== 'disponible') return at('id', prev['situacion'] === 'anulado' ? 'El cupón está anulado: ya no se puede cambiar.' : 'El cupón ya se canjeó: no se puede cambiar.');
     if (table === 'reutilizables' && prev['anulado']) return at('id', 'El cupón está anulado: ya no se puede cambiar.');
     const fixed = changed.find(c => c.fixed); if (fixed) return at(fixed.key, 'Este dato no se puede cambiar en un registro que ya existe.');
     const next = Object.fromEntries(Object.entries(full).filter(([k, x]) => !same(x, base[k]))); delete next['usuario'];
+    // El canje sigue a dónde se usa: en línea es una compra en la web y en un local no puede serlo.
+    if (table === 'beneficios' && 'dondeSeUsa' in next) { const web = prev['tipoCanje'] === 'web'; delete next['tipoCanje']; if (prev['canjeable'] && next['dondeSeUsa'] !== 'ambos' && web !== (next['dondeSeUsa'] === 'linea')) next['tipoCanje'] = web ? 'codigo' : 'web'; }
     // Los locales elegidos son de la marca anterior.
     if (table === 'beneficios' && 'marcaId' in next) next['localIds'] = [];
     const p = this.mergedProblem(module, table, cols, merged, prev, changed); if (p) return p;
@@ -668,9 +688,10 @@ export class DemoServer {
       if (mensaje) return { columna: 'VIN', mensaje };
     }
     if (module === 'locales' && touches('nombre', 'marcaId') && this.sameStore(v, self)) return { columna: cols.find(c => c.key === 'nombre')?.title ?? '', mensaje: SAME_STORE };
+    if (module === 'beneficios' && touches('marcaId', 'dondeSeUsa') && v['dondeSeUsa'] !== 'linea' && !this.db.hasStore({ marcaId: v['marcaId'], dondeSeUsa: 'locales' })) return { columna: 'Dónde se usa', mensaje: NO_STORE };
+    if (module === 'beneficios' && touches('dondeSeUsa', 'lineaDepartamentoIds') && v['lineaDepartamentoIds'] && (v['dondeSeUsa'] ?? 'locales') === 'locales' && (!self || changed?.some(c => c.key === 'lineaDepartamentoIds'))) return { columna: 'ID departamentos en línea', mensaje: NOT_ONLINE };
     if (module === 'eventos' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v['hora']))) return { columna: 'Hora', mensaje: 'Usa hh:mm en 24 horas, ej. 19:30.' };
     if (module === 'eventos' && (v['latitud'] === undefined) !== (v['longitud'] === undefined)) return { columna: v['latitud'] === undefined ? 'Latitud' : 'Longitud', mensaje: 'Escribe la latitud y la longitud, o ninguna.' };
-    if (module === 'bloqueos' && (v['localIds'] as number[] | undefined)?.some(id => this.db.find('locales', id)?.['marcaId'] !== v['marcaId'])) return { columna: 'ID local', mensaje: 'Todos los locales deben ser de la marca.' };
     return null;
   }
   private rowProblem(module: string, def: ResourceDef, table: keyof Tables, cols: readonly ImportColumn[], v: Record<string, unknown>): { columna: string; mensaje: string } | null {
@@ -699,7 +720,6 @@ export class DemoServer {
         const { latitud, longitud, distritoId, telefono, ...rest } = v; const phone = telefono ? parsePhone(telefono, this.program.region.pais) : null;
         return { correo: null, horario: null, ...rest, telefono: phone ? phoneText(phone) : telefono ?? null, ubigeo: String(distritoId).padStart(6, '0'), ubicacion: { lat: latitud, lng: longitud }, estado: true };
       }
-      case 'bloqueos': { return { hasta: null, localIds: [], ...v, estado: true }; }
       case 'vin': return { ...v, vin: String(v['vin']).toUpperCase(), estado: true };
       case 'eventos': {
         const own = v['modalidad'] !== 'externo'; const only = (m: string, x: unknown) => (v['modalidad'] === m ? x ?? null : null);
@@ -714,7 +734,7 @@ export class DemoServer {
       case 'participantes-carga': return { movil: null, ...v, vin: v['vin'] ? String(v['vin']).toUpperCase() : null, usuario: String(v['email']).split('@')[0], aceptaTyc: false, aceptaDatos: false, fechaRegistro: this.db.today, estado: true };
       // Queda activo desde la importación. Lo que falta va vacío, no con un texto de relleno que vería el participante.
       case 'beneficios': return {
-        subtitulo: null, valorBeneficio: null, beneficios: null, condiciones: null, ...v, indicaciones: toSteps(v['indicaciones']), fotos: [], localIds: [], especial: v['especial'] === 'si', precioRegular: v['precioRegular'] ?? null, precioDescuento: v['tipoBeneficio'] === 'regalo' ? null : v['precioDescuento'] ?? null, etiquetaTexto: v['etiquetaTexto'] ?? null, ilimitado: v['stock'] === undefined, stock: v['stock'] ?? null, tope: null, subvencionado: false, canjeable: true, tipoCanje: 'codigo', frecuencia: 'unica', frecuenciaValor: null,
+        subtitulo: null, valorBeneficio: null, condiciones: null, ...v, finCampania: v['finCampania'] ?? null, sinFin: !v['finCampania'], dondeSeUsa: v['dondeSeUsa'] ?? 'locales', ...onlineReach(v), indicaciones: toSteps(v['indicaciones']), fotos: [], localIds: [], especial: v['especial'] === 'si', precioRegular: v['precioRegular'] ?? null, precioDescuento: v['tipoBeneficio'] === 'regalo' ? null : v['precioDescuento'] ?? null, etiquetaTexto: v['etiquetaTexto'] ?? null, ilimitado: v['stock'] === undefined, stock: v['stock'] ?? null, tope: null, subvencionado: false, canjeable: true, tipoCanje: v['dondeSeUsa'] === 'linea' ? 'web' : 'codigo', frecuencia: 'unica', frecuenciaValor: null,
         vigenciaCupon: this.couponDefaults().cuponVigencia, vigenciaUnidad: this.couponDefaults().cuponVigenciaUnidad, precargado: false, reutilizable: false, imagen: null, imagenDetalle: null, estado: true,
       };
       default: return v;
@@ -722,6 +742,11 @@ export class DemoServer {
   }
 }
 
+/** Hasta dónde llega en línea lo que se importó: sin departamentos, a todo el país. */
+function onlineReach(v: Record<string, unknown>) {
+  if (v['dondeSeUsa'] !== 'linea' && v['dondeSeUsa'] !== 'ambos') return { lineaAlcance: null, lineaDepartamentoIds: null };
+  const ids = v['lineaDepartamentoIds'] as number[] | undefined; return { lineaAlcance: ids?.length ? 'departamentos' : 'pais', lineaDepartamentoIds: ids?.length ? ids : null };
+}
 function bulkText(e: BulkError, title: string): string {
   const p = e.params ?? {};
   switch (e.code) {

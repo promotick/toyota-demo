@@ -9,8 +9,10 @@ import { IconComponent } from '@zonacards/ui/icon';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex shrink-0 gap-1' },
   template: `
+    @if (count() > 1) {
     <button type="button" zcButton variant="ghost" size="sm" class="w-9 px-0!" data-move="-1" [disabled]="index() === 0" [attr.aria-label]="'Subir ' + name()" (click)="move.emit(-1)"><zc-icon name="l:arrow-up" [size]="16" /></button>
     <button type="button" zcButton variant="ghost" size="sm" class="w-9 px-0!" data-move="1" [disabled]="index() === count() - 1" [attr.aria-label]="'Bajar ' + name()" (click)="move.emit(1)"><zc-icon name="l:arrow-down" [size]="16" /></button>
+    }
     <button type="button" zcButton variant="ghost" size="sm" class="w-9 px-0!" [attr.aria-label]="'Quitar ' + name()" (click)="remove.emit()"><zc-icon name="s:trash-bin-trash" [size]="16" /></button>`,
 })
 export class OrderButtonsComponent {

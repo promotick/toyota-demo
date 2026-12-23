@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, O
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { PhoneValue, fieldError, isIsoDate } from '@zonacards/ui/core';
+import { ButtonDirective } from '@zonacards/ui/button';
 import { ColorFieldComponent } from '@zonacards/ui/color';
 import { DateFieldComponent } from '@zonacards/ui/date-field';
 import { DateTimeFieldComponent } from '@zonacards/ui/datetime-field';
@@ -25,7 +26,7 @@ import { GuestsFieldComponent } from './guests-field.component';
 import { ImageFieldComponent } from './image-field.component';
 import { PermissionsFieldComponent } from './permissions-field.component';
 import { ResourceApi } from './resource-api.service';
-import { FieldDef, FieldNote, Guests } from './resource.model';
+import { FieldDef, FieldNote, Guests, LookupOption } from './resource.model';
 import { htmlLength } from './rich-text';
 import { StepsFieldComponent } from './steps-field.component';
 
@@ -36,7 +37,7 @@ const FAR = 0.5;
 /** Un campo del formulario: el tipo de su definición elige el control del sistema de diseño. */
 @Component({
   selector: 'app-resource-field',
-  imports: [ColorFieldComponent, ReactiveFormsModule, DateFieldComponent, DateTimeFieldComponent, FieldComponent, IconComponent, InputDirective, LocationPickerComponent, MoneyFieldComponent, NumberFieldComponent, PhoneFieldComponent, RadioComponent, RadioGroupComponent, RichTextComponent, SelectComponent, SwitchComponent, UbigeoSelectComponent, GalleryFieldComponent, GuestsFieldComponent, ImageFieldComponent, PermissionsFieldComponent, StepsFieldComponent],
+  imports: [ButtonDirective, ColorFieldComponent, ReactiveFormsModule, DateFieldComponent, DateTimeFieldComponent, FieldComponent, IconComponent, InputDirective, LocationPickerComponent, MoneyFieldComponent, NumberFieldComponent, PhoneFieldComponent, RadioComponent, RadioGroupComponent, RichTextComponent, SelectComponent, SwitchComponent, UbigeoSelectComponent, GalleryFieldComponent, GuestsFieldComponent, ImageFieldComponent, PermissionsFieldComponent, StepsFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0', '[class.@lg:col-span-2]': 'field().wide' },
   template: `
@@ -50,7 +51,7 @@ const FAR = 0.5;
     } @else if (f.type === 'choice') {
       <div [id]="ownId" tabindex="-1" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none">
         <span class="text-body-sm font-medium leading-5" aria-hidden="true">{{ f.label }}@if (f.required) { <span class="ml-1 text-danger">*</span> }</span>
-        <zc-radio-group variant="card" class="[&>div]:sm:grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))]" [attr.aria-label]="f.label" [attr.aria-describedby]="error() ? ownId + '-e' : null" [required]="!!f.required" [value]="current()" (valueChange)="put($any($event))">
+        <zc-radio-group variant="card" [class.opacity-60]="f.off" class="[&_label>span]:content-start [&>div]:sm:grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))]" [attr.aria-label]="f.label" [attr.aria-describedby]="error() ? ownId + '-e' : null" [required]="!!f.required" [disabled]="!!f.off" [value]="current()" (valueChange)="put($any($event))">
           @for (o of f.options; track o.value) { <zc-radio [value]="o.value" [description]="o.hint ?? ''">{{ o.label }}</zc-radio> }
         </zc-radio-group>
         @if (hint()) { <p class="text-caption text-muted">{{ hint() }}</p> }
@@ -98,9 +99,17 @@ const FAR = 0.5;
           @default { <input zcInput [type]="f.type" [formControl]="$any(c)" [attr.maxlength]="f.maxLength ?? null" autocomplete="off" /> }
         }
       </zc-field>
+      @if (f.groups) {
+        @if (groups().length > 1) {
+          <div class="mt-2 flex min-w-0 flex-wrap gap-2" role="group" aria-label="Elegir por departamento">
+            @for (g of groups(); track g.name) { <button type="button" zcButton [variant]="g.on ? 'primary' : 'outline'" size="sm" [attr.aria-pressed]="g.on" (click)="pickGroup(g)">{{ g.name }} ({{ g.ids.length }})</button> }
+          </div>
+        }
+        <p role="status" class="mt-2 text-body-sm empty:hidden" [class]="reach()?.warn ? 'text-warning' : 'text-muted'">{{ reach()?.text }}</p>
+      }
       <!-- Siempre presente: un lector de pantalla solo anuncia los cambios de una región que ya existía. -->
       @if (f.note) {
-        <div role="status" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-body-sm" [class]="note()?.warn ? 'text-warning' : 'text-muted'">
+        <div role="status" class="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption" [class]="note()?.warn ? 'text-warning' : 'text-muted'">
           @if (note(); as n) {
             <span>{{ n.text }}</span>
             @if (n.badge) { <span class="inline-flex min-h-7 items-center rounded-full border border-border bg-surface px-3 font-medium text-fg">{{ n.badge }}</span> }
@@ -130,12 +139,27 @@ export class ResourceFieldComponent implements OnInit {
   use(v: unknown) { const c = this.control(); c.setValue(v); c.markAsDirty(); c.markAsTouched(); document.getElementById(this.controlId)?.focus(); }
   private readonly lookup = inject(ResourceApi).lookup(() => this.field().lookup);
   readonly loading = computed(() => this.lookup.isLoading());
-  readonly options = computed<ZcOption<unknown>[]>(() => (this.field().lookup ? (this.lookup.hasValue() ? this.lookup.value().filter(o => !this.field().dependsOn || o.padre === this.parent()) : []) : this.field().options ?? []).map(o => ({ value: o.value, label: o.label })));
+  private readonly found = computed<readonly LookupOption[]>(() => (this.lookup.hasValue() ? this.lookup.value().filter(o => !this.field().dependsOn || o.padre === this.parent()) : []));
+  readonly options = computed<ZcOption<unknown>[]>(() => (this.field().lookup ? this.found().map(o => ({ value: o.value, label: o.label, ...(o.inactivo ? { description: 'Inactivo' } : {}) })) : (this.field().options ?? []).map(o => ({ value: o.value, label: o.label }))));
+  private readonly picked = computed(() => { const v = this.current(); return Array.isArray(v) ? (v as number[]) : []; });
+  /** Las opciones activas por su grupo, para elegirlas de una vez. */
+  readonly groups = computed(() => {
+    const by = new Map<string, number[]>(); for (const o of this.found()) if (o.grupo && !o.inactivo) by.set(o.grupo, [...(by.get(o.grupo) ?? []), o.value]);
+    return [...by].map(([name, ids]) => ({ name, ids, on: ids.every(i => this.picked().includes(i)) }));
+  });
+  pickGroup(g: { ids: number[]; on: boolean }) { const rest = this.picked().filter(i => !g.ids.includes(i)); this.put(g.on ? rest : [...rest, ...g.ids]); }
+  /** A qué grupos se llega con lo elegido; sin elegir nada, con todo. */
+  readonly reach = computed<{ text: string; warn?: boolean } | null>(() => {
+    if (!this.parent() || !this.lookup.hasValue()) return null;
+    if (!this.found().some(o => !o.inactivo)) return { warn: true, text: 'Esta marca no tiene locales activos. Elige «En línea», o registra o activa un local.' };
+    const ids = this.picked(); const names = this.groups().filter(g => !ids.length || g.ids.some(i => ids.includes(i))).map(g => g.name);
+    return names.length ? { text: `${this.field().groups} ${new Intl.ListFormat('es').format(names)}.` } : { warn: true, text: 'Ninguno de los locales elegidos está activo.' };
+  });
   readonly hint = computed(() => (this.lookup.error() ? 'No se pudieron cargar las opciones. Recarga la página.' : this.field().hint ?? ''));
 
   /** Valor de los controles que no son de formularios reactivos. */
   readonly current = signal<unknown>(null);
-  put(v: LatLng | Guests | string | null) { const c = this.control(); if (JSON.stringify(v) === JSON.stringify(c.value)) return; c.setValue(v); c.markAsDirty(); }
+  put(v: LatLng | Guests | string | number[] | null) { const c = this.control(); if (JSON.stringify(v) === JSON.stringify(c.value)) return; c.setValue(v); c.markAsDirty(); }
   /** El país elegido se conserva aunque todavía no haya número. */
   readonly phone = signal<PhoneValue>({ country: this.region.pais, number: '' });
   putPhone(v: PhoneValue) { this.phone.set(v); this.put(phoneText(v)); }

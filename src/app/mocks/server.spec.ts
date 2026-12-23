@@ -160,7 +160,7 @@ describe('datos', () => {
   });
   it('cada aviso tiene el mismo número que el listado que abre y respeta el rol', async () => {
     const alerts = (await call('GET', '/obtenerAvisosDashboard')).data as { tipo: string; total: number }[];
-    expect(alerts.length).toBe(7);
+    expect(alerts.length).toBe(8);
     for (const a of alerts) {
       const x = ALERTS[a.tipo]; const filtros = Object.fromEntries(Object.entries(x.query).map(([k, v]) => [k.slice(2), v]));
       expect((await call('POST', `${moduleById(x.module).path}/listar`, { start: 0, length: 1, filtros })).data.recordsFiltered).toBe(a.total);
@@ -268,22 +268,53 @@ describe('datos', () => {
   it('reporte de reutilizables: tantos generados como usos, dentro de la campaña, y sin nombre para quien no ve participantes', async () => {
     const list = async (filtros: object, start = 0) => (await call('POST', '/reportes/cupones-reutilizables/listar', { start, length: 100, filtros })).data; const total = await list({}); let suma = 0;
     const cupones = (await call('POST', '/beneficios/beneficios-reutilizables/listar', { length: 100 })).data.data as any[]; const beneficios = new Map((await call('POST', '/beneficios/listar', { length: 100 })).data.data.map((b: any) => [b.id, b])) as Map<number, any>;
-    for (const c of cupones) { const g = await list({ cuponId: String(c.id) }); expect([c.codigo, g.recordsFiltered]).toEqual([c.codigo, c.usos]); suma += c.usos; for (const x of g.data) { const b = beneficios.get(c.beneficioId); expect(x).toMatchObject({ codigo: c.codigo, promocionId: b.id, marca: b.marca }); expect(x.participante && x.documento && x.fecha >= b.inicioCampania && x.fecha <= b.finCampania).toBe(true); } }
+    for (const c of cupones) { const g = await list({ cuponId: String(c.id) }); expect([c.codigo, g.recordsFiltered]).toEqual([c.codigo, c.usos]); suma += c.usos; for (const x of g.data) { const b = beneficios.get(c.beneficioId); expect(x).toMatchObject({ codigo: c.codigo, promocionId: b.id, marca: b.marca }); expect(x.participante && x.documento && x.fecha >= b.inicioCampania && (b.sinFin || x.fecha <= b.finCampania)).toBe(true); } }
     expect(total.recordsTotal).toBe(suma); expect(total.totales.registros).toBe(suma); expect((await call('GET', '/reportes/cupones-reutilizables/descargar-excel')).status).toBe(200);
   });
   it('un beneficio importado queda activo y se encuentra por lo que le falta', async () => {
-    const f = new FormData(); const head = ['Título *', 'ID segmento *', 'ID categoría *', 'ID marca *', 'ID localización *', 'Tipo beneficio *', 'Inicio campaña *', 'Fin campaña *', 'Condiciones'];
-    f.append('excelfile', new File([toXlsx([head, ['Con condiciones', 1, 1, 4, 15, '2x1', '2027-01-01', '2027-02-01', 'Un cupón por persona.'], ['Sin condiciones', 1, 1, 4, 15, '2x1', '2027-01-01', '2027-02-01', '']])], 'b.xlsx'));
+    const f = new FormData(); const head = ['Título *', 'ID segmento *', 'ID categoría *', 'ID marca *', 'Dónde se usa', 'Tipo beneficio *', 'Inicio campaña *', 'Fin campaña *', 'Condiciones'];
+    f.append('excelfile', new File([toXlsx([head, ['Con condiciones', 1, 1, 4, '', '2x1', '2027-01-01', '2027-02-01', 'Un cupón por persona.'], ['Sin condiciones', 1, 1, 4, 'linea', '2x1', '2027-01-01', '2027-02-01', '']])], 'b.xlsx'));
     expect((await call('POST', '/beneficios/subir-excel', f)).data).toMatchObject({ correctos: 2, conError: 0, guardado: true });
     const found = (await call('POST', '/beneficios/listar', { length: 100, filtros: { informacion: 'incompleta', estado: '1' }, orden: { campo: 'id', desc: true } })).data.data;
-    expect(found.slice(0, 2).map((b: any) => [b.titulo, b.estado, b.faltantes])).toEqual([['Sin condiciones', true, ['Beneficios', 'Condiciones', 'Imagen del beneficio']], ['Con condiciones', true, ['Beneficios', 'Imagen del beneficio']]]);
+    expect(found.slice(0, 2).map((b: any) => [b.titulo, b.estado, b.faltantes])).toEqual([['Sin condiciones', true, ['Condiciones', 'Imagen del beneficio']], ['Con condiciones', true, ['Imagen del beneficio']]]);
+  });
+  describe('dónde se usa un beneficio', () => {
+    const post = (p: string, b: object) => call('POST', p, b); const get = async (p: string) => (await call('GET', p)).data;
+    const total = async (p: string, filtros: object) => (await post(p + '/listar', { start: 0, length: 100, filtros })).data.data as any[];
+    it('los departamentos salen de sus locales activos y de hasta dónde llega en línea', async () => {
+      const b = await get('/beneficios/1'); const locales = (await total('/beneficios/locales', {})).filter(l => l.marcaId === b.marcaId); const suyos = [...new Set(locales.filter(l => l.estado).map(l => l.departamentoId))].sort((x: any, y: any) => x - y);
+      const save = async (x: object) => { const r = await post('/beneficios/guardar', { ...b, ...x }); return r.status === 200 ? get('/beneficios/1') : r.data; };
+      expect(await save({ dondeSeUsa: 'locales', localIds: [], tipoCanje: 'codigo' })).toMatchObject({ departamentoIds: suyos, canales: ['locales'], locales: ['Todos los locales'], sinLocales: false });
+      expect(await save({ dondeSeUsa: 'linea', lineaAlcance: 'departamentos', lineaDepartamentoIds: [7, 15], tipoCanje: 'web' })).toMatchObject({ departamentoIds: [7, 15], departamentos: ['Callao', 'Lima'], canales: ['linea'], locales: null, localIds: null });
+      expect((await total('/beneficios', { departamentoId: '7', canal: 'linea' })).some(x => x.id === 1)).toBe(true); expect((await total('/beneficios', { departamentoId: '7', canal: 'locales' })).some(x => x.id === 1)).toBe(false);
+      expect((await total('/beneficios/marcas', { departamentoId: '7' })).some(m => m.id === b.marcaId)).toBe(true);
+      expect(await save({ dondeSeUsa: 'ambos', lineaAlcance: 'pais', tipoCanje: 'codigo' })).toMatchObject({ departamentos: ['Todo el país'], lineaDepartamentoIds: null, canales: ['locales', 'linea'] });
+      expect((await save({ dondeSeUsa: 'linea', lineaAlcance: 'departamentos', lineaDepartamentoIds: [], tipoCanje: 'web' }))).toMatchObject({ campos: { lineaDepartamentoIds: expect.any(String) } });
+      expect((await save({ dondeSeUsa: 'locales', tipoCanje: 'web' }))).toMatchObject({ campos: { tipoCanje: expect.any(String) } });
+    });
+    it('sin locales activos no se puede elegir «En locales», y el que ya estaba avisa sin impedir corregir otro dato', async () => {
+      const b = await get('/beneficios/1'); await post('/beneficios/guardar', { ...b, dondeSeUsa: 'locales', localIds: [], tipoCanje: 'codigo' });
+      for (const l of (await total('/beneficios/locales', {})).filter(x => x.marcaId === b.marcaId && x.estado)) await post('/beneficios/locales/actualizar-estado', { id: l.id, estado: 0 });
+      const now = await get('/beneficios/1'); expect(now).toMatchObject({ sinLocales: true, departamentoIds: [] }); expect((await total('/beneficios', { situacion: 'sin-locales' })).some(x => x.id === 1)).toBe(true);
+      expect((await post('/beneficios/guardar', { ...now, titulo: 'Otro título' })).status).toBe(200);
+      const { id: _, ...copia } = now; expect(await post('/beneficios/guardar', copia)).toMatchObject({ status: 422, data: { campos: { dondeSeUsa: expect.stringContaining('no tiene locales activos') } } });
+    });
+    it('el origen de los cupones llena precargado y reutilizable', async () => {
+      const b = await get('/beneficios/2'); for (const [origenCupon, precargado, reutilizable] of [['precargados', true, false], ['reutilizables', false, true], ['generados', false, false]]) { expect((await post('/beneficios/guardar', { ...b, origenCupon })).status).toBe(200); expect(await get('/beneficios/2')).toMatchObject({ origenCupon, precargado, reutilizable }); }
+    });
+    it('en Excel: vacío es en locales, y al pasar a en línea el canje pasa a compra en la web', async () => {
+      const send = async (rows: (string | number)[][]) => { const f = new FormData(); f.append('excelfile', new File([toXlsx(rows)], 'b.xlsx')); return (await call('POST', '/beneficios/subir-excel', f)).data; };
+      expect(await send([['ID', 'Dónde se usa', 'ID departamentos en línea'], [1, 'linea', '15; 7']])).toMatchObject({ actualizados: 1, conError: 0 }); expect(await get('/beneficios/1')).toMatchObject({ dondeSeUsa: 'linea', tipoCanje: 'web', departamentoIds: [7, 15] });
+      expect(await send([['ID', 'Dónde se usa'], [1, 'locales']])).toMatchObject({ actualizados: 1, conError: 0 }); expect(await get('/beneficios/1')).toMatchObject({ dondeSeUsa: 'locales', tipoCanje: 'codigo', canales: ['locales'] });
+      expect((await send([['ID', 'ID departamentos en línea'], [1, '15']])).errores[0].mensaje).toContain('Solo va si se usa en línea');
+    });
   });
   describe('un solo Excel crea y actualiza', () => {
     const send = async (path: string, rows: (string | number)[][], validar = false) => { const f = new FormData(); f.append('excelfile', new File([toXlsx(rows)], 'c.xlsx')); if (validar) f.append('validar', '1'); return call('POST', path + '/subir-excel', f); };
     const get = async (path: string, id: number) => (await call('GET', `${path}/${id}`)).data;
     it('completar: llena lo que falta, no borra con celdas vacías y avisa lo que no cambia', async () => {
       const antes = await get('/beneficios', 14); expect(antes.faltantes).toEqual(['Condiciones', 'Imagen del beneficio']);
-      const rows = [['ID beneficio', 'Beneficios', 'Condiciones', 'Cómo usar mi beneficio'], [14, '', 'Un cupón por persona.', ''], [18, '', '', ''], [9999, '', 'Algo', ''], [14, '', 'Repetida', '']];
+      const rows = [['ID beneficio', 'Subtítulo', 'Condiciones', 'Cómo usar mi beneficio'], [14, '', 'Un cupón por persona.', ''], [18, '', '', ''], [9999, '', 'Algo', ''], [14, '', 'Repetida', '']];
       const r = (await send('/beneficios', rows, true)).data; expect(r).toMatchObject({ total: 4, correctos: 1, creados: 0, actualizados: 1, sinCambios: 1, conError: 2, guardado: false });
       expect(r.cambios).toEqual([{ fila: 2, id: 14, registro: antes.titulo, dato: 'Condiciones', antes: '', ahora: 'Un cupón por persona.' }]); expect(await get('/beneficios', 14)).toEqual(antes);
       expect((await send('/beneficios', rows)).data).toMatchObject({ actualizados: 1, guardado: true });
@@ -292,7 +323,7 @@ describe('datos', () => {
       await login('Consulta'); expect((await send('/beneficios', rows)).status).toBe(403); expect((await call('GET', '/beneficios/descargar-excel-actualizar')).status).toBe(403);
     });
     it('lo que se descarga para actualizar vuelve sin cambios en todos los módulos', async () => {
-      for (const p of ['/beneficios', '/beneficios/marcas', '/beneficios/locales', '/beneficios/categorias', '/beneficios/bloqueos', '/beneficios/eventos', '/administracion/vin', '/beneficios/beneficios-reutilizables', '/beneficios/precarga-cupones', '/participantes/importar']) {
+      for (const p of ['/beneficios', '/beneficios/marcas', '/beneficios/locales', '/beneficios/categorias', '/beneficios/eventos', '/administracion/vin', '/beneficios/beneficios-reutilizables', '/beneficios/precarga-cupones', '/participantes/importar']) {
         const { status, rows } = await sheetOf(p + '/descargar-excel-actualizar'); expect([p, status]).toEqual([p, 200]);
         expect(rows[0][0]).toBe('ID'); expect(rows.length).toBeGreaterThan(1);
         const r = (await send(p, rows, true)).data; expect([p, r.correctos, r.errores, r.sinCambios]).toEqual([p, 0, [], rows.length - 1]);
@@ -310,7 +341,7 @@ describe('datos', () => {
       expect((await call('POST', '/beneficios/marcas/listar', { length: 1 })).data.recordsTotal).toBe(total + 1);
       expect((await send('/beneficios/marcas', [['ID', 'Página web'], ['', 'https://x.example.com']])).status).toBe(422);
     });
-    it('una marca acepta varios segmentos en su categoría y varios locales en su bloqueo', async () => {
+    it('una marca acepta varios segmentos en su categoría', async () => {
       expect((await send('/beneficios/categorias', [['ID', 'ID segmento'], [1, '3; 1']])).data).toMatchObject({ conError: 0 }); expect((await get('/beneficios/categorias', 1)).catalogoIds).toEqual([3, 1]);
       expect((await send('/beneficios/categorias', [['ID', 'ID segmento'], [1, '1; x'], [2, '1; 99']], true)).data.errores.map((e: any) => e.mensaje)).toEqual(['Escribe los IDs separados por punto y coma, ej. 1; 2.', 'No existe el ID 99.']);
     });
@@ -347,14 +378,34 @@ describe('datos', () => {
     const beneficios = (await call('POST', '/beneficios/listar', { length: 100 })).data.data as any[]; const canjes: any[] = [];
     for (let start = 0, total = 1; start < total; start += 100) { const p = (await call('POST', '/reportes/canjes/listar', { start, length: 100 })).data; total = p.recordsFiltered; canjes.push(...p.data); }
     expect(canjes.length).toBeGreaterThan(50); const by = new Map(beneficios.map(b => [b.id, b]));
-    for (const c of canjes) { const b = by.get(c.promocionId); expect(c.fecha >= b.inicioCampania && c.fecha <= b.finCampania).toBe(true); }
+    for (const c of canjes) { const b = by.get(c.promocionId); expect(c.fecha >= b.inicioCampania && (b.sinFin || c.fecha <= b.finCampania)).toBe(true); }
   });
   it('la situación de una campaña sale de sus fechas y el filtro coincide con lo que se ve', async () => {
     const list = async (filtros: Record<string, string>) => (await call('POST', '/beneficios/listar', { length: 100, filtros })).data.data as any[];
     const all = await list({}); const today = new DemoDb('America/Lima', store).today;
     for (const s of ['programada', 'vigente', 'por-vencer', 'vencida']) { const some = await list({ situacion: s }); expect(some.length).toBeGreaterThan(0); expect(some.map(b => b.id)).toEqual(all.filter(b => b.campania === s).map(b => b.id)); }
-    for (const b of all) expect([b.finCampania < today, b.inicioCampania > today]).toEqual([b.campania === 'vencida', b.campania === 'programada']);
+    for (const b of all) expect([!b.sinFin && b.finCampania < today, b.inicioCampania > today]).toEqual([b.campania === 'vencida', b.campania === 'programada']);
     const aviso = (await call('GET', '/obtenerAvisosDashboard')).data.find((a: any) => a.tipo === 'campanias-por-vencer'); expect(aviso.total).toBe((await list({ situacion: 'por-vencer', estado: '1' })).length);
+  });
+  it('anular un lote: cuenta antes, solo toca lo disponible y cada Excel es un lote nuevo', async () => {
+    const path = '/beneficios/cupones-un-solo-uso'; const of = async (loteId: number) => (await call('POST', path + '/listar', { length: 100, filtros: { loteId: String(loteId) } })).data.data as any[];
+    const { loteId } = (await call('GET', path + '/1')).data; const antes = await of(loteId); const libres = antes.filter(c => c.situacion === 'disponible').length; expect(libres).toBeGreaterThan(0); expect(libres).toBeLessThan(antes.length);
+    expect((await call('POST', path + '/anular-lote', { lote: loteId, validar: true })).data).toEqual({ total: antes.length, anulables: libres, grupos: 1, anulado: false }); expect(await of(loteId)).toEqual(antes);
+    expect((await call('POST', path + '/anular-lote', { lote: loteId })).status).toBe(422); expect((await call('POST', path + '/anular-lote', { lote: 9999, motivo: 'x' })).status).toBe(404);
+    expect((await call('POST', path + '/anular-lote', { lote: loteId, motivo: 'Lote mal cargado' })).data).toMatchObject({ anulables: libres, anulado: true });
+    const luego = await of(loteId); expect(luego.filter(c => c.situacion === 'disponible')).toEqual([]); expect(luego.filter(c => c.situacion === 'canjeado')).toEqual(antes.filter(c => c.situacion === 'canjeado')); expect(luego.filter(c => c.motivo === 'Lote mal cargado')).toHaveLength(libres);
+    const f = new FormData(); f.append('excelfile', new File([toXlsx([['ID beneficio *', 'Código *'], [1, 'NUEVO-1'], [6, 'NUEVO-2']])], 'navidad.xlsx')); expect((await call('POST', '/beneficios/precarga-cupones/subir-excel', f)).data).toMatchObject({ creados: 2 });
+    const nuevos = (await call('POST', path + '/listar', { length: 2, orden: { campo: 'id', desc: true } })).data.data; expect(nuevos[0].lote).toMatch(/^navidad\.xlsx · \d\d\/\d\d\/\d{4} \d\d:\d\d$/); expect(nuevos[0].loteId).toBe(nuevos[1].loteId);
+    await login('Marketing'); expect((await call('POST', path + '/anular-lote', { lote: nuevos[0].loteId, motivo: 'x' })).status).toBe(403);
+  });
+  it('sin fecha de fin: sigue vigente, y la fecha se exige si no se marca', async () => {
+    const get = async () => (await call('GET', '/beneficios/3')).data; const b = await get(); const save = (x: object) => call('POST', '/beneficios/guardar', { ...b, ...x });
+    expect((await save({ sinFin: false, finCampania: null })).data.campos).toHaveProperty('finCampania');
+    expect((await save({ sinFin: true, finCampania: null })).status).toBe(200); expect(await get()).toMatchObject({ sinFin: true, finCampania: null, campania: 'vigente' });
+    const send = (rows: (string | number)[][]) => { const f = new FormData(); f.append('excelfile', new File([toXlsx(rows)], 'b.xlsx')); return call('POST', '/beneficios/subir-excel', f); };
+    expect((await send([['ID', 'Fin campaña'], [3, '2040-05-01']])).data).toMatchObject({ actualizados: 1 }); expect(await get()).toMatchObject({ sinFin: false, finCampania: '2040-05-01' });
+    expect((await send([['Título *', 'ID segmento *', 'ID categoría *', 'ID marca *', 'Tipo beneficio *', 'Inicio campaña *', 'Fin campaña'], ['Sin fin', 1, 1, 4, '2x1', '2020-01-01', '']])).data).toMatchObject({ creados: 1 });
+    const nuevo = (await call('POST', '/beneficios/listar', { length: 1, orden: { campo: 'id', desc: true } })).data.data[0]; expect(nuevo).toMatchObject({ titulo: 'Sin fin', sinFin: true, campania: 'vigente' });
   });
   it('duplicar conserva las imágenes que no se cambiaron', async () => {
     const { id, ...b } = (await call('GET', '/beneficios/1')).data; const body = { ...b, inicioCampania: '2030-01-01', finCampania: '2030-02-01' };
@@ -471,7 +522,7 @@ describe('comprimidos', () => {
   it('rechaza lo que no es un comprimido', () => expect(listArchive(new Uint8Array(40))).toBeNull());
 });
 
-describe('marcas, locales, bloqueos y beneficios como los muestra la webview', () => {
+describe('marcas, locales y beneficios como los muestra la webview', () => {
   beforeEach(() => login('Administrador'));
   const get = async (p: string) => (await call('GET', p)).data; const post = (p: string, b: unknown) => call('POST', p, b);
   const list = async (p: string, filtros: Record<string, string>) => (await post(p + '/listar', { length: 100, filtros })).data.data;
@@ -486,13 +537,10 @@ describe('marcas, locales, bloqueos y beneficios como los muestra la webview', (
     const l = await get('/beneficios/locales/1'); const bad = async (x: object) => (await post('/beneficios/locales/actualizar', { ...l, ...x })).data.campos;
     expect((await bad({ ubigeo: '159999' })).ubigeo).toBeTruthy(); expect((await bad({ ubicacion: { lat: 95, lng: 0 } })).ubicacion).toBeTruthy(); expect((await bad({ telefono: '+5112' })).telefono).toBeTruthy();
   });
-  it('un beneficio o un bloqueo solo admite locales de su marca; sin elegir, son todos', async () => {
+  it('un beneficio solo admite locales de su marca; sin elegir, son todos', async () => {
     const b = await get('/beneficios/1'); expect(b.locales).toEqual(['Todos los locales']); const ajeno = (await list('/beneficios/locales', { marcaId: '2' }))[0].id;
     expect((await post('/beneficios/guardar', { ...b, localIds: [ajeno] })).data.campos.localIds).toBeTruthy();
     expect((await list('/beneficios/locales', { beneficioId: '1' })).length).toBe((await list('/beneficios/locales', { marcaId: String(b.marcaId) })).length);
-    const bloqueo = { motivo: 'Feriado', desde: '2027-05-01', hasta: null, marcaId: 2, localIds: [] as number[] };
-    expect((await post('/beneficios/bloqueos/guardar', { ...bloqueo, localIds: [1] })).data.campos.localIds).toBeTruthy(); expect((await post('/beneficios/bloqueos/guardar', { ...bloqueo, hasta: '2027-04-30' })).data.campos.hasta).toBeTruthy();
-    expect((await post('/beneficios/bloqueos/guardar', bloqueo)).status).toBe(201); expect((await list('/beneficios/bloqueos', { localId: String(ajeno) })).map((x: any) => x.motivo)).toContain('Feriado');
   });
   it('precios y vigencia: el descuento no supera al regular, 0 es gratis y el cupón vence en horas o días', async () => {
     const b = await get('/beneficios/1'); const bad = async (x: object) => (await post('/beneficios/guardar', { ...b, ...x })).data.campos;
@@ -506,7 +554,6 @@ describe('marcas, locales, bloqueos y beneficios como los muestra la webview', (
     const head = ['ID marca *', 'Nombre local *', 'ID distrito *', 'Dirección local *', 'Latitud *', 'Longitud *', 'Teléfono', 'Correo', 'Horario'];
     const l = await upload('/beneficios/locales', [head, [1, 'Chachapoyas', 10101, 'Jr. Uno 1', '-6.23', '-77.87', '987654321', '', 'Todo el día'], [1, 'Otro', 999999, 'Jr. Dos 2', '-6.2', '-77.8', '', '', ''], [1, 'Tercero', 150122, 'Jr. Tres 3', '-12.1', '-77', '123', '', '']]);
     expect(l.data.errores.map((e: any) => e.columna)).toEqual(['ID distrito', 'Teléfono']); expect((await list('/beneficios/locales', { departamentoId: '1' }))[0]).toMatchObject({ telefono: '+51987654321', ubigeo: '010101', departamento: 'Amazonas', horario: 'Todo el día' });
-    const b = await upload('/beneficios/bloqueos', [['ID marca *', 'ID local', 'Desde *', 'Hasta', 'Motivo *'], [2, '', '2027-05-01', '', 'Feriado'], [2, 1, '2027-05-01', '', 'Feriado']]); expect(b.data).toMatchObject({ correctos: 1, conError: 1 }); expect(b.data.errores[0].columna).toBe('ID local');
   });
 });
 
@@ -572,8 +619,7 @@ describe('eventos, inscritos y sorteo', () => {
     expect((await save({ fechaHora: '2020-01-01T10:00' })).data.campos.fechaHora).toContain('futuras'); expect((await save({ fechaHora: '2099-01-01T10:00' })).status).toBe(201);
     const past = (await post('/beneficios/eventos/listar', { start: 0, length: 50 })).data.data.find((x: any) => x.situacion === 'finalizado'); const old = await get('/beneficios/eventos/' + past.id);
     expect((await post('/beneficios/eventos/actualizar', { ...old, titulo: 'Otro nombre' })).status).toBe(200); expect((await post('/beneficios/eventos/actualizar', { ...old, fechaHora: '2020-01-01T10:00' })).data.campos.fechaHora).toBeTruthy();
-    const block = { marcaId: 2, localIds: [], motivo: 'Feriado', desde: '2020-01-01', hasta: null }; expect((await post('/beneficios/bloqueos/guardar', block)).data.campos.desde).toBe('Elige hoy o una fecha futura.');
-    const { id: __, ...b } = await get('/beneficios/1'); expect((await post('/beneficios/guardar', { ...b, inicioCampania: '2020-01-01', finCampania: '2020-02-01' })).data.campos).toMatchObject({ finCampania: 'Elige hoy o una fecha futura.' });
+    const { id: __, ...b } = await get('/beneficios/1'); expect((await post('/beneficios/guardar', { ...b, sinFin: false, inicioCampania: '2020-01-01', finCampania: '2020-02-01' })).data.campos).toMatchObject({ finCampania: 'Elige hoy o una fecha futura.' });
   });
   it('sin permiso de Participantes, las inscripciones llegan sin datos personales', async () => {
     await login('Administrador'); const rol = await get('/seguridad/roles/3'); const { participantes: _, ...permisos } = rol.permisos; await post('/seguridad/roles/guardar', { ...rol, permisos });

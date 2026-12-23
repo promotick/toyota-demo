@@ -77,6 +77,9 @@ export class SheetStack {
     this.open.set(false); this.tabs.clear();
     if (this.params().has('ficha')) this.setSheets([], true);
   }
+  /** Algo cambió desde la ficha: se vuelve a pedir, y la pantalla de abajo también. */
+  readonly changes = signal(0);
+  changed(ref: SheetRef) { void this.refresh(ref.module, ref.id); this.changes.update(n => n + 1); }
   /** Vuelve a pedir la ficha abierta si es de ese registro. */
   async refresh(module: string, id: number) {
     const s = this.sheet(); if (!s || !this.open() || s.ref.id !== id || s.ref.module !== module) return;

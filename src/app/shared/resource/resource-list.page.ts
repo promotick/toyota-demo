@@ -175,6 +175,7 @@ export class ResourceListPage {
       if (this.query().page > last) untracked(() => this.update({ page: last }, true));
     });
     this.stack.connect(this.resourceDef);
+    effect(() => { if (this.stack.changes()) untracked(() => { if (this.narrow() && this.morePage() > 1) this.morePage.set(1); else this.res.reload(); }); });
     effect(() => { const items = this.items(); if (items.length && !this.res.isLoading()) untracked(() => this.comeBack(items)); });
     inject(DestroyRef).onDestroy(() => this.memory.leaveList(this.def().module, this.filterKey(), this.morePage()));
     inject(ResourcePanel).saved.pipe(takeUntilDestroyed()).subscribe(e => { void this.onSaved(e); if (e.created) void this.afterCreate(e.id); });
@@ -350,6 +351,7 @@ export class ResourceListPage {
       ...this.actionsFor(r).map(x => ({ id: 'a:' + x.id, label: x.label(r), icon: x.icon })),
       ...(d.toggle && this.canEdit() ? [r['estado'] ? { id: 'estado', label: 'Desactivar', icon: 's:close-circle' as const, separatorBefore: true } : { id: 'estado', label: 'Activar', icon: 's:check-circle' as const, separatorBefore: true }] : []),
       ...(this.canCancel() && d.cancel!.when(r) ? [{ id: 'anular', label: 'Anular ' + d.singular, icon: 's:trash-bin-trash' as const, danger: true, separatorBefore: true }] : []),
+      ...(this.canCancel() && d.cancel!.batch && r[d.cancel!.batch.field] ? [{ id: 'anular-lote', label: 'Anular todo el lote', icon: 's:box' as const, danger: true, separatorBefore: !d.cancel!.when(r) }] : []),
     ];
   }
   onMenu(i: ZcMenuItem, r: Row) {
@@ -358,6 +360,7 @@ export class ResourceListPage {
     else if (i.id === 'duplicar') void this.router.navigate([this.base(), 'registrar'], { queryParams: { desde: r.id }, queryParamsHandling: 'merge' });
     else if (i.id === 'estado') void this.toggle(r);
     else if (i.id === 'anular') void this.cancel([r.id], `«${this.fullName(r)}»`);
+    else if (i.id === 'anular-lote') void this.cancelBatch(r);
     else if (i.id.startsWith('a:')) void this.startAction(i.id.slice(2), r);
     else { const d = this.def().downloads?.find(x => 'd:' + x.id === i.id); if (d) void this.run(() => this.api.download(d.path(r), `${d.id} ${this.titleOf(r)}`), this.fullName(r)); }
   }
@@ -457,6 +460,7 @@ export class ResourceListPage {
       if (n) void this.onSaved({ id: actualizados[0], created: n > 1 });
     } catch (e) { this.fail('No se pudo anular', e); } finally { this.working.set(false); }
   }
+  private async cancelBatch(r: Row) { this.working.set(true); try { if (await this.change.cancelBatch(this.cancelDialog(), this.def(), r)) { this.selection.set([]); void this.onSaved({ id: r.id, created: true }); } } finally { this.working.set(false); } }
   exportSelected() { const ids = this.selection().map(Number); return this.run(() => this.api.exportXlsx(this.def(), this.query(), ids), this.countOf(ids.length)); }
   /** Refleja el nuevo estado sin esperar la recarga. */
   private mark(ids: ReadonlySet<number>, on: boolean) {

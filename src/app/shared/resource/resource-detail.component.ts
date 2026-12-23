@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, untracked } from '@angular/core';
-import { AlertComponent } from '@zonacards/ui/alert';
+import { NoticeComponent } from './notice.component';
 import { GeoMapComponent } from '@zonacards/ui/geo-map';
 import { RouterLink } from '@angular/router';
 import { ButtonDirective } from '@zonacards/ui/button';
@@ -21,7 +21,7 @@ import { ValueComponent } from './value.component';
 /** Ficha de un registro: sus datos por grupos, sus relacionados y su actividad. Cada pestaña pide lo suyo al abrirse. */
 @Component({
   selector: 'app-resource-detail',
-  imports: [AlertComponent, ButtonDirective, IconComponent, RouterLink, NgTemplateOutlet, TabPanelDirective, TabsComponent, GeoMapComponent, GroupCardComponent, RemoteImageComponent, ResourceActivityComponent, ResourceRelatedComponent, StatusBadgeComponent, ValueComponent],
+  imports: [NoticeComponent, ButtonDirective, IconComponent, RouterLink, NgTemplateOutlet, TabPanelDirective, TabsComponent, GeoMapComponent, GroupCardComponent, RemoteImageComponent, ResourceActivityComponent, ResourceRelatedComponent, StatusBadgeComponent, ValueComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0' },
   template: `
@@ -37,7 +37,7 @@ import { ValueComponent } from './value.component';
       <div class="grid grid-cols-[minmax(0,1fr)] gap-4" [class]="only() && !stack() && groups().length > 1 ? 'lg:grid-cols-2 lg:items-start ' + (beside() ? 'lg:grid-rows-[repeat(var(--beside),auto)_1fr]' : '') : ''" [style.--beside]="beside() - 1">
         @if (!only() && image(); as src) { <app-image class="w-full rounded-md" [style.aspect-ratio]="imageRatio()" [src]="src" /> }
         @if (!only() && def().toggle && groups().length > 1) { <app-status class="justify-self-start" [active]="!!row()['estado']" [as]="look()" /> }
-        @for (n of notices(); track n.title) { <zc-alert [tone]="n.tone" [title]="n.title">{{ n.text(row()) }}</zc-alert> }
+        @for (n of notices(); track n.title) { <app-notice [notice]="n" [row]="row()" (fixed)="changed.emit()" /> }
         @for (g of groups(); track g.title) {
           <app-group-card [heading]="g.title" [icon]="g.icon" [class]="!only() ? '' : !g.columns.length ? 'lg:col-span-full' : beside() && g.blocks.length ? 'lg:col-start-2 lg:row-start-1 lg:[grid-row-end:span_var(--span)]' : beside() ? 'lg:col-start-1' : ''" [style.--span]="beside()">
             @if (editing() && g.section) { <a groupAside zcButton variant="ghost" size="icon" class="shrink-0" [routerLink]="editing()!.concat(g.section)" queryParamsHandling="merge" [attr.aria-label]="'Editar ' + g.title.toLowerCase()"><zc-icon name="s:pen" /></a> }
@@ -73,6 +73,8 @@ export class ResourceDetailComponent {
   /** Enlace que edita un grupo, al que se le suma su sección. Sin él, no se ofrece. */
   readonly editing = input<unknown[] | null>(null);
   readonly tabChange = output<string>();
+  /** Un aviso se resolvió: hay que volver a pedir la ficha. */
+  readonly changed = output<void>();
   readonly tab = linkedSignal<Row, string>({ source: this.row, computation: () => untracked(this.startTab) });
   readonly hasRelated = computed(() => !!this.def().related?.length);
   select(v: string | undefined) { if (v) { this.tab.set(v); this.tabChange.emit(v); } }

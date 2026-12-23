@@ -7,6 +7,8 @@ import { FieldContext } from '../../shared/resource/resource.model';
 import { RemoteImageComponent } from '../../shared/ui/remote-image.component';
 import { Photo, toSteps } from '../../shared/resource/rich-text';
 import { offerLabel, savings } from './oferta';
+import { WebviewCardComponent } from './webview-card.component';
+import { webChannel, webPrice, webStock, webTint } from './webview';
 
 /**
  * Cómo verá el participante lo que se está escribiendo: la tarjeta del listado y el beneficio abierto, con los textos de la webview.
@@ -14,57 +16,59 @@ import { offerLabel, savings } from './oferta';
  */
 @Component({
   selector: 'app-benefit-preview',
-  imports: [IconComponent, OverlayComponent, RemoteImageComponent],
+  imports: [IconComponent, OverlayComponent, RemoteImageComponent, WebviewCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <zc-drawer title="Vista previa" subtitle="Aproximada, con lo que llevas escrito" [open]="open()" (openChange)="$event ? null : close()">
       <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
         <section class="grid grid-cols-[minmax(0,1fr)] gap-2" aria-label="En el listado">
           <h3 class="text-body-sm font-medium text-muted">En el listado</h3>
-          <div class="w-60 max-w-full overflow-hidden rounded-lg border border-border bg-[#fff] text-[#1a1a1a]" data-preview="card">
-            <div class="relative">
-              <app-image class="aspect-[8/5] w-full" [src]="image()" />
-              @if (label(); as l) { <span class="absolute top-3 right-3 rounded-full px-3 py-1 text-caption font-semibold" [style.background]="tint()">{{ l }}</span> }
-              @if (channel(); as c) { <span class="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-[#000]/75 px-2.5 py-1 text-caption font-medium text-[#fff]"><zc-icon [name]="c.icon" [size]="16" />{{ c.short }}</span> }
-            </div>
-            <div class="grid gap-1 p-4">
-              <p class="truncate text-body-sm font-semibold">{{ title() }}</p>
-              @if (subtitle(); as s) { <p class="truncate text-caption text-[#5c5c5c]">{{ s }}</p> }
-              @if (price(); as p) { <p class="flex flex-wrap items-baseline gap-x-2"><span class="font-bold" [style.color]="color()">{{ p.now }}</span>@if (p.before) { <s class="text-caption text-[#6b6b6b]">{{ p.before }}</s> }</p> }
-              @if (stock()?.low) { <p class="text-caption font-semibold" [style.color]="color()">{{ stock()!.text }}</p> }
-            </div>
-          </div>
+          <app-webview-card class="w-50 max-w-full" data-preview="card" [values]="values()" [context]="context()" [color]="color()" [image]="image()" />
         </section>
         <section class="grid grid-cols-[minmax(0,1fr)] gap-2" aria-label="Al abrirlo">
           <h3 class="text-body-sm font-medium text-muted">Al abrirlo</h3>
-          <div class="w-90 max-w-full overflow-hidden rounded-lg border border-border bg-[#fff] text-[#1a1a1a]" data-preview="detail">
+          <div class="w-97.5 max-w-full overflow-hidden rounded-lg border border-border bg-[#f9f9f9] text-[#1a1a1a]" data-preview="detail">
+            <div class="flex h-14 items-center border-b border-[#f0f0f0] bg-[#fff] px-4" aria-hidden="true"><span class="grid size-10 place-items-center rounded-full bg-[#f9f9f9]"><zc-icon name="l:arrow-left" [size]="20" /></span></div>
             <div class="relative">
               <app-image class="aspect-[4/3] w-full" [src]="shown().url" [alt]="shown().alt" />
-              @if (label(); as l) { <span class="absolute top-3 right-3 rounded-full px-3 py-1 text-body-sm font-semibold" [style.background]="tint()">{{ l }}</span> }
-              @if (channel(); as c) { <span class="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-[#000]/75 px-2.5 py-1 text-caption font-medium text-[#fff]"><zc-icon [name]="c.icon" [size]="16" />{{ c.long }}</span> }
-            </div>
-            @if (photos().length > 1) {
-              <div class="flex gap-2 overflow-x-auto px-4 pt-3" role="group" aria-label="Fotos">
-                @for (p of photos(); track $index) { <button type="button" class="shrink-0 cursor-pointer overflow-hidden rounded-sm border-2" [style.border-color]="$index === current() ? color() : 'transparent'" [attr.aria-pressed]="$index === current()" [attr.aria-label]="'Foto ' + ($index + 1) + (p.alt ? ': ' + p.alt : '')" (click)="at.set($index)"><app-image class="block h-12 w-16" [src]="p.url" /></button> }
+              <div class="absolute inset-x-3 top-3 flex items-start justify-between gap-2 text-[13px] leading-none font-semibold whitespace-nowrap">
+                @if (values()['especial'] === true) { <span class="inline-flex items-center gap-1.5 rounded-[5px] rounded-tl-[14px] rounded-br-[14px] px-3.5 py-1.5 text-[#fff]" [style.background]="color()"><zc-icon name="s:magic-stick-3" [size]="16" />Beneficio especial</span> }
+                @if (label(); as l) { <span class="ml-auto rounded-[5px] rounded-tl-[14px] rounded-br-[14px] px-3.5 py-2" [style.background]="tint()">{{ l }}</span> }
               </div>
-            }
-            <div class="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
-              <div class="grid gap-1"><p class="break-words text-title-md font-bold">{{ title() }}</p>@if (subtitle(); as s) { <p class="break-words text-body-sm text-[#5c5c5c]">{{ s }}</p> }</div>
+              @if (channel(); as c) { <span class="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-[#000]/75 px-2.5 py-1 text-[12px] leading-4 font-medium text-[#fff]"><zc-icon [name]="c.icon" [size]="16" />{{ c.long }}</span> }
+            </div>
+            <div class="bg-[#fff] px-4 pt-4 pb-3">
+              @if (photos().length > 1) {
+                <div class="mb-3 flex gap-2 overflow-x-auto" role="group" aria-label="Fotos">
+                  @for (p of photos(); track $index) { <button type="button" class="shrink-0 cursor-pointer overflow-hidden rounded-sm border-2" [style.border-color]="$index === current() ? color() : 'transparent'" [attr.aria-pressed]="$index === current()" [attr.aria-label]="'Foto ' + ($index + 1) + (p.alt ? ': ' + p.alt : '')" (click)="at.set($index)"><app-image class="h-12 aspect-[4/3]" [src]="p.url" /></button> }
+                </div>
+              }
+              <p class="mb-1 text-[20px] leading-7 font-bold break-words">{{ title() }}</p>
+              @if (subtitle(); as s) { <p class="mb-3 text-[14px] leading-5 break-words text-[#5c5c5c]">{{ s }}</p> }
               @if (price(); as p) {
-                <p class="flex flex-wrap items-center gap-x-2 gap-y-1"><span class="text-title-lg font-bold" [style.color]="color()">{{ p.now }}</span>@if (p.before) { <s class="text-[#6b6b6b]">{{ p.before }}</s> }
-                  @if (saved(); as n) { <span class="rounded-full px-2.5 py-0.5 text-caption font-semibold text-[#fff]" [style.background]="color()">-{{ n }}%</span> }</p>
+                <p class="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1"><span class="text-[24px] leading-8 font-bold" [style.color]="color()">{{ p.now }}</span>@if (p.before) { <s class="text-[16px] text-[#6b6b6b]">{{ p.before }}</s> }
+                  @if (saved(); as n) { <span class="rounded-[4px] rounded-tl-[10px] rounded-br-[10px] px-2.5 py-1 text-[11px] leading-none font-semibold text-[#fff]" [style.background]="color()">-{{ n }}%</span> }</p>
               }
               @if (until() || stock()) {
-                <p class="flex flex-wrap items-center gap-x-2 text-caption text-[#5c5c5c]">@if (until(); as u) { <span>Válido hasta {{ u }}</span> }@if (until() && stock()) { <span aria-hidden="true">•</span> }@if (stock(); as k) { <span [class.font-semibold]="k.low" [style.color]="k.low ? color() : null">{{ k.text }}</span> }</p>
+                <p class="mb-4 flex flex-wrap items-center gap-x-1.5 text-[12px] leading-4 text-[#5c5c5c]">@if (until(); as u) { <zc-icon name="l:check" [size]="16" [style.color]="color()" /><span>Válido hasta {{ u }}</span> }@if (until() && stock()) { <span aria-hidden="true">•</span> }@if (stock(); as k) { <span [class.font-semibold]="k.low" [style.color]="k.low ? color() : null">{{ k.text }}</span> }</p>
               }
-              @if (channel()) { <p class="grid min-h-14 place-items-center rounded-md font-bold" [style.background]="tint()">Usar beneficio</p> }
-              @if (web()) { <p class="flex items-center justify-center gap-1 text-body-sm" [style.color]="color()">Visitar página web<zc-icon name="s:link" [size]="16" /></p> }
-              @if (steps().length) {
-                <details open class="border-t border-[#e5e5e5] pt-3"><summary class="min-h-6 cursor-pointer text-body-sm font-semibold">¿Cómo usar mi beneficio?</summary>
-                  <ol class="m-0 mt-3 grid list-none grid-cols-[minmax(0,1fr)] gap-3 p-0">@for (s of steps(); track $index) { <li class="flex min-w-0 gap-3 text-body-sm text-[#5c5c5c]"><span class="num grid size-6 shrink-0 place-items-center rounded-full text-caption font-bold text-[#fff]" [style.background]="color()">{{ $index + 1 }}</span><span class="min-w-0 pt-0.5 break-words">{{ s }}</span></li> }</ol></details>
-              }
-              @if (terms(); as t) { <details class="border-t border-[#e5e5e5] pt-3"><summary class="min-h-6 cursor-pointer text-body-sm font-semibold">Términos y condiciones</summary><p class="mt-2 break-words whitespace-pre-line text-body-sm text-[#5c5c5c]">{{ t }}</p></details> }
+              @if (channel()) { <p class="grid h-14 place-items-center rounded-[8px] rounded-tl-[22px] rounded-br-[22px] text-[16px] font-bold" [style.background]="tint()">Usar beneficio</p> }
+              @if (web()) { <p class="mt-3 mb-1 flex items-center justify-center gap-1 text-[14px] leading-5" [style.color]="color()">Visitar página web<zc-icon name="l:external-link" [size]="16" /></p> }
             </div>
+            @if (steps().length) {
+              <details open class="group mt-2 bg-[#fff]"><summary class="flex cursor-pointer list-none items-center justify-between px-4 py-4 text-[14px] leading-5 font-semibold">¿Cómo usar mi beneficio?<zc-icon name="s:alt-arrow-down" [size]="16" class="group-open:rotate-180" [style.color]="color()" /></summary>
+                <ol class="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-3 px-4 pt-0 pb-4">@for (s of steps(); track $index) { <li class="flex min-w-0 gap-3 text-[14px] leading-5 text-[#5c5c5c]"><span class="num grid size-6 shrink-0 place-items-center rounded-full text-[12px] font-bold text-[#fff]" [style.background]="color()">{{ $index + 1 }}</span><span class="min-w-0 flex-1 break-words pt-0.5">{{ s }}</span></li> }</ol></details>
+            }
+            @if (terms(); as t) { <details class="group mt-2 bg-[#fff]"><summary class="flex cursor-pointer list-none items-center justify-between px-4 py-4 text-[14px] leading-5 font-semibold">Términos y condiciones<zc-icon name="s:alt-arrow-down" [size]="16" class="group-open:rotate-180" [style.color]="color()" /></summary><p class="px-4 pb-4 text-[14px] leading-5 break-words whitespace-pre-line text-[#5c5c5c]">{{ t }}</p></details> }
+            @if (places().length) {
+              <section class="mt-2 grid grid-cols-[minmax(0,1fr)] gap-3 bg-[#fff] px-4 py-4" aria-label="Locales participantes">
+                <p class="text-[14px] leading-5 font-semibold">Locales participantes</p>
+                <p class="text-[14px] leading-5 text-[#5c5c5c]">Disponible en {{ places().length }} {{ places().length === 1 ? 'establecimiento' : 'establecimientos' }}</p>
+                <ul class="m-0 list-none rounded-[12px] border border-[#e5e7eb] p-0">
+                  @for (l of places(); track l.value) { <li class="flex min-w-0 items-start gap-2 border-b border-[#e4e7ec] p-3 last:border-b-0"><zc-icon name="s:map-point" [size]="20" class="shrink-0" [style.color]="color()" /><span class="grid min-w-0 flex-1 gap-1 text-[14px] leading-5"><span class="font-medium break-words">{{ l.direccion }}</span><span class="text-[#5c5c5c]">{{ l.grupo }}</span></span></li> }
+                </ul>
+              </section>
+            }
           </div>
         </section>
       </div>
@@ -73,6 +77,7 @@ import { offerLabel, savings } from './oferta';
 export class BenefitPreviewComponent {
   private readonly fmt = inject(FormatService);
   private readonly brands = inject(ResourceApi).lookup(() => 'marcas');
+  private readonly stores = inject(ResourceApi).lookup(() => 'locales');
   readonly values = input.required<Record<string, unknown>>();
   readonly context = input.required<FieldContext>();
   readonly done = input.required<() => void>();
@@ -80,30 +85,22 @@ export class BenefitPreviewComponent {
   close() { this.open.set(false); this.done()(); }
 
   private text(id: string) { return String(this.values()[id] ?? '').trim(); }
-  private amount(id: string) { const x = this.values()[id]; return x === null || x === undefined || x === '' ? null : Number(x); }
   readonly color = computed(() => String(this.context().iniciales['color'] ?? '#1a1a1a'));
-  readonly tint = computed(() => `color-mix(in srgb, ${this.color()} 12%, #fff)`);
+  readonly tint = computed(() => webTint(this.color()));
   readonly title = computed(() => this.text('titulo') || 'Título del beneficio');
   readonly subtitle = computed(() => this.text('subtitulo'));
   readonly label = computed(() => offerLabel(this.values(), this.context().iniciales['etiquetaDescuento'], this.context().money));
   readonly saved = computed(() => savings(this.values()));
-  readonly price = computed(() => {
-    const regular = this.amount('precioRegular'); const sale = this.values()['tipoBeneficio'] === 'regalo' ? 0 : this.amount('precioDescuento'); const money = this.context().money;
-    if (sale === 0) return { now: 'GRATIS', before: '' };
-    if (!regular) return null;
-    return sale === null ? { now: money(regular), before: '' } : { now: money(sale), before: sale < regular ? money(regular) : '' };
-  });
-  /** Sin canje no hay dónde usarlo: no se muestran ni el lugar ni el botón. */
-  readonly channel = computed(() => {
-    const tipo = this.values()['tipoCanje']; if (this.values()['canjeable'] !== true || !tipo) return null;
-    return tipo === 'web' ? { icon: 's:global' as const, short: 'Online', long: 'Canjeo online' } : { icon: 's:shop-2' as const, short: 'En tienda', long: 'Canjeo en tienda' };
-  });
-  readonly until = computed(() => { const d = this.text('finCampania'); return d ? this.fmt.date(d) : ''; });
-  readonly stock = computed(() => {
-    const n = this.amount('stock'); if (this.values()['ilimitado'] === true || !n) return null;
-    const low = n <= Number(this.context().iniciales['stockBajo'] ?? 0); return { low, text: low ? (n === 1 ? '¡Queda 1!' : `¡Quedan ${this.fmt.number(n)}!`) : `Stock: ${this.fmt.number(n)} uds.` };
-  });
+  readonly price = computed(() => webPrice(this.values(), this.context().money));
+  readonly channel = computed(() => webChannel(this.values()));
+  readonly until = computed(() => { const d = this.values()['sinFin'] === true ? '' : this.text('finCampania'); return d ? this.fmt.date(d) : ''; });
+  readonly stock = computed(() => webStock(this.values(), this.context().iniciales, n => this.fmt.number(n)));
   readonly web = computed(() => (this.brands.hasValue() ? this.brands.value().find(b => b.value === this.values()['marcaId'])?.web : null) ?? null);
+  /** Los locales activos donde se usa: los elegidos o, sin elegir, todos los de la marca. */
+  readonly places = computed(() => {
+    const v = this.values(); const ids = (v['localIds'] as number[] | null) ?? []; if (v['dondeSeUsa'] === 'linea' || !this.stores.hasValue()) return [];
+    return this.stores.value().filter(l => l.padre === v['marcaId'] && !l.inactivo && (!ids.length || ids.includes(l.value)));
+  });
   readonly steps = computed(() => toSteps(this.values()['indicaciones']));
   readonly terms = computed(() => this.text('condiciones'));
 

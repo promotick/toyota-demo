@@ -46,7 +46,6 @@ export const MODULES: readonly AppModule[] = [
   { id: 'beneficios', path: '/beneficios', ruta: '/beneficios/lista', grupo: G.ben, nombre: 'Beneficios', alta: 'Nuevo beneficio', icon: 's:gift', activeIcon: 's:gift-bold', acciones: ALL },
   { id: 'marcas', path: '/beneficios/marcas', grupo: G.ben, nombre: 'Marcas', alta: 'Nueva marca', icon: 's:shop-2', acciones: ALL },
   { id: 'locales', path: '/beneficios/locales', grupo: G.ben, nombre: 'Locales', alta: 'Nuevo local', icon: 's:map-point', acciones: ALL },
-  { id: 'bloqueos', path: '/beneficios/bloqueos', dentroDe: 'locales', grupo: G.ben, nombre: 'Bloqueos de calendario', alta: 'Nuevo bloqueo', icon: 's:calendar', acciones: ALL },
   { id: 'categorias', path: '/beneficios/categorias', grupo: G.ben, nombre: 'Categorías', alta: 'Nueva categoría', icon: 's:tag', acciones: ALL },
   { id: 'catalogos', path: '/administracion/catalogos', grupo: G.ben, nombre: 'Segmentos', alta: 'Nuevo segmento', icon: 's:layers', acciones: CRUD },
 

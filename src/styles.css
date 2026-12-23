@@ -67,3 +67,7 @@ zc-data-view > zc-data-table > div:first-child > [role="radiogroup"] { display: 
 /* Pie de un panel con tres botones o más: el primero ocupa su propia fila. En una sola se cortan los textos. */
 div:has(> [zcOverlayFooter] > :nth-child(3)) { flex-wrap: wrap; }
 [zcOverlayFooter] > :first-child:nth-last-child(n + 3) { flex-basis: 100%; }
+
+/* Pie de una ventana: el sistema de diseño le da dos márgenes inferiores y gana el de 12 px. Abajo queda el mismo que a los lados. */
+.pb-5:has(> [zcOverlayFooter]) { padding-bottom: 1.5rem; }
+@media (width < 48rem) { .pb-5:has(> [zcOverlayFooter]) { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); } }

@@ -239,12 +239,13 @@ export class ResourceHubListComponent {
       ...(edit ? [{ id: 'editar', label: 'Editar ' + d.singular, icon: 's:pen' as const }] : []),
       ...(this.canToggle() ? [{ id: 'estado', label: r['estado'] ? 'Desactivar' : 'Activar', icon: r['estado'] ? ('s:close-circle' as const) : ('s:check-circle' as const), separatorBefore: true }] : []),
       ...(this.canCancel() && d.cancel!.when(r) ? [{ id: 'anular', label: 'Anular ' + d.singular, icon: 's:trash-bin-trash' as const, danger: true, separatorBefore: true }] : []),
+      ...(this.canCancel() && d.cancel!.batch && r[d.cancel!.batch.field] ? [{ id: 'anular-lote', label: 'Anular todo el lote', icon: 's:box' as const, danger: true, separatorBefore: !d.cancel!.when(r) }] : []),
     ];
   }
   onMenu(i: ZcMenuItem, r: Row) {
     const d = this.def()!;
     if (i.id === 'ver') this.links.open?.({ module: d.module, id: r.id }); else if (i.id === 'editar') void this.router.navigate([this.home(), r.id], { queryParams: { volver: this.router.url } });
-    else if (i.id === 'estado') void this.toggle([r.id], !r['estado'], r); else if (i.id === 'anular') void this.cancel([r.id], r);
+    else if (i.id === 'estado') void this.toggle([r.id], !r['estado'], r); else if (i.id === 'anular') void this.cancel([r.id], r); else if (i.id === 'anular-lote') void this.cancelBatch(r);
   }
   readonly busy = signal(false);
   private readonly stateDialog = viewChild(StateDialogComponent); private readonly cancelDialog = viewChild(CancelDialogComponent);
@@ -254,6 +255,7 @@ export class ResourceHubListComponent {
     const also = await this.change.ask(this.stateDialog()!, d, `¿${verb} ${what}?`, verb, ids, on); if (!also) return;
     await this.apply(ids, what, on ? 'activ' : 'desactiv', () => this.api.toggleMany(d, ids, on, also.map(x => x.module)), this.change.alsoText(also));
   }
+  async cancelBatch(r: Row) { this.busy.set(true); try { if (await this.change.cancelBatch(this.cancelDialog()!, this.def()!, r)) { this.selection.set([]); this.changed.emit(); } } finally { this.busy.set(false); } }
   async cancel(ids: readonly number[], row?: Row) {
     const d = this.def()!; const what = row ? `«${this.nameOf(this.shown()[0], row)}»` : this.countOf(ids.length);
     const reason = await this.cancelDialog()!.ask(`¿Anular ${what}?`, d.cancel!.note, 'Anular'); if (!reason) return;

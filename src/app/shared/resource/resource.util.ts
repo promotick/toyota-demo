@@ -8,7 +8,7 @@ import { ColumnDef, FieldDef, RelatedDef, ResourceDef, ResourceEndpoints, Resour
 export function endpointsOf(def: Pick<ResourceDef, 'module' | 'endpoints'>, apiBase: string): ResourceEndpoints {
   const b = apiBase + moduleById(def.module).path;
   const conv: ResourceEndpoints = {
-    list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, toggleMany: `${b}/actualizar-estados`, activity: id => `${b}/${id}/actividad`, related: id => `${b}/${id}/relacionados`, impact: `${b}/impacto-estado`, cancel: `${b}/anular`, images: `${b}/cargar-imagenes`,
+    list: `${b}/listar`, detail: id => `${b}/${id}`, save: `${b}/guardar`, toggle: `${b}/actualizar-estado`, toggleMany: `${b}/actualizar-estados`, activity: id => `${b}/${id}/actividad`, related: id => `${b}/${id}/relacionados`, impact: `${b}/impacto-estado`, cancel: `${b}/anular`, cancelBatch: `${b}/anular-lote`, images: `${b}/cargar-imagenes`,
     exportXlsx: `${b}/descargar-excel`, importXlsx: `${b}/subir-excel`, importErrors: `${b}/descargar-excel-error`, currentXlsx: `${b}/descargar-excel-actualizar`, matchImages: `${b}/asignar-imagenes`, openArchive: `${b}/revisar-comprimido`, uploadArchive: `${b}/cargar-comprimido`,
   };
   const own = Object.fromEntries(Object.entries(def.endpoints ?? {}).map(([k, v]) => [k, typeof v === 'string' ? apiBase + v : v]));
@@ -161,8 +161,7 @@ export const isEmpty = (v: unknown) => v === null || v === undefined || v === ''
 /** Campos obligatorios del formulario que un registro ya guardado no tiene: pasa con lo que llega por Excel. */
 export const missingFields = (def: ResourceDef, r: Record<string, unknown>) => formFields(def).filter(f => f.required && (!f.showIf || f.showIf(r)) && isEmpty(r[f.id])).map(f => f.label);
 
-const HIDDEN: StatusLook = { tone: 'warning', icon: 's:eye-closed', text: 'Oculto' };
 /** Qué decir de un registro activo en lugar de «Activo»: lo oculta otro registro o le falta un paso. */
 export function activeLook(def: ResourceDef | null | undefined, r: Row): StatusLook | null {
-  return def?.hiddenBy && r[def.hiddenBy] ? HIDDEN : def?.pending?.when(r) ? def.pending.look : null;
+  return def?.hiddenBy && r[def.hiddenBy.field] ? { tone: 'warning', icon: 's:eye-closed', text: def.hiddenBy.text } : def?.pending?.when(r) ? def.pending.look : null;
 }

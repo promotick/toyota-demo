@@ -1,11 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, resource, signal } from '@angular/core';
-import { IconComponent } from '@zonacards/ui/icon';
 import { OverlayComponent } from '@zonacards/ui/overlay';
 import { SkeletonComponent } from '@zonacards/ui/skeleton';
 import { SessionService } from '../../core/auth/session.service';
 import { ResourceApi } from '../../shared/resource/resource-api.service';
 import { FieldContext, Row } from '../../shared/resource/resource.model';
-import { RemoteImageComponent } from '../../shared/ui/remote-image.component';
+import { WebviewCardComponent } from '../beneficios/webview-card.component';
 
 /**
  * Los beneficios como los verá un participante del segmento elegido, con lo que se está cambiando en la configuración.
@@ -13,7 +12,7 @@ import { RemoteImageComponent } from '../../shared/ui/remote-image.component';
  */
 @Component({
   selector: 'app-program-preview',
-  imports: [IconComponent, OverlayComponent, RemoteImageComponent, SkeletonComponent],
+  imports: [OverlayComponent, SkeletonComponent, WebviewCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <zc-drawer title="Vista previa" subtitle="Aproximada, con los cambios sin guardar" [open]="open()" (openChange)="$event ? null : close()">
@@ -22,21 +21,12 @@ import { RemoteImageComponent } from '../../shared/ui/remote-image.component';
         } @else if (!data.hasValue()) { <zc-skeleton variant="block" class="h-96" aria-busy="true" />
         } @else {
           <p class="text-body-sm text-muted">Así lo ve alguien del segmento {{ mine()?.label }}.</p>
-          <div class="w-90 max-w-full overflow-hidden rounded-lg border border-border bg-[#fff] text-[#1a1a1a]" data-preview="programa" tabindex="0" role="region" aria-label="Lo que ve el participante">
-            <div class="grid gap-0.5 p-4"><p class="text-title-md font-bold">¡Hola, Ana!</p><p class="break-words text-body-sm text-[#5c5c5c]">{{ str('bienvenida') }}</p></div>
-            <ul class="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-3 px-4 pb-4 pt-0" aria-label="Beneficios">
+          <div class="w-97.5 max-w-full overflow-hidden rounded-lg border border-border bg-[#fff] text-[#1a1a1a]" data-preview="programa" tabindex="0" role="region" aria-label="Lo que ve el participante">
+            <div class="grid gap-0.5 p-4"><p class="text-[22px] leading-7 font-bold">¡Hola, <span [style.color]="color()">Ana</span>!</p><p class="break-words text-body-sm text-[#5c5c5c]">{{ str('bienvenida') }}</p></div>
+            <ul class="m-0 grid list-none grid-cols-2 gap-3 px-4 pb-4 pt-0" aria-label="Beneficios">
               @for (b of cards(); track b.row.id) {
-                <li class="overflow-hidden rounded-lg border border-[#e5e5e5]">
-                  <div class="relative">
-                    <app-image class="aspect-[8/5] w-full" [class.grayscale]="b.locked" [class.opacity-60]="b.locked" [src]="pic(b.row)" />
-                    @if (b.locked) { <span class="absolute inset-0 grid place-items-center"><span class="grid size-12 place-items-center rounded-full bg-[#000]/75 text-[#fff]"><zc-icon name="s:lock-keyhole-minimalistic" [size]="24" /></span></span> }
-                  </div>
-                  <div class="grid gap-0.5 p-3">
-                    <p class="truncate text-body-sm font-semibold">{{ b.row['titulo'] }}</p>
-                    @if (b.locked) { <p class="text-caption text-[#5c5c5c]">Solo para {{ b.row['catalogo'] }}</p> } @else { <p class="text-caption font-semibold" [style.color]="color()">Usar beneficio</p> }
-                  </div>
-                </li>
-              } @empty { <li class="text-body-sm text-[#5c5c5c]">Este segmento todavía no tiene beneficios.</li> }
+                <li class="grid min-w-0"><app-webview-card [values]="b.row" [context]="context()" [color]="color()" [image]="pic(b.row)" [locked]="b.locked" /></li>
+              } @empty { <li class="col-span-2 text-body-sm text-[#5c5c5c]">Este segmento todavía no tiene beneficios.</li> }
             </ul>
           </div>
         }
