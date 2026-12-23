@@ -4,7 +4,7 @@ import { ColumnDef, ResourceDef } from '../../shared/resource/resource.model';
 export const COLUMNAS_PARTICIPANTE: readonly ColumnDef[] = [
   { id: 'id', header: 'ID participante', type: 'number', sortable: true }, { id: 'nombres', header: 'Nombres', sortable: true, cell: { header: 'Participante', join: ['apellidoPaterno'], below: ['email'] } }, { id: 'apellidoPaterno', header: 'Apellido paterno', sortable: true },
   { id: 'tipoDocumento', header: 'Tipo documento', cell: { header: 'Documento', join: ['nroDocumento'] } }, { id: 'nroDocumento', header: 'Nro. documento' }, { id: 'usuario', header: 'Usuario', hidden: true }, { id: 'email', header: 'Email' }, { id: 'movil', header: 'Móvil', hidden: true },
-  { id: 'catalogo', header: 'Catálogo', ref: { module: 'catalogos', id: 'catalogoId' } }, { id: 'vin', header: 'VIN', module: 'vin', ref: { module: 'vin', id: 'vinId' } }, { id: 'fechaRegistro', header: 'Fecha registro', type: 'date', sortable: true },
+  { id: 'catalogo', header: 'Segmento', ref: { module: 'catalogos', id: 'catalogoId' } }, { id: 'vin', header: 'VIN', module: 'vin', ref: { module: 'vin', id: 'vinId' } }, { id: 'fechaRegistro', header: 'Fecha registro', type: 'date', sortable: true },
   { id: 'aceptaTyc', header: 'Acepta TyC', type: 'boolean', hidden: true }, { id: 'aceptaDatos', header: 'Acepta uso de datos', type: 'boolean', hidden: true },
   { id: 'anioCrea', header: 'Año crea', hidden: true }, { id: 'mesCrea', header: 'Mes crea', hidden: true },
   { id: 'visitas', header: 'Visitas acumuladas', type: 'number', sortable: true }, { id: 'anioVisita', header: 'Año última visita', hidden: true }, { id: 'mesVisita', header: 'Mes última visita', hidden: true },
@@ -16,7 +16,7 @@ export const COLUMNAS_PARTICIPANTE: readonly ColumnDef[] = [
 export const PARTICIPANTES: ResourceDef = {
   module: 'participantes', titulo: 'Participantes', singular: 'participante', plural: 'participantes', icon: 's:users-group-rounded', view: 'table', toggle: true, sort: { id: 'id', desc: true },
   search: { placeholder: 'Nombre, documento o email', fields: ['nombres', 'apellidoPaterno', 'nroDocumento', 'usuario', 'email'] },
-  filters: [{ id: 'catalogoId', label: 'Catálogo', type: 'select', lookup: 'catalogos' }, { id: 'vinId', label: 'VIN', type: 'record', module: 'vin', name: ['vin'] }, { id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
+  filters: [{ id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos' }, { id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
   card: { title: 'nombres', titleExtra: 'apellidoPaterno', initials: true, subtitle: 'email', fields: ['visitas', 'canjes'], footer: { status: true, field: 'nroDocumento', label: 'Doc.', empty: 'Sin documento' } },
   uploads: [{ module: 'participantes-carga', label: 'Importar Excel' }],
   columns: COLUMNAS_PARTICIPANTE,
@@ -40,14 +40,14 @@ export const PARTICIPANTES: ResourceDef = {
 /** Módulo propio en el menú: comparte la pantalla de carga del motor, pero tiene su URL y sus permisos. */
 export const CARGA_PARTICIPANTES: ResourceDef = {
   module: 'participantes-carga', titulo: 'Carga de participantes', singular: 'participante', plural: 'participantes', icon: 's:upload-minimalistic', view: 'table', sort: { id: 'id', desc: true }, columns: [], search: { placeholder: '', fields: [] }, card: { title: 'id', fields: [] },
-  importer: { template: 'formato-carga-participantes', keyOf: v => String(v['nroDocumento']), guides: [{ label: 'Catálogos válidos', lookup: 'catalogos' }], columns: [
+  importer: { template: 'formato-carga-participantes', keyOf: v => String(v['nroDocumento']), guides: [{ label: 'Segmentos válidos', lookup: 'catalogos' }], columns: [
     { key: 'tipoDocumento', title: 'Tipo documento', type: 'option', options: ['DNI', 'CE', 'PAS'], required: true, help: 'DNI, CE o PAS.', example: 'DNI' },
     { key: 'nroDocumento', title: 'Nro documento', type: 'code', maxLength: 12, required: true, help: 'Sin espacios.', example: '00000001' },
     { key: 'nombres', title: 'Nombres', type: 'text', maxLength: 60, required: true, help: 'Nombres del participante.', example: 'Nombre de ejemplo' },
     { key: 'apellidoPaterno', title: 'Apellido paterno', type: 'text', maxLength: 60, required: true, help: 'Primer apellido.', example: 'Apellido' },
     { key: 'email', title: 'Email', type: 'email', required: true, help: 'Correo de ingreso.', example: 'persona@example.com' },
     { key: 'movil', title: 'Móvil', type: 'code', maxLength: 12, help: 'Solo dígitos.', example: '900000000' },
-    { key: 'catalogoId', title: 'ID catálogo', type: 'integer', lookup: 'catalogos', required: true, help: 'ID de la lista Catálogos válidos.', example: 1 },
-    { key: 'vin', title: 'VIN', type: 'code', maxLength: 17, help: 'Opcional.', example: 'JTDBR32E720123456' },
+    { key: 'catalogoId', title: 'ID segmento', aliases: ['ID catálogo'], type: 'integer', lookup: 'catalogos', required: true, help: 'ID de la lista Segmentos válidos.', example: 1 },
+    { key: 'vin', title: 'VIN', type: 'code', module: 'vin', rule: 'vinObligatorio', maxLength: 17, help: 'Debe estar registrado en VIN y no tener participante.', example: 'JTDBR32E720123456' },
   ] },
 };

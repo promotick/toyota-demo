@@ -3,7 +3,7 @@ export interface ImageSpec { proporcion: string; minimo: number; ideal: number }
 
 const parts = (p: string) => p.split(':').map(Number) as [number, number];
 export const ratioOf = (s: ImageSpec) => { const [w, h] = parts(s.proporcion); return w / h; };
-const px = (s: ImageSpec, w: number) => `${w} × ${Math.round(w / ratioOf(s))} px`;
+export const px = (s: ImageSpec, w: number) => `${w} × ${Math.round(w / ratioOf(s))} px`;
 /** «Proporción 16:7. Ideal: 1600 × 700 px.» */
 export const specText = (s: ImageSpec) => `Proporción ${s.proporcion}. Ideal: ${px(s, s.ideal)}.`;
 
@@ -26,6 +26,10 @@ export function imageFit(s: ImageSpec, w: number, h: number): { problem?: string
 /** Medidas de una imagen, con su orientación ya aplicada. Nulo si no se puede leer. */
 export async function imageSize(file: Blob): Promise<{ w: number; h: number } | null> {
   try { const b = await createImageBitmap(file); const out = { w: b.width, h: b.height }; b.close(); return out; } catch { return null; }
+}
+/** Medidas de una imagen ya guardada. */
+export function urlSize(url: string): Promise<{ w: number; h: number } | null> {
+  return new Promise(done => { const i = new Image(); i.onload = () => done({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => done(null); i.src = url; });
 }
 /** Revisa un archivo contra el espacio donde se mostrará. */
 export async function fileFit(s: ImageSpec | undefined, file: Blob): Promise<{ problem?: string; note?: string }> {

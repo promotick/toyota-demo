@@ -6,7 +6,7 @@ import { SessionService } from './session.service';
 /** Destino después de ingresar: solo rutas internas. Descarta //otro.com, /\otro.com y URLs absolutas. */
 export function safeReturnUrl(v: string | null | undefined): string {
   if (!v || !/^\/(?![/\\])/.test(v) || /[\u0000-\u001f\\]/.test(v)) return '/';
-  return /^\/(ingresar|sesion-vencida|recuperar|restablecer)/.test(v) ? '/' : v;
+  return /^\/(ingresar|sesion-vencida)/.test(v) ? '/' : v;
 }
 
 export const authGuard: CanActivateFn = async (_route, state) => {

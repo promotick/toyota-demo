@@ -37,7 +37,7 @@ import { ResourceMemory } from './resource-memory';
 import { ResourcePanel } from './resource-panel';
 import { CancelDialogComponent } from './cancel-dialog.component';
 import { DependentLine, StateDialogComponent } from './state-dialog.component';
-import { PAGE_SIZES, applyProgram, defaultFilters, hasHistory, isEmpty, parseQuery, parseRange, previousQuery, rangeText, sortChoices, toQueryParams, variation } from './resource.util';
+import { PAGE_SIZES, activeLook, applyProgram, defaultFilters, isEmpty, isManaged, parseQuery, parseRange, previousQuery, rangeText, sortChoices, toQueryParams, variation } from './resource.util';
 import { SheetLinks } from './sheet-links';
 import { SheetPanelComponent } from './sheet-panel.component';
 import { SheetStack } from './sheet-stack';
@@ -83,11 +83,14 @@ export class ResourceListPage {
   readonly canCreate = computed(() => !!this.def().form && !!this.def().nuevo && this.session.can(this.def().module, 'crear'));
   readonly canEdit = computed(() => this.session.can(this.def().module, 'editar'));
   readonly editable = computed(() => !!this.def().form && this.canEdit());
+  editableRow(r: Row) { return this.editable() && (this.def().form!.when?.(r) ?? true); }
   readonly canImport = computed(() => !!this.def().importer && this.session.can(this.def().module, 'importar'));
   readonly canCancel = computed(() => !!this.def().cancel && this.session.can(this.def().module, 'anular'));
-  readonly canComplete = computed(() => !!this.def().complete && this.canEdit() && this.canExport());
+  readonly canComplete = computed(() => !!this.def().complete && this.canEdit() && this.canImport());
   /** Viendo los incompletos, se ofrece completarlos juntos. */
   readonly completing = computed(() => { const c = this.def().complete; return !!c && this.canComplete() && this.query().filters[c.filter.id] === c.filter.value && this.total() > 0; });
+  /** Viendo los que no tienen imagen, se ofrece subirlas juntas. */
+  readonly missingImages = computed(() => { const m = this.def().images?.missing; return !!m && this.canEdit() && this.query().filters[m.id] === m.value && this.total() > 0; });
   readonly canExport = computed(() => this.session.can(this.def().module, 'exportar'));
 
   /** Columnas y vista que la persona dejó la última vez en este listado. Lo que diga la URL manda. */
@@ -185,7 +188,7 @@ export class ResourceListPage {
     });
     effect(() => { const items = this.items(); if (items.length && !this.res.isLoading()) untracked(() => this.comeBack(items)); });
     inject(DestroyRef).onDestroy(() => this.memory.leaveList(this.def().module, this.filterKey(), this.morePage()));
-    inject(ResourcePanel).saved.pipe(takeUntilDestroyed()).subscribe(e => void this.onSaved(e));
+    inject(ResourcePanel).saved.pipe(takeUntilDestroyed()).subscribe(e => { void this.onSaved(e); if (e.created) void this.afterCreate(e.id); });
     inject(DestroyRef).onDestroy(() => clearTimeout(this.searchTimer));
   }
 
@@ -326,7 +329,7 @@ export class ResourceListPage {
   /** El nombre con lo que lo distingue: «Arequipa Centro · Dulce Alba». */
   readonly fullName = (r: Row) => { const q = this.def().card.qualifier; return [this.titleOf(r), q ? this.str(r[q]) : ''].filter(Boolean).join(' · '); };
   readonly rowLabel = (r: Row) => `${this.def().singular} ${this.fullName(r)}`;
-  readonly isHidden = (r: Row) => { const k = this.def().hiddenBy; return !!k && !!r[k]; };
+  readonly lookOf = (r: Row) => activeLook(this.def(), r);
   readonly str = (v: unknown) => (typeof v === 'string' ? v : '');
   readonly nameLink = (r: Row) => [this.base(), r.id];
 
@@ -334,7 +337,7 @@ export class ResourceListPage {
     const d = this.def();
     return [
       { id: 'ver', label: 'Ver detalle', icon: 's:eye' },
-      ...(this.editable() ? [{ id: 'editar', label: 'Editar ' + d.singular, icon: 's:pen' as const }] : []),
+      ...(this.editableRow(r) ? [{ id: 'editar', label: 'Editar ' + d.singular, icon: 's:pen' as const }] : []),
       ...(d.form?.duplicate && this.canCreate() ? [{ id: 'duplicar', label: 'Duplicar ' + d.singular, icon: 's:copy' as const }] : []),
       ...(this.canExport() ? (d.downloads ?? []).filter(x => x.when?.(r) ?? true).map(x => ({ id: 'd:' + x.id, label: x.label, icon: 's:download-minimalistic' as const })) : []),
       ...this.actionsFor(r).map(x => ({ id: 'a:' + x.id, label: x.label(r), icon: x.icon })),
@@ -361,6 +364,12 @@ export class ResourceListPage {
       const type = await a.load();
       this.action.set({ type, inputs: { def: this.def(), row: r, done: (changed: boolean) => { this.action.set(null); if (changed) void this.afterAction(r.id); } } });
     } catch (e) { this.fail('No se pudo abrir', e); }
+  }
+  /** Al registrar, sigue la acción que el recurso indique, con el panel ya cerrado. */
+  private async afterCreate(id: number) {
+    if (!this.canEdit() || !this.def().actions?.some(a => a.onCreate)) return;
+    const row = await this.api.get(this.def(), id).catch(() => null); const a = row && this.actionsFor(row).find(x => x.onCreate);
+    if (a) await this.startAction(a.id, row);
   }
   private async afterAction(id: number) {
     void this.onSaved({ id, created: false });
@@ -391,7 +400,7 @@ export class ResourceListPage {
 
   // Selección múltiple. Se conserva al cambiar de página, de orden o de vista; al buscar o filtrar se vacía, para no actuar sobre algo que ya no se ve.
   /** Los reportes no la tienen: su descarga ya sigue los filtros. */
-  readonly selectable = computed(() => hasHistory(this.def()) && ((!!this.def().toggle && this.canEdit()) || this.canExport() || this.canCancel()));
+  readonly selectable = computed(() => isManaged(this.def()) && ((!!this.def().toggle && this.canEdit()) || this.canExport() || this.canCancel()));
   private readonly scope = computed(() => JSON.stringify([this.def().module, this.query().q, this.query().filters]));
   readonly selection = linkedSignal<string, string[]>({ source: this.scope, computation: () => [] });
   /** En tarjetas las casillas aparecen al pulsar «Seleccionar»; en la tabla están siempre. */
@@ -458,11 +467,13 @@ export class ResourceListPage {
     ...this.shortcuts().map(s => ({ id: s.link, label: s.label, icon: s.icon })),
     ...(this.canExport() ? [{ id: 'exportar', label: 'Descargar Excel', icon: 's:download-minimalistic' as const }] : []),
   ]);
-  onMobileAction(i: ZcMenuItem) { if (i.id === 'seleccionar') this.togglePicking(); else if (i.id === 'exportar') void this.exportAll(); else void this.router.navigateByUrl(i.id); }
+  onMobileAction(i: ZcMenuItem) { if (i.id === 'seleccionar') this.togglePicking(); else if (i.id === 'exportar') void this.exportAll(); else if (i.id.endsWith('/importar')) void this.router.navigate([i.id], { queryParams: this.importQuery() }); else void this.router.navigateByUrl(i.id); }
+  /** Importar recibe la búsqueda y los filtros: desde ahí se descargan esos registros para corregirlos. */
+  readonly importQuery = computed(() => { const p = this.params(); return Object.fromEntries(p.keys.filter(k => k === 'q' || k.startsWith('f.')).map(k => [k, p.get(k)])); });
   /** Lo que se puede cargar desde aquí: su propio Excel y las cargas que son otro módulo. El id es su dirección. */
   readonly uploads = computed<ZcMenuItem[]>(() => [
     ...(this.canImport() ? [{ id: `${this.base()}/importar`, label: 'Importar Excel', icon: 's:upload-minimalistic' as const }] : []),
-    ...(this.canComplete() ? [{ id: `${this.base()}/completar`, label: this.def().complete!.label, icon: 's:checklist-minimalistic' as const }] : []),
+    ...(this.def().images && this.canEdit() ? [{ id: `${this.base()}/imagenes`, label: 'Cargar imágenes', icon: 's:cloud-upload' as const }] : []),
     ...(this.def().uploads ?? []).filter(u => this.session.can(u.module, 'importar')).map(u => ({ id: routeOf(moduleById(u.module)), label: u.label, icon: moduleById(u.module).icon })),
   ]);
   readonly shortcuts = computed(() => (this.def().shortcuts ?? []).filter(s => this.session.can(s.module)).map(s => ({ link: routeOf(moduleById(s.module)), label: s.label, icon: moduleById(s.module).icon })));

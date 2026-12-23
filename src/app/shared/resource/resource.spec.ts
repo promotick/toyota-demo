@@ -4,7 +4,7 @@ import { moduleForUrl } from '../../core/access/modules';
 import { safeReturnUrl } from '../../core/auth/guards';
 import { ProgramConfig, programConfigErrors } from '../../core/config/program-config';
 import { RESOURCES } from '../../features/registry';
-import { ALERTS, busiestDay, change, rate } from '../../features/dashboard/dashboard.model';
+import { ALERTS, change, rate } from '../../features/dashboard/dashboard.model';
 import { BENEFICIOS } from '../../features/beneficios/beneficios.def';
 import { bodyProblems, buildForm, fieldProblem, isWebUrl, summaryLine } from './form-builder';
 import { FieldDef } from './resource.model';
@@ -14,7 +14,7 @@ import toyota from '../../../../public/config/program.json';
 import ejemplo from '../../../../public/config/programs/ejemplo.json';
 
 const TODAY = '2026-12-21';
-const consumos = RESOURCES.find(d => d.module === 'reporte-consumos')!;
+const canjes = RESOURCES.find(d => d.module === 'reporte-canjes')!;
 
 describe('definiciones de recursos', () => {
   for (const d of RESOURCES.filter(x => x.columns.length)) {
@@ -69,8 +69,8 @@ describe('consulta en la URL', () => {
     expect(q).toMatchObject({ page: 1, size: 25, sort: 'id', desc: true, filters: {} });
   });
   it('los valores por defecto no ensucian la URL y lo demás va y vuelve', () => {
-    const q = parseQuery(consumos, get({}), TODAY);
-    expect(Object.values(toQueryParams(consumos, q, TODAY)).every(v => v === null)).toBe(true);
+    const q = parseQuery(canjes, get({}), TODAY);
+    expect(Object.values(toQueryParams(canjes, q, TODAY)).every(v => v === null)).toBe(true);
     const other = parseQuery(BENEFICIOS, get({ q: 'spa', 'f.marcaId': '5', pagina: '2', orden: 'titulo' }), TODAY);
     const url = toQueryParams(BENEFICIOS, other, TODAY);
     expect(parseQuery(BENEFICIOS, k => url[k] ?? null, TODAY)).toEqual(other);
@@ -87,7 +87,7 @@ describe('consulta en la URL', () => {
 });
 
 describe('comparar con el periodo anterior', () => {
-  const def = RESOURCES.find(r => r.module === 'reporte-consumos')!;
+  const def = RESOURCES.find(r => r.module === 'reporte-canjes')!;
   it('usa los mismos días justo antes y conserva los demás filtros', () => {
     const q = parseQuery(def, k => (({ 'f.periodo': '2026-12-01~2026-12-10', q: 'latte' }) as Record<string, string>)[k] ?? null, '2026-12-22');
     const p = previousQuery(def, q)!;
@@ -141,8 +141,8 @@ describe('totales de los reportes', () => {
       for (const t of d.totals!) expect(t.op === 'count' || !!t.field, d.module).toBe(true);
       expect(new Set(d.columns.map(c => c.id)).size).toBe(d.columns.length); expect(d.columns.every(Boolean)).toBe(true);
     }
-    const off = applyProgram(consumos, { ...(toyota as unknown as ProgramConfig), recursos: { 'reporte-consumos': { ocultar: ['monto'], etiquetas: { 'total.registros': 'Compras' } } } } as unknown as ProgramConfig);
-    expect(off.totals!.map(t => t.label)).toEqual(['Compras', 'Descuento otorgado', 'Total a pagar']);
+    const off = applyProgram(canjes, { ...(toyota as unknown as ProgramConfig), recursos: { 'reporte-canjes': { ocultar: ['montoCupon'], etiquetas: { 'total.registros': 'Compras' } } } } as unknown as ProgramConfig);
+    expect(off.totals!.map(t => t.label)).toEqual(['Compras', 'Participantes que canjearon']);
   });
 });
 
@@ -153,11 +153,8 @@ describe('dashboard', () => {
       expect(toQueryParams(def, parseQuery(def, k => a.query[k] ?? null, '2026-12-22'), '2026-12-22')).toMatchObject(a.query);
     }
   });
-  it('variación, tasa y día con más visitas en promedio', () => {
+  it('variación y tasa del embudo', () => {
     expect([change(110, 100), change(1, 3), change(5, 0), rate(1, 0)]).toEqual([10, -66.7, null, 0]);
-    // Diciembre 2026 empieza martes: del 1 al 8 hay dos martes y un sábado. 10 visitas en dos martes promedian menos que 8 en un sábado.
-    const rows = Array.from({ length: 7 }, () => [0]); rows[1] = [10]; rows[5] = [8];
-    expect(busiestDay(rows, '2026-12', 8)).toBe('sábado'); expect(busiestDay(rows.map(() => [0]), '2026-12', 8)).toBeNull();
   });
 });
 
@@ -198,6 +195,9 @@ describe('configuración del programa', () => {
   it('las configuraciones incluidas son válidas', () => {
     expect(programConfigErrors(toyota)).toEqual([]);
     expect(programConfigErrors(ejemplo)).toEqual([]);
+    expect(programConfigErrors({ ...ejemplo, reglas: { vinObligatorio: true } })).toEqual(['reglas.vinObligatorio: no puede ser true con el módulo vin desactivado']);
+    const load = (p: unknown) => applyProgram(RESOURCES.find(d => d.module === 'participantes-carga')!, p as ProgramConfig).importer!.columns.find(c => c.key === 'vin');
+    expect(load(toyota)?.required).toBe(true); expect(load({ ...toyota, reglas: { vinObligatorio: false } })?.required).toBe(false); expect(load(ejemplo)).toBeUndefined();
   });
   it('explica qué falta', () => expect(programConfigErrors({}).length).toBeGreaterThan(0));
   it('al apagar un módulo desaparecen sus columnas y campos en los demás', () => {

@@ -44,6 +44,11 @@ zc-data-view > zc-data-table { display: contents; }
 zc-data-view > zc-data-table > * { grid-column: 1 / -1; }
 zc-data-view > zc-data-table > div:first-child { grid-area: 1 / 1; }
 
+/* Espaciado de formularios: 20 px entre campos. La línea que zc-field reserva para su mensaje sale del flujo si está vacía:
+   así no deja su alto ni su separación, y sigue anunciando el error cuando aparece. */
+zc-ubigeo-select { row-gap: 1.25rem; }
+zc-field > p:not(:has(zc-icon, span:not(:empty))) { position: absolute; }
+
 /* Las filas tienen una sola altura: se quita el selector de densidad de la tabla, que no se puede apagar. */
 zc-data-view > zc-data-table > div:first-child > [role="radiogroup"] { display: none; }
 
@@ -58,3 +63,7 @@ zc-data-view > zc-data-table > div:first-child > [role="radiogroup"] { display: 
 .app-prose a { color: var(--info-fg); text-decoration: underline; }
 .app-prose table { width: 100%; border-collapse: collapse; }
 .app-prose :is(th, td) { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+
+/* Pie de un panel con tres botones o más: el primero ocupa su propia fila. En una sola se cortan los textos. */
+div:has(> [zcOverlayFooter] > :nth-child(3)) { flex-wrap: wrap; }
+[zcOverlayFooter] > :first-child:nth-last-child(n + 3) { flex-basis: 100%; }

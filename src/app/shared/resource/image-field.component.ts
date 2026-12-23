@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, forwardRef, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, forwardRef, inject, input, signal, untracked } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { FileUploadComponent, UploadAdded, UploadItem } from '@zonacards/ui/file-upload';
 import { IconComponent } from '@zonacards/ui/icon';
 import { PROGRAM } from '../../core/config/program-config';
 import { RemoteImageComponent } from '../ui/remote-image.component';
-import { ImageSpec, fileFit, ratioOf, specText } from './image-fit';
+import { ImageSpec, fileFit, imageFit, ratioOf, specText, urlSize } from './image-fit';
 import { imageKind } from './image-kind';
 
 let seq = 0;
@@ -27,11 +27,11 @@ let seq = 0;
       </div>
     } @else {
       <div [id]="controlId" tabindex="-1" class="rounded-md" [attr.aria-invalid]="error() ? true : null">
-        <zc-file-upload [label]="'Subir ' + label()" accept=".jpg,.jpeg,.png,.webp" [maxMb]="maxMb" [items]="items()" (itemsChange)="items.set($event)" (added)="pick($event)" />
+        <zc-file-upload [label]="'Subir ' + label()" accept=".jpg,.jpeg,.png,.webp" [maxMb]="maxMb" [hint]="uploadHint()" [items]="items()" (itemsChange)="items.set($event)" (added)="pick($event)" />
       </div>
     }
-    <p [id]="messageId" class="flex items-start gap-1.5 text-caption leading-5" [class]="message() ? 'min-h-5 text-danger' : help() ? 'min-h-5 text-muted' : '-mt-1.5'" aria-live="polite">
-      @if (message()) { <zc-icon name="s:danger-circle" [size]="16" class="mt-0.5 shrink-0" />{{ message() }} } @else if (help()) { {{ help() }} }
+    <p [id]="messageId" class="flex items-start gap-1.5 text-caption leading-5" [class]="message() ? 'min-h-5 text-danger' : src() && help() ? 'min-h-5 text-muted' : '-mt-1.5'" aria-live="polite">
+      @if (message()) { <zc-icon name="s:danger-circle" [size]="16" class="mt-0.5 shrink-0" />{{ message() }} } @else if (src() && help()) { {{ help() }} }
     </p>`,
 })
 export class ImageFieldComponent implements ControlValueAccessor {
@@ -41,6 +41,8 @@ export class ImageFieldComponent implements ControlValueAccessor {
   readonly space = input<ImageSpec>();
   readonly ratio = computed(() => { const s = this.space(); return s ? ratioOf(s) : null; });
   readonly help = computed(() => { const s = this.space(); return [s ? specText(s) : '', this.hint()].filter(Boolean).join(' '); });
+  /** Sin imagen, formato y medida van juntos dentro del área de carga. */
+  readonly uploadHint = computed(() => [`JPG, PNG o WebP de hasta ${this.maxMb} MB.`, this.help()].filter(Boolean).join(' '));
   readonly note = signal('');
   readonly required = input(false);
   readonly error = input<string | null>(null);
@@ -68,6 +70,9 @@ export class ImageFieldComponent implements ControlValueAccessor {
       onCleanup(() => URL.revokeObjectURL(url));
     });
     inject(DestroyRef).onDestroy(() => this.items.set([]));
+    // La medida puede cambiar con otro campo: lo que ya estaba elegido se revisa otra vez.
+    let last: string | undefined;
+    effect(() => { const s = this.space(); const before = last; last = s?.proporcion; if (s && before && before !== s.proporcion) void untracked(() => this.recheck(s)); });
   }
   async pick(added: UploadAdded[]) {
     const file = added[0]?.file;
@@ -78,6 +83,12 @@ export class ImageFieldComponent implements ControlValueAccessor {
     if (fit.problem) { this.rejected.set(fit.problem); return; }
     this.rejected.set(null);
     this.commit(file); this.note.set(fit.note ?? '');
+  }
+  private async recheck(s: ImageSpec) {
+    const v = this.value(); this.rejected.set(null); this.note.set(''); if (!v) return;
+    const size = typeof v === 'string' ? await urlSize(v) : null; const fit = v instanceof File ? await fileFit(s, v) : size ? imageFit(s, size.w, size.h) : {};
+    if (this.value() !== v || this.space() !== s) return;
+    if (fit.problem && v instanceof File) { this.commit(null); this.rejected.set(fit.problem); } else this.note.set(fit.problem ?? fit.note ?? '');
   }
   clear() { this.commit(null); }
   private commit(v: File | null) { this.note.set(''); this.value.set(v); this.onChange(v); this.onTouched(); }

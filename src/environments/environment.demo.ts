@@ -5,6 +5,7 @@ export const environment: Environment = {
   production: false,
   demo: {
     start: async program => (await import('../app/mocks/browser')).startMocks(program),
-    users: async () => (await import('../app/mocks/demo-users')).DEMO_USERS,
+    login: async () => (await import('../app/mocks/demo-login.component')).DemoLoginComponent,
+    microsoft: async () => (await import('../app/mocks/demo-microsoft.component')).DemoMicrosoftComponent,
   },
 };

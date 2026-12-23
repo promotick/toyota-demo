@@ -9,7 +9,7 @@ import { Photo, toSteps } from '../../shared/resource/rich-text';
 import { offerLabel, savings } from './oferta';
 
 /**
- * Cómo verá el participante lo que se está escribiendo: la tarjeta del catálogo y el beneficio abierto, con los textos de la webview.
+ * Cómo verá el participante lo que se está escribiendo: la tarjeta del listado y el beneficio abierto, con los textos de la webview.
  * Imita otra aplicación, siempre clara y con el color del programa: por eso no usa los colores del panel ni cambia con el tema oscuro.
  */
 @Component({
@@ -19,8 +19,8 @@ import { offerLabel, savings } from './oferta';
   template: `
     <zc-drawer title="Vista previa" subtitle="Aproximada, con lo que llevas escrito" [open]="open()" (openChange)="$event ? null : close()">
       <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
-        <section class="grid grid-cols-[minmax(0,1fr)] gap-2" aria-label="En el catálogo">
-          <h3 class="text-body-sm font-medium text-muted">En el catálogo</h3>
+        <section class="grid grid-cols-[minmax(0,1fr)] gap-2" aria-label="En el listado">
+          <h3 class="text-body-sm font-medium text-muted">En el listado</h3>
           <div class="w-60 max-w-full overflow-hidden rounded-lg border border-border bg-[#fff] text-[#1a1a1a]" data-preview="card">
             <div class="relative">
               <app-image class="aspect-[8/5] w-full" [src]="image()" />

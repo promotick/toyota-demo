@@ -1,5 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { BadgeComponent } from '@zonacards/ui/badge';
+import { StatusLook } from './resource.model';
+
+const OFF: StatusLook = { tone: 'neutral', icon: 's:close-circle', text: 'Inactivo' };
+const ON: StatusLook = { tone: 'success', icon: 's:check-circle', text: 'Activo' };
 
 @Component({
   selector: 'app-status',
@@ -9,7 +13,7 @@ import { BadgeComponent } from '@zonacards/ui/badge';
 })
 export class StatusBadgeComponent {
   readonly active = input.required<boolean>();
-  /** Activo, pero oculto por otro registro. */
-  readonly hidden = input(false);
-  readonly look = computed(() => (!this.active() ? { tone: 'neutral', icon: 's:close-circle', text: 'Inactivo' } as const : this.hidden() ? { tone: 'warning', icon: 's:eye-closed', text: 'Oculto' } as const : { tone: 'success', icon: 's:check-circle', text: 'Activo' } as const));
+  /** Está activo, pero hay algo más que decir: «Oculto» o «Invitado». Ver `activeLook`. */
+  readonly as = input<StatusLook | null>(null);
+  readonly look = computed(() => (!this.active() ? OFF : this.as() ?? ON));
 }

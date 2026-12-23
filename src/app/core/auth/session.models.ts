@@ -13,3 +13,6 @@ export interface Session {
   /** Vigencia que queda, en segundos. La renueva cada llamada al servidor. */
   expiraEn: number;
 }
+
+/** Segundos que vale el código y los que faltan para poder pedir otro. */
+export interface CodeSent { venceEn: number; reenvioEn: number }

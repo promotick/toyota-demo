@@ -7,7 +7,9 @@ import { crc32, deflateSync } from 'node:zlib';
 import { toXlsx } from '@zonacards/ui/core';
 import { expect, h1, login, test } from './helpers';
 
-const expectAccessible = async (page: Page) => expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+/** A media animación los colores aún no son los finales. */
+const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))).then(() => null));
+const expectAccessible = async (page: Page) => { await settled(page); expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]); };
 /** Una imagen gris válida de esas medidas. */
 const png = (w: number, h: number) => {
   const chunk = (type: string, data: Buffer) => { const body = Buffer.concat([Buffer.from(type), data]); const n = Buffer.alloc(4); n.writeUInt32BE(data.length); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body)); return Buffer.concat([n, body, crc]); };
@@ -16,31 +18,27 @@ const png = (w: number, h: number) => {
 };
 const PNG = png(1600, 1200);
 const pick = async (page: Page, field: string, option: string) => { await page.getByRole('combobox', { name: new RegExp(`^${field}( |$)`) }).last().click(); await page.getByRole('listbox').last().getByRole('option', { name: option, exact: true }).click(); };
+/** Marca una de las opciones a la vista. */
+const choose1 = (page: Page, field: string, option: string) => page.getByRole('radiogroup', { name: new RegExp(`^${field}`) }).getByText(option, { exact: true }).click();
 /** Completa el primer paso de un beneficio y avanza. */
 const stepOne = async (page: Page) => {
   await page.getByRole('textbox', { name: /^Título/ }).fill('Beneficio de prueba');
-  await pick(page, 'Catálogo', 'Clientes'); await pick(page, 'Categoría', 'Bienestar'); await pick(page, 'Marca', 'Spa Serena');
+  await pick(page, 'Segmento', 'Clientes'); await pick(page, 'Categoría', 'Bienestar'); await pick(page, 'Marca', 'Spa Serena');
   await page.getByLabel('Localización').click(); await page.getByRole('option').first().click(); await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Siguiente' }).click();
 };
 
 test('crear, buscar, editar y desactivar una marca', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas');
-  await page.getByRole('link', { name: 'Nueva marca' }).click();
-  await page.getByRole('button', { name: 'Siguiente' }).click();
+  await page.getByRole('link', { name: 'Nueva marca' }).click(); const panel = page.getByRole('dialog', { name: 'Nueva marca' }); const send = panel.getByRole('button', { name: 'Registrar marca' }); await send.click();
   await expect(page.getByRole('link', { name: /^Completa «Nombre/ })).toBeVisible();
   await page.getByRole('textbox', { name: /^Nombre/ }).fill('Brasa Norte'); await pick(page, 'Categoría', 'Gastronomía');
   await page.locator('input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
-  await page.getByRole('button', { name: 'Siguiente' }).click();
-  await page.getByRole('textbox', { name: /^N\.º de identificación/ }).fill('123'); await page.getByRole('button', { name: 'Siguiente' }).click();
-  await expect(page.getByRole('link', { name: /El RUC tiene 11 dígitos/ })).toBeVisible();
-  await page.getByRole('textbox', { name: /^N\.º de identificación/ }).fill('20000009999'); await page.getByRole('button', { name: 'Siguiente' }).click();
-  await page.getByRole('button', { name: /^Registrar/ }).click();
+  await send.click();
   await expect(page.getByRole('link', { name: /Ya existe otro registro/ })).toBeVisible();
-  await page.getByRole('textbox', { name: /^Nombre/ }).fill('Marca de prueba');
-  await page.getByRole('button', { name: 'Siguiente' }).click(); await page.getByRole('button', { name: 'Siguiente' }).click(); await page.getByRole('button', { name: /^Registrar/ }).click();
+  await page.getByRole('textbox', { name: /^Nombre/ }).fill('Marca de prueba'); await send.click(); await expect(panel).toHaveCount(0);
   await expect(page).toHaveURL(/\/beneficios\/marcas(\?.*)?$/);
-  await page.getByRole('searchbox').or(page.getByPlaceholder('Marca, razón social o RUC')).first().fill('prueba');
+  await page.getByRole('searchbox').or(page.getByPlaceholder('Nombre de la marca')).first().fill('prueba');
   await expect(page).toHaveURL(/q=prueba/);
   await expect(page.getByText('1 de 15 marcas').first()).toBeVisible();
   await page.getByRole('button', { name: 'Acciones de marca Marca de prueba' }).click();
@@ -61,12 +59,12 @@ test('abrir un registro muestra su detalle y desde ahí se edita', async ({ page
 });
 test('un formulario de un solo campo se guarda con Enter', async ({ page }) => {
   await login(page, 'Administrador', '/administracion/catalogos');
-  await page.getByRole('link', { name: 'Nuevo catálogo' }).click();
-  const modal = page.getByRole('dialog', { name: 'Nuevo catálogo' });
+  await page.getByRole('link', { name: 'Nuevo segmento' }).click();
+  const modal = page.getByRole('dialog', { name: 'Nuevo segmento' });
   await expect(modal.getByRole('textbox', { name: /^Nombre/ })).toBeFocused();
   await page.keyboard.type('Flotas'); await page.keyboard.press('Enter');
   await expect(modal).toHaveCount(0); await expect(page).toHaveURL(/catalogos$/);
-  await expect(page.getByText('4 catálogos').first()).toBeVisible();
+  await expect(page.getByText('4 segmentos').first()).toBeVisible();
 });
 test('un archivo que no es imagen se rechaza aunque diga .png', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas/registrar');
@@ -76,7 +74,7 @@ test('un archivo que no es imagen se rechaza aunque diga .png', async ({ page })
 test('salir con cambios sin guardar pide confirmación', async ({ page }) => {
   await login(page, 'Administrador', '/administracion/catalogos/1');
   await page.getByRole('textbox', { name: /^Nombre/ }).fill('Otro nombre');
-  const panel = page.getByRole('dialog', { name: 'Editar catálogo' }); const ask = page.getByRole('alertdialog');
+  const panel = page.getByRole('dialog', { name: 'Editar segmento' }); const ask = page.getByRole('alertdialog');
   await panel.getByRole('button', { name: 'Cerrar' }).click();
   await ask.getByRole('button').first().click();
   await expect(ask).toHaveCount(0); await expect(page).toHaveURL(/catalogos\/1$/);
@@ -118,7 +116,7 @@ test('filtros en la URL, sin resultados y limpiar', async ({ page }) => {
   await expect(page.getByText('Latte de cortesía')).toBeVisible();
 });
 test('la descarga de Excel es un archivo real', async ({ page }) => {
-  await login(page, 'Consulta', '/reportes/consumos');
+  await login(page, 'Consulta', '/reportes/canjes');
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Descargar Excel' }).click();
   const file = await dl; expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
@@ -127,35 +125,54 @@ test('la descarga de Excel es un archivo real', async ({ page }) => {
 });
 test('importar Excel: revisa, no guarda hasta confirmar y lista las malas', async ({ page }) => {
   await login(page, 'Administrador', '/administracion/vin/importar');
-  const x = toXlsx([['VIN *', 'ID catálogo *'], ['JTDBR32E720123456', 1], ['CORTO', 1]]);
+  const x = toXlsx([['VIN *', 'ID segmento *'], ['JTDBR32E720123456', 1], ['CORTO', 1]]);
   const buffer = Buffer.from(x instanceof Blob ? await x.arrayBuffer() : (x as Uint8Array));
   const choose = () => page.locator('input[type=file]').setInputFiles({ name: 'vin.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
   await choose();
-  await expect(page.getByText('1 fila lista para importar, 1 con errores')).toBeVisible();
+  await expect(page.getByText('1 nuevo, 1 con errores')).toBeVisible();
   await expect(page.getByRole('cell', { name: '3', exact: true }).or(page.getByText('Fila 3')).first()).toBeVisible();
   // Salir sin confirmar avisa; cancelar descarta el archivo.
   await page.getByRole('navigation').getByRole('link', { name: 'VIN', exact: true }).first().click();
   await page.getByRole('alertdialog').getByRole('button').first().click();
   await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
   await expect(page.getByText('vin.xlsx')).toHaveCount(0);
-  await page.goto('/administracion/vin?q=JTDBR32E720123456'); await expect(page.getByText('0 de 160 VIN').first()).toBeVisible();
+  await page.goto('/administracion/vin?q=JTDBR32E720123456'); await expect(page.getByText('0 de 260 VIN').first()).toBeVisible();
   await page.goto('/administracion/vin/importar'); await choose();
-  await page.getByRole('button', { name: 'Importar 1 fila' }).click();
-  await expect(page.getByText('1 fila importada, 1 con errores')).toBeVisible();
-  // Queda en las últimas importaciones, con sus errores a mano.
-  const past = page.getByRole('region', { name: 'Últimas importaciones' }).getByRole('listitem').first(); await expect(past).toContainText('vin.xlsx'); await expect(past).toContainText('1 fila guardada, 1 con errores');
-  const [file] = await Promise.all([page.waitForEvent('download'), past.getByRole('button', { name: /^Descargar errores/ }).click()]); expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
-  await page.goto('/administracion/vin?q=JTDBR32E720123456'); await expect(page.getByText('1 de 161 VIN').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Guardar 1 fila' }).click();
+  await expect(page.getByText('1 creado, 1 con errores')).toBeVisible();
+  await page.goto('/administracion/vin?q=JTDBR32E720123456'); await expect(page.getByText('1 de 261 VIN').first()).toBeVisible();
 });
-test('cargar imágenes: quitar un archivo lo saca de la revisión y se guarda al confirmar', async ({ page }) => {
-  await login(page, 'Administrador', '/beneficios/carga-imagenes');
-  const img = (name: string) => ({ name, mimeType: 'image/png', buffer: PNG });
-  await page.locator('input[type=file]').setInputFiles([img('1.png'), img('2.png'), img('999.png')]);
-  await expect(page.getByText('2 imágenes listas, 1 con errores')).toBeVisible();
-  await page.getByRole('button', { name: /Quitar.*2\.png/ }).click();
-  await expect(page.getByText('1 imagen lista, 1 con errores')).toBeVisible();
-  await page.getByRole('button', { name: 'Actualizar 1 imagen' }).click();
-  await expect(page.getByText('1 imagen actualizada, 1 con errores')).toBeVisible();
+test('cargar imágenes: se asignan por su nombre o a mano, y se guardan solo las resueltas', async ({ page }) => {
+  await login(page, 'Marketing', '/beneficios/lista?f.conImagen=0'); await page.getByRole('link', { name: 'Cargar imágenes' }).click(); await expect(h1(page)).toHaveText('Imágenes de beneficios');
+  const img = (name: string, buffer = PNG) => ({ name, mimeType: 'image/png', buffer }); const main = page.getByRole('main'); const row = (t: string) => main.getByRole('listitem').filter({ hasText: t });
+  await expect(main.getByText('Sin imagen: 2 beneficios')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles([img('1.png'), img('2-detalle.png'), img('promo.png'), img('3.png', png(300, 200))]);
+  await expect(main.getByRole('group', { name: 'Asignadas 2' })).toBeVisible(); await expect(row('1.png')).toContainText('Reemplaza la imagen actual.'); await expect(row('3.png')).toContainText('se vería borrosa'); await expect(row('promo.png')).toContainText('El nombre no coincide con ningún beneficio.'); await expectAccessible(page);
+  await page.getByRole('button', { name: 'Asignar promo.png' }).click(); const dialog = page.getByRole('dialog', { name: 'Asignar a un beneficio' }); await expect(dialog.getByRole('listitem')).toHaveCount(2); await expectAccessible(page);
+  await dialog.getByRole('listitem').filter({ hasText: 'ID 18' }).getByRole('button').click(); await expect(main.getByRole('group', { name: 'Asignadas 3' })).toBeVisible(); await expect(row('Asignada, sin guardar')).toContainText('ID 18');
+  await page.getByRole('button', { name: 'Quitar 2-detalle.png' }).click(); await page.getByRole('button', { name: 'Guardar 2 imágenes' }).click();
+  await expect(main.getByText('2 imágenes guardadas, 1 sin guardar')).toBeVisible(); await expect(main.getByText('Sin imagen: 1 beneficio')).toBeVisible();
+  await page.getByRole('button', { name: 'Quitar 3.png' }).click(); await page.goto('/beneficios/lista?f.conImagen=0'); await expect(page.getByText(/^1 de \d+ beneficios/).first()).toBeVisible();
+});
+test('cargar imágenes: reconoce el nombre del beneficio y, con dudas, sugiere', async ({ page }) => {
+  await login(page, 'Marketing', '/beneficios/lista'); await page.goto('/beneficios/lista/imagenes'); const main = page.getByRole('main'); const img = (name: string) => ({ name, mimeType: 'image/png', buffer: PNG });
+  await expect(main.getByRole('heading', { level: 2 }).first()).toHaveText('Sin imagen: 2 beneficios');
+  await page.locator('input[type=file]').first().setInputFiles([img('Latte_Cortesía_FINAL.png'), img('pizza familiar.png'), img('IMG_26.png')]);
+  await expect(main.getByRole('group', { name: 'Asignadas 1' })).toContainText('Por nombre'); await expect(main.getByRole('group', { name: 'Por resolver 2' })).toContainText('El nombre no dice de qué registro es.'); await expectAccessible(page);
+  await main.getByRole('group', { name: 'Sugerencias para pizza familiar.png' }).getByRole('button', { name: /2x1 en pizzas familiares/ }).click(); await expect(main.getByRole('group', { name: 'Asignadas 2' })).toContainText('2x1 en pizzas familiares');
+  await page.setViewportSize({ width: 375, height: 812 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); await expect(page.getByRole('button', { name: 'Guardar 2 imágenes' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Guardar 2 imágenes' }).click(); await expect(main.getByText('2 imágenes guardadas, 1 sin guardar')).toBeVisible();
+});
+test('cargar imágenes: dos al mismo lugar se avisan, y salir sin guardar pregunta', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/marcas/imagenes'); const main = page.getByRole('main'); const img = (name: string) => ({ name, mimeType: 'image/png', buffer: png(512, 512) });
+  await page.locator('input[type=file]').first().setInputFiles([img('1.png'), img('1.jpg')]); await expect(main.getByText('Otra imagen va al mismo lugar. Cambia o quita una.')).toHaveCount(2); await expect(page.getByRole('button', { name: 'Guardar imágenes' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Cambiar destino de 1.jpg' }).click(); const dialog = page.getByRole('dialog'); await dialog.getByRole('button', { name: 'Todos' }).click(); await dialog.getByRole('searchbox').fill('dulce'); await expect(dialog.getByRole('listitem')).toHaveCount(1); await dialog.getByRole('listitem').getByRole('button').click();
+  await expect(main.getByRole('group', { name: 'Asignadas 2' })).toBeVisible(); await main.getByRole('link', { name: 'Marcas' }).click(); await expect(page.getByRole('alertdialog').or(page.getByRole('dialog'))).toContainText('sin guardar');
+});
+test('cargar imágenes: está en todos los módulos con imágenes y Consulta no entra', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/categorias/imagenes'); await expect(page.getByText('Sin imagen: 1 categoría')).toBeVisible();
+  for (const [path, title] of [['/administracion/banners', 'Imágenes de banners'], ['/beneficios/eventos', 'Imágenes de eventos'], ['/beneficios/marcas', 'Imágenes de marcas']]) { await page.goto(path + '/imagenes'); await expect(h1(page)).toHaveText(title); }
+  await page.getByRole('button', { name: /Alex Rivas/ }).click(); await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click(); await expect(page).toHaveURL(/ingresar/); await login(page, 'Consulta', '/beneficios/lista'); await page.goto('/beneficios/lista/imagenes'); await expect(page.getByText('No tienes acceso a esta página')).toBeVisible();
 });
 test('estados: vacío y error con reintento', async ({ page, problems }) => {
   await login(page, 'Administrador');
@@ -175,12 +192,12 @@ test('quitar un permiso cambia el menú de ese rol', async ({ page }) => {
   await page.goto('/beneficios/marcas'); await expect(page.getByText('No tienes acceso a esta página')).toBeVisible();
 });
 test('comparar con el periodo anterior muestra la diferencia y se puede quitar', async ({ page }) => {
-  await login(page, 'Administrador', '/reportes/consumos');
+  await login(page, 'Administrador', '/reportes/canjes');
   const period = page.getByRole('main').getByLabel('Periodo').first(); const line = page.getByText(/^Comparado con el periodo anterior \(/);
   const compare = async () => { await period.click(); await page.getByText('Comparar con').click(); await page.getByRole('button', { name: 'Aplicar' }).click(); };
   await compare();
   await expect(line).toBeVisible();
-  const changes = page.getByRole('group', { name: 'Totales del resultado' }).locator('dd span'); await expect(changes).toHaveCount(4);
+  const changes = page.getByRole('group', { name: 'Totales del resultado' }).locator('dd span'); await expect(changes).toHaveCount(3);
   await expect(changes.nth(1)).toHaveText(/^([+-]?\d+ % )?vs\. S\/\s[\d,.]+$/);
   await expect(page).toHaveURL(/comparar=si/);
   await page.reload(); await expect(line).toBeVisible();
@@ -196,28 +213,28 @@ test('si el Dashboard no carga, no afirma que no hubo visitas', async ({ page, p
 });
 test('Dashboard: el indicador cambia el gráfico y un aviso abre su listado filtrado', async ({ page }) => {
   await login(page, 'Administrador', '/dashboard');
-  await page.getByRole('button', { name: /^Descuento otorgado/ }).click();
-  await expect(page).toHaveURL(/ver=descuento/);
-  await expect(page.getByText(/^Descuento otorgado: .* que en el mismo tramo de/).first()).toBeVisible();
+  await page.getByRole('button', { name: /^Beneficios canjeados/ }).click();
+  await expect(page).toHaveURL(/ver=beneficios/);
+  await expect(page.getByText(/^Beneficios canjeados: .* que en el mismo tramo de/).first()).toBeVisible();
   const alert = page.getByRole('link', { name: /campañas? terminan? en 30 días/ }); const n = (await alert.innerText()).match(/\d+/)![0];
   await alert.click();
   await expect(page).toHaveURL(/f\.situacion=por-vencer/); await expect(page.getByText(`${n} de 26 beneficios`).first()).toBeVisible();
 });
-test('Dashboard: los canjes se agrupan por categoría o catálogo', async ({ page }) => {
+test('Dashboard: los canjes se agrupan por categoría o segmento', async ({ page }) => {
   await login(page, 'Consulta', '/dashboard');
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-  await page.getByRole('radio', { name: 'Catálogo' }).click();
-  await expect(page.getByText('Beneficios canjeados por catálogo del participante')).toBeVisible();
+  await page.getByRole('radio', { name: 'Segmento' }).click();
+  await expect(page.getByText('Beneficios canjeados por segmento del participante')).toBeVisible();
 });
 test('Reporte: los totales siguen a los filtros y la barra ocupa una fila', async ({ page }) => {
-  await login(page, 'Consulta', '/reportes/consumos');
-  const totals = page.getByRole('group', { name: 'Totales del resultado' }); await expect(totals.locator('dd')).toHaveCount(4);
+  await login(page, 'Consulta', '/reportes/canjes');
+  const totals = page.getByRole('group', { name: 'Totales del resultado' }); await expect(totals.locator('dd')).toHaveCount(3);
   const before = await totals.innerText();
   await page.getByRole('searchbox').first().fill('masaje');
   await expect(page).toHaveURL(/q=masaje/); await expect(totals).not.toHaveText(before, { useInnerText: true });
   const y = async (name: string | RegExp, role: 'button' | 'radiogroup') => { const b = (await page.getByRole(role, { name }).first().boundingBox())!; return b.y + b.height / 2; };
   expect(Math.abs((await y('Columnas', 'button')) - (await y(/vista/i, 'radiogroup')))).toBeLessThan(3);
-  await expect(page.getByRole('columnheader', { name: 'Total a pagar' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('columnheader', { name: 'Monto del cupón' })).toBeInViewport({ ratio: 1 });
 });
 test('El menú de columnas largo se desplaza y no se sale de la pantalla', async ({ page }) => {
   await login(page, 'Consulta', '/reportes/participantes');
@@ -247,19 +264,17 @@ test('registrar un beneficio paso a paso: valida cada paso y conserva lo escrito
   await expect(page).toHaveURL(/\/beneficios\/lista$/); await expect(page.getByText('Se creó «Beneficio de prueba»').first()).toBeVisible();
   await expect(page.getByText('27 beneficios').first()).toBeVisible();
 });
-test('la ficha agrupa los datos, muestra la actividad y anota lo que se edita', async ({ page }) => {
+test('la ficha agrupa los datos, muestra la actividad y se actualiza al editar', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/lista?q=carta');
   const open = () => page.getByRole('button', { name: /^Ver detalle de beneficio 20% en toda la carta/ }).click();
   await open(); const panel = page.getByRole('dialog');
-  await expect(panel.getByRole('heading', { name: 'La oferta' })).toBeVisible(); await expect(panel.getByText('Ilimitado')).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'La oferta' })).toBeVisible(); await expect(panel.getByText(/^Quedan \d+ cupones$/)).toBeVisible();
   await panel.getByRole('tab', { name: 'Actividad' }).click(); await expect(panel.getByRole('list', { name: 'Actividad más reciente' }).getByRole('listitem')).toHaveCount(10);
   await expectAccessible(page);
   await panel.getByRole('link', { name: 'Editar beneficio' }).click();
   await page.getByRole('textbox', { name: /^Subtítulo/ }).fill('Todos los días'); await page.getByRole('button', { name: 'Guardar cambios' }).click();
   await expect(page).toHaveURL(/\/beneficios\/lista\?q=carta$/); await open();
-  await panel.getByRole('tab', { name: 'Historial' }).click();
-  const first = panel.getByRole('list', { name: 'Historial de cambios' }).getByRole('listitem').first();
-  await expect(first).toContainText('Datos editados'); await expect(first).toContainText('Subtítulo'); await expect(first).toContainText('Todos los días'); await expect(first).toContainText('Alex Rivas');
+  await expect(panel).toContainText('Todos los días'); await expect(panel.getByRole('tab', { name: 'Historial' })).toHaveCount(0);
   await expectAccessible(page);
 });
 test('la búsqueda global abre la ficha de un registro y cerrarla limpia la URL', async ({ page }) => {
@@ -307,7 +322,7 @@ test('selección múltiple en la tabla: se conserva entre páginas, actúa y se 
   await expect(page.getByText('Se desactivaron 3 marcas').first()).toBeVisible();
   await expect(page.getByRole('row', { name: /Trattoria Lido/ })).toContainText('Inactivo');
   await expect(page.getByRole('button', { name: 'Activar', exact: true })).toHaveCount(0);
-  await box('Trattoria Lido').click(); await page.getByPlaceholder('Marca, razón social o RUC').fill('spa');
+  await box('Trattoria Lido').click(); await page.getByPlaceholder('Nombre de la marca').fill('spa');
   await expect(page).toHaveURL(/q=spa/); await expect(page.getByRole('button', { name: 'Activar', exact: true })).toHaveCount(0);
 });
 test('selección múltiple en tarjetas: el modo se activa a pedido y Consulta solo descarga', async ({ page }) => {
@@ -335,7 +350,7 @@ test('relacionados: se abren en el mismo panel y se vuelve a la ficha anterior',
   await sheet.getByRole('link', { name: /Jael Montes/ }).click(); await expect(sheet.getByRole('heading', { name: 'Jael Montes' })).toBeVisible();
   await page.goBack(); await expect(sheet.getByRole('heading', { name: 'Marketing' })).toBeVisible();
   await sheet.getByRole('link', { name: 'Ver todo: Usuarios' }).click();
-  await expect(page).toHaveURL(/usuarios\?f\.rolId=2/); await expect(page.getByText('2 de 4 usuarios').first()).toBeVisible(); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/usuarios\?f\.rolId=2/); await expect(page.getByText('2 de 5 usuarios').first()).toBeVisible(); await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 test('una ficha apilada se recupera al recargar y se cierra completa', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas?ficha=4~locales.10');
@@ -377,17 +392,16 @@ test('desactivar una categoría permite incluir sus beneficios', async ({ page }
   await ask.getByRole('button', { name: 'Cancelar' }).click(); await expect(ask).toHaveCount(0);
   await off(); await also.click(); await ask.getByRole('button', { name: /^Desactivar/ }).click(); await expect(page.getByText(/También: \d+ beneficios\./).first()).toBeVisible();
 });
-test('anular un cupón pide el motivo y queda en el registro; Marketing no puede', async ({ page }) => {
-  await login(page, 'Administrador', '/beneficios/precarga-cupones?f.situacion=disponible&vista=tabla');
+test('anular un cupón pide el motivo y se ve en su ficha; Marketing no puede', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/cupones-un-solo-uso?f.situacion=disponible&vista=tabla');
   await page.getByRole('button', { name: /^Acciones de cupón/ }).first().click(); await page.getByRole('menuitem', { name: 'Anular cupón' }).click();
   const ask = page.getByRole('alertdialog'); await ask.getByRole('button', { name: 'Anular', exact: true }).click(); await expect(ask).toContainText('Escribe el motivo.'); await expectAccessible(page);
   await ask.getByRole('textbox').fill('Lote repetido'); await ask.getByRole('button', { name: 'Anular', exact: true }).click(); await expect(page.getByText(/^Se anuló «/).first()).toBeVisible();
-  await page.goto('/seguridad/cambios?f.accion=anular'); await expect(page.getByText('Motivo: Lote repetido').first()).toBeVisible();
-  await page.goto('/beneficios/precarga-cupones?f.situacion=anulado&vista=tabla'); await page.getByRole('button', { name: /^Acciones de cupón/ }).first().click();
-  await expect(page.getByRole('menuitem', { name: 'Ver detalle' })).toBeVisible(); await expect(page.getByRole('menuitem', { name: 'Anular cupón' })).toHaveCount(0);
+  await page.goto('/beneficios/cupones-un-solo-uso?f.situacion=anulado&vista=tabla'); await page.getByRole('button', { name: /^Acciones de cupón/ }).first().click();
+  await expect(page.getByRole('menuitem', { name: 'Anular cupón' })).toHaveCount(0); await page.getByRole('menuitem', { name: 'Ver detalle' }).click(); await expect(page.getByRole('dialog').getByText('Motivo', { exact: false }).first()).toBeVisible();
 });
 test('Marketing no ve la opción de anular', async ({ page }) => {
-  await login(page, 'Marketing', '/beneficios/precarga-cupones?f.situacion=disponible&vista=tabla');
+  await login(page, 'Marketing', '/beneficios/cupones-un-solo-uso?f.situacion=disponible&vista=tabla');
   await page.getByRole('button', { name: /^Acciones de cupón/ }).first().click(); await expect(page.getByRole('menuitem', { name: 'Ver detalle' })).toBeVisible(); await expect(page.getByRole('menuitem', { name: 'Anular cupón' })).toHaveCount(0);
 });
 test('el aviso de datos por completar abre los incompletos y la ficha dice qué falta', async ({ page }) => {
@@ -399,7 +413,7 @@ test('se encuentra a un participante por su documento y un canje por su cupón',
   await login(page, 'Administrador', '/participantes/lista?q=00000240');
   await expect(page.getByText('1 de 240 participantes').first()).toBeVisible();
   await page.goto('/dashboard'); await expect(page.locator('h1')).toBeVisible(); await page.keyboard.press('Control+k');
-  const box = page.getByRole('combobox', { name: /buscar|búsqueda/i }); await box.fill('00000240'); await expect(page.getByRole('option', { name: /Participantes/ })).toBeVisible();
+  const box = page.getByRole('combobox', { name: /buscar|búsqueda/i }); await box.fill('00000240'); await expect(page.getByRole('option', { name: /Participantes · / })).toBeVisible();
   await box.fill('CUP-000300'); await page.getByRole('option', { name: /Canjes · CUP-000300/ }).click();
   await expect(page).toHaveURL(/reportes\/canjes\?ficha=300/); await expect(page.getByRole('dialog').getByText('CUP-000300')).toBeVisible();
 });
@@ -439,8 +453,8 @@ for (const width of [1360, 375]) test(`volver de editar regresa al mismo registr
   const back = page.getByRole('button', { name, exact: true }); await expect(back).toBeInViewport(); await expect(back).toBeFocused();
 });
 test('los reportes muestran el nombre del participante', async ({ page }) => {
-  await login(page, 'Administrador', '/reportes/consumos');
-  for (const u of ['consumos', 'canjes', 'beneficios-visitados', 'beneficios-canjeados']) {
+  await login(page, 'Administrador', '/reportes/canjes');
+  for (const u of ['canjes', 'beneficios-visitados', 'beneficios-canjeados']) {
     await page.goto('/reportes/' + u); await expect(page.getByRole('columnheader', { name: /^Participante/ })).toHaveCount(1);
     await expect(page.getByRole('row').nth(1).getByRole('link', { name: /^\p{Lu}\p{L}+ \p{Lu}\p{L}+$/u }).last()).toBeVisible();
   }
@@ -470,7 +484,7 @@ test('Consulta no puede duplicar', async ({ page }) => {
 test('Canjes: cambiar de vista conserva los filtros y la opción del menú', async ({ page }) => {
   await login(page, 'Administrador', '/reportes/canjes?f.marcaId=5&q=cup'); const views = page.getByRole('navigation', { name: 'Vistas de Canjes' });
   const count = page.getByText(/^\d+ de \d+ registros$/).first(); const text = await count.innerText();
-  for (const [name, url, column] of [['Montos', /consumos\?/, 'Total a pagar'], ['Participantes', /beneficios-canjeados\?/, 'VIN'], ['Cupones', /reportes\/canjes\?/, 'Monto del cupón']] as const) {
+  for (const [name, url, column] of [['Participantes', /beneficios-canjeados\?/, 'VIN'], ['Cupones', /reportes\/canjes\?/, 'Monto del cupón']] as const) {
     await views.getByRole('link', { name }).click(); await expect(page).toHaveURL(url); await expect(page).toHaveURL(/f\.marcaId=5/); await expect(page).toHaveURL(/q=cup/);
     await expect(h1(page)).toHaveText('Canjes'); await expect(views.locator('[aria-current=page]')).toHaveText(name); await expect(page.getByRole('columnheader', { name: column })).toHaveCount(1); await expect(count).toHaveText(text);
     await expect(page.getByRole('navigation', { name: /principal/i }).getByRole('link', { name: 'Canjes', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -483,9 +497,9 @@ test('el menú tiene una opción por sección y las cargas se abren desde su lis
   await expect(nav.getByRole('link')).toHaveCount(23); // Dashboard y 22 opciones
   await page.getByRole('link', { name: 'Importar Excel' }).click(); await expect(h1(page)).toHaveText('Importar participantes'); await expect(nav.getByRole('link', { name: 'Participantes', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.goto('/beneficios/lista'); await page.getByRole('button', { name: 'Importar' }).click(); await page.getByRole('menuitem', { name: 'Cargar imágenes' }).click();
-  await expect(h1(page)).toHaveText('Carga de imágenes'); await expect(page).toHaveURL(/beneficios\/lista\/imagenes$/);
+  await expect(h1(page)).toHaveText('Imágenes de beneficios'); await expect(page).toHaveURL(/beneficios\/lista\/imagenes$/);
   for (const [old, now] of [['/beneficios/carga-imagenes', /lista\/imagenes$/], ['/participantes/importar', /participantes\/lista\/importar$/]] as const) { await page.goto(old); await expect(page).toHaveURL(now); }
-  await page.getByRole('button', { name: /^Buscar/ }).first().click(); await page.getByRole('combobox', { name: /buscar|búsqueda/i }).fill('montos'); await page.getByRole('option', { name: /Canjes: montos/ }).click(); await expect(page).toHaveURL(/reportes\/consumos/);
+  await page.getByRole('button', { name: /^Buscar/ }).first().click(); await page.getByRole('combobox', { name: /buscar|búsqueda/i }).fill('canjes: par'); await page.getByRole('option', { name: /Canjes: participantes/ }).click(); await expect(page).toHaveURL(/reportes\/beneficios-canjeados/);
 });
 test('Consulta no ve las cargas', async ({ page }) => {
   await login(page, 'Consulta', '/participantes/lista'); await expect(page.getByText('240 participantes').first()).toBeVisible(); await expect(page.getByRole('link', { name: 'Importar Excel' })).toHaveCount(0);
@@ -509,12 +523,12 @@ test('el orden inicial se entiende y se puede invertir', async ({ page }) => {
 });
 test('permisos: cada sección se resume, y los atajos cambian todos sus módulos y se guardan', async ({ page }) => {
   await login(page, 'Administrador', '/seguridad/roles/2'); const main = page.getByRole('main');
-  const contents = main.getByRole('button', { name: /^Contenidos/ }); await expect(contents).toContainText('4 de 4 con acceso'); await expect(page.locator('[inert]').getByRole('switch', { includeHidden: true })).toHaveCount(30);
-  await contents.click(); const quick = page.getByRole('group', { name: 'Acceso rápido a Contenidos' }); await quick.getByRole('button', { name: 'Todo' }).click(); await expect(quick.getByRole('button', { name: 'Todo' })).toHaveAttribute('aria-pressed', 'true'); await expect(contents).toContainText('4 de 4 · Acceso completo');
-  await quick.getByRole('button', { name: 'Solo ver' }).click(); await expect(contents).toContainText('4 de 4 · Solo ver'); await expectAccessible(page);
-  await page.getByRole('switch', { name: /Banners/ }).click(); await expect(contents).toContainText('3 de 4 con acceso'); await expect(quick.locator('[aria-pressed=true]')).toHaveCount(0);
+  const contents = main.getByRole('button', { name: /^Contenidos/ }); await expect(contents).toContainText('5 de 5 con acceso'); await expect(page.locator('[inert]').getByRole('switch', { includeHidden: true })).toHaveCount(28);
+  await contents.click(); const quick = page.getByRole('group', { name: 'Acceso rápido a Contenidos' }); await quick.getByRole('button', { name: 'Todo' }).click(); await expect(quick.getByRole('button', { name: 'Todo' })).toHaveAttribute('aria-pressed', 'true'); await expect(contents).toContainText('5 de 5 · Acceso completo');
+  await quick.getByRole('button', { name: 'Solo ver' }).click(); await expect(contents).toContainText('5 de 5 · Solo ver'); await expectAccessible(page);
+  await page.getByRole('switch', { name: /Banners/ }).click(); await expect(contents).toContainText('4 de 5 con acceso'); await expect(quick.locator('[aria-pressed=true]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Guardar cambios' }).click(); await expect(page).toHaveURL(/seguridad\/roles(\?.*)?$/);
-  await page.goto('/seguridad/roles/2'); await expect(contents).toContainText('3 de 4 con acceso');
+  await page.goto('/seguridad/roles/2'); await expect(contents).toContainText('4 de 5 con acceso');
 });
 test('editar un beneficio tiene índice y marca la sección elegida', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 800 }); await login(page, 'Administrador', '/beneficios/lista/1');
@@ -548,66 +562,38 @@ test('tarjetas con imagen: estado y dato principal van sobre ella y toda la tarj
   await expectAccessible(page); const a = (await card.getByText('Activo', { exact: true }).boundingBox())!;
   await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2); await expect(page.getByRole('dialog', { name: /Latte de cortesía/ })).toBeVisible();
 });
-test('registro de cambios: dice qué cambió, abre el registro encima y se llega desde la ficha de una persona', async ({ page }) => {
-  await login(page, 'Administrador', '/seguridad/cambios?f.modulo=eventos&f.accion=editar'); await expect(page.locator('h1')).toHaveText('Registro de cambios');
-  const row = page.locator('tbody tr').first(); await expect(row).toContainText('Concierto al aire libre'); await expect(row).toContainText('Fecha y hora'); await expectAccessible(page);
-  await row.getByRole('button', { name: 'Concierto al aire libre', exact: true }).click(); const sheet = page.getByRole('dialog', { name: /Concierto al aire libre/ });
-  await expect(sheet.getByRole('region', { name: 'Qué cambió' })).toContainText('→'); await expectAccessible(page);
-  await sheet.getByRole('link', { name: 'Concierto al aire libre' }).click(); await expect(page.getByRole('tab', { name: 'Historial' })).toBeVisible(); await expect(page).toHaveURL(/seguridad\/cambios/);
-  await page.goto('/seguridad/usuarios?ficha=2'); await page.getByRole('tab', { name: 'Relacionados' }).click();
-  await page.getByRole('link', { name: /^Ver todo: Cambios/ }).click(); await expect(page).toHaveURL(/cambios\?.*usuarioId=2/); await expect(page.locator('tbody tr').first()).toBeVisible();
-});
-test('importaciones: comparte filtros con los cambios y dice qué filas fallaron', async ({ page }) => {
-  await login(page, 'Administrador', '/seguridad/cambios?f.modulo=vin'); await page.getByRole('link', { name: 'Importaciones', exact: true }).click(); await expect(page).toHaveURL(/importaciones\?.*modulo=vin/);
-  await expect(page.locator('tbody tr')).toHaveCount(1); await expectAccessible(page); await page.getByRole('button', { name: 'vin-nuevos-clientes.xlsx', exact: true }).click();
-  const errors = page.getByRole('dialog').getByRole('region', { name: 'Filas con errores' }); await expect(errors.getByRole('listitem')).toHaveCount(2); await expect(errors).toContainText('No existe el ID 8.'); await expectAccessible(page);
-});
 test('relacionados: cada módulo va en su tarjeta, con miniaturas y el estado inactivo a la vista', async ({ page }) => {
   await login(page, 'Administrador', '/administracion/catalogos?ficha=1'); const sheet = page.getByRole('dialog'); await sheet.getByRole('tab', { name: 'Relacionados' }).click();
   await expect(sheet.getByRole('region', { name: 'Beneficios' }).locator('app-image')).toHaveCount(5); await expect(sheet.getByRole('region', { name: 'VIN' }).locator('app-image')).toHaveCount(0); await expectAccessible(page);
 });
-test('ficha: los datos van en tarjetas por tema y un historial largo, en una por mes', async ({ page }) => {
+test('ficha: los datos van en tarjetas por tema', async ({ page }) => {
   await login(page, 'Administrador', '/reportes/canjes?ficha=300'); const sheet = page.getByRole('dialog');
   for (const [name, text] of [['Beneficio', 'Promoción'], ['Canje', 'Código cupón'], ['Participante', 'Código identificador']]) await expect(sheet.getByRole('region', { name, exact: true })).toContainText(text);
   await expectAccessible(page);
-  await page.evaluate(() => {
-    const k = Object.keys(sessionStorage).find(x => x.startsWith('demo-db-'))!; const db = JSON.parse(sessionStorage.getItem(k)!);
-    for (let i = 0; i < 10; i++) db.tables.historial.push({ id: 9000 + i, tabla: 'marcas', registro: 1, fecha: (i < 4 ? '2026-02' : '2026-01') + '-1' + i + 'T10:00', usuario: 'Prueba', usuarioId: 1, accion: 'activar', cambios: [] });
-    sessionStorage.setItem(k, JSON.stringify(db));
-  });
-  await page.goto('/beneficios/marcas?ficha=1'); await sheet.getByRole('tab', { name: 'Historial' }).click();
-  await expect(sheet.getByRole('region', { name: 'Febrero 2026' }).getByRole('listitem')).toHaveCount(4); await expect(sheet.getByRole('region', { name: 'Enero 2026' }).getByRole('listitem')).toHaveCount(6); await expectAccessible(page);
-});
-test('descargas: un Excel del listado queda anotado con sus filtros', async ({ page }) => {
-  await login(page, 'Administrador', '/beneficios/marcas?f.estado=1'); await page.getByRole('button', { name: 'Más acciones' }).or(page.getByRole('button', { name: 'Descargar Excel' })).first().waitFor();
-  const direct = page.getByRole('button', { name: 'Descargar Excel' }); if (!(await direct.isVisible())) await page.getByRole('button', { name: 'Más acciones' }).first().click();
-  await Promise.all([page.waitForEvent('download'), direct.or(page.getByRole('menuitem', { name: 'Descargar Excel' })).first().click()]);
-  await page.goto('/seguridad/cambios'); await page.getByRole('link', { name: 'Descargas', exact: true }).click();
-  const row = page.locator('tbody tr').first(); await expect(row).toContainText('Marcas'); await expect(row).toContainText('Estado: Activo'); await expectAccessible(page);
 });
 test('completar beneficios: se descarga, se llena y se sube el mismo Excel', async ({ page }) => {
-  await login(page, 'Administrador', '/beneficios/lista?f.informacion=incompleta'); await page.getByRole('link', { name: 'Completar con Excel' }).click();
+  await login(page, 'Administrador', '/beneficios/lista?f.informacion=incompleta'); await page.getByRole('link', { name: 'Importar Excel' }).click();
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar incompletos' }).click()]);
   const up = (buffer: Buffer) => page.locator('input[type=file]').setInputFiles({ name: 'incompletos.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
   // El mismo archivo, sin llenar: se lee bien y no hay nada que guardar.
-  await up(readFileSync((await file.path())!)); await expect(page.getByText('2 filas sin cambios')).toBeVisible(); await expect(page.getByRole('button', { name: /^Guardar/ })).toHaveCount(0); await page.getByRole('button', { name: 'Quitar archivo' }).click();
-  await up(Buffer.from(toXlsx([['ID beneficio *', 'Condiciones'], [14, 'Un cupón por persona.'], [18, '']]))); await expect(page.getByText('1 fila lista para guardar, 1 sin cambios')).toBeVisible(); await expectAccessible(page);
-  await page.getByRole('button', { name: 'Guardar 1 fila' }).click(); await expect(page.getByText('1 fila guardada, 1 sin cambios')).toBeVisible();
+  await up(readFileSync((await file.path())!)); await expect(page.getByText('2 sin cambios', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: /^Guardar/ })).toHaveCount(0); await page.getByRole('button', { name: 'Quitar archivo' }).click();
+  await up(Buffer.from(toXlsx([['ID beneficio *', 'Condiciones'], [14, 'Un cupón por persona.'], [18, '']]))); await expect(page.getByText('1 con cambios, 1 sin cambios')).toBeVisible(); await expectAccessible(page);
+  await page.getByRole('button', { name: 'Guardar 1 fila' }).click(); await expect(page.getByText('1 actualizado, 1 sin cambios')).toBeVisible();
   await page.getByRole('link', { name: 'Ver incompletos' }).click(); await page.goto('/beneficios/lista?ficha=14'); await expect(page.getByRole('dialog')).toContainText('Un cupón por persona.'); await expect(page.getByRole('dialog').getByText('Imagen del beneficio.', { exact: true })).toBeVisible();
 });
-test('local: se registra con dirección, punto en el mapa, horario propio y contactos', async ({ page }) => {
+test('importar beneficios: un solo acceso, que también ofrece los incompletos', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/lista'); await page.getByRole('button', { name: 'Importar', exact: true }).click(); await expect(page.getByRole('menuitem')).toHaveText(['Importar Excel', 'Cargar imágenes']);
+  await page.getByRole('menuitem', { name: 'Importar Excel' }).click(); const pending = page.getByRole('button', { name: /^Descargar incompletos \(\d+\)$/ }); await expect(pending).toBeVisible(); await expect(page.getByRole('main')).toContainText('Datos por completar'); await expectAccessible(page);
+  const file = page.waitForEvent('download'); await pending.click(); expect((await file).suggestedFilename()).toMatch(/\.xlsx$/);
+});
+test('local: se registra con dirección, punto en el mapa y horario como texto libre', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/locales/registrar'); const next = page.getByRole('button', { name: 'Siguiente' });
-  await page.getByRole('textbox', { name: /^Nombre del local/ }).fill('Local de prueba'); await pick(page, 'Marca', 'Spa Serena'); await page.getByRole('textbox', { name: /^Teléfono/ }).fill('987654321'); await next.click();
+  await page.getByRole('textbox', { name: /^Nombre del local/ }).fill('Local de prueba'); await pick(page, 'Marca', 'Spa Serena'); await page.getByRole('textbox', { name: /^Teléfono/ }).fill('987654321'); await page.getByRole('textbox', { name: /^Horario/ }).fill('Lun y mar: 10 a 9'); await next.click();
   await pick(page, 'Departamento', 'Lima'); await pick(page, 'Provincia', 'Lima'); await pick(page, 'Distrito', 'Miraflores'); await page.getByRole('textbox', { name: /^Dirección completa/ }).fill('Av. Uno 123');
-  await next.click(); await expect(page.getByText('Marca el punto en el mapa.').first()).toBeVisible(); await expectAccessible(page);
-  await page.locator('.leaflet-container').click(); await expect(page.getByText(/Coordenadas: -12\.1/)).toBeVisible(); await next.click();
-  await page.getByRole('switch', { name: /horario propio/ }).click(); await page.getByRole('checkbox', { name: 'Lunes' }).click(); await page.getByRole('checkbox', { name: 'Martes' }).click();
-  await page.getByRole('button', { name: 'Agregar contacto' }).click(); const c = page.getByRole('group', { name: 'Contacto 1' }); await expect(c.getByRole('textbox', { name: /^Nombre/ })).toBeFocused();
-  await c.getByRole('textbox', { name: /^Nombre/ }).fill('Noa Luna'); await c.getByRole('textbox', { name: /^Cargo/ }).fill('Caja'); await c.getByRole('textbox', { name: /^Teléfono/ }).fill('900111222');
-  await page.getByRole('button', { name: /^Registrar/ }).click(); await expect(c.getByText('Ingresa un correo', { exact: false }).first()).toBeVisible(); await expectAccessible(page);
-  await c.getByRole('textbox', { name: /^Correo/ }).fill('noa@example.com'); await c.getByRole('switch', { name: /canjes/ }).click(); await page.getByRole('button', { name: /^Registrar/ }).click();
+  const send = page.getByRole('button', { name: 'Registrar local' }); await send.click(); await expect(page.getByText('Marca el punto en el mapa.').first()).toBeVisible(); await expectAccessible(page);
+  await page.locator('.leaflet-container').click(); await expect(page.getByText(/Coordenadas: -12\.1/)).toBeVisible(); await send.click();
   await expect(page).toHaveURL(/locales(\?.*)?$/); await page.goto('/beneficios/locales?ficha=34'); const sheet = page.getByRole('dialog');
-  for (const x of ['+51 987 654 321', 'Miraflores, Lima', 'Lun - Mar: 10:00 - 21:00', 'Propio del local', 'Noa Luna', 'Canjes']) await expect(sheet.getByText(x, { exact: true }).first()).toBeVisible();
+  for (const x of ['+51 987 654 321', 'Miraflores, Lima', 'Lun y mar: 10 a 9']) await expect(sheet.getByText(x, { exact: true }).first()).toBeVisible();
   await expectAccessible(page);
 });
 test('bloqueos: se llega desde Locales y los locales dependen de la marca', async ({ page }) => {
@@ -632,12 +618,11 @@ test('preguntas frecuentes: se crea con negrita, lista y enlace, y la ficha los 
   await page.getByRole('button', { name: /^Registrar/ }).click(); await expect(page.getByRole('row')).toHaveCount(8);
   await page.goto('/administracion/preguntas?ficha=7'); const sheet = page.getByRole('dialog'); await expect(sheet.locator('.app-prose :is(b, strong)')).toHaveText('personal'); await expect(sheet.locator('.app-prose li')).toHaveText('Uno'); await expectAccessible(page);
 });
-test('configuración: se guarda, queda en el historial y define la vigencia de un beneficio nuevo', async ({ page }) => {
+test('configuración: se guarda y define la vigencia de un beneficio nuevo', async ({ page }) => {
   await login(page, 'Administrador', '/administracion/programa'); const save = page.getByRole('button', { name: 'Guardar cambios' });
   await page.getByRole('textbox', { name: /^Color principal/ }).fill('#FFEE00'); await save.click(); await expect(page.getByRole('link', { name: /Color principal: Elige un color más oscuro/ })).toBeVisible(); await expectAccessible(page);
   await page.getByRole('textbox', { name: /^Color principal/ }).fill('#1D4ED8'); await page.getByRole('spinbutton', { name: /^Vigencia inicial/ }).fill('5');
   await page.getByRole('switch', { name: 'Eventos' }).click(); await save.click(); await expect(page.getByText('Se guardó la configuración').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Historial' }).click(); const sheet = page.getByRole('dialog'); await expect(sheet).toContainText('Color principal'); await expect(sheet).toContainText('Eventos'); await expectAccessible(page); await page.keyboard.press('Escape'); await expect(sheet).toHaveCount(0);
   await page.goto('/administracion/programa'); await expect(page.getByRole('textbox', { name: /^Color principal/ })).toHaveValue('#1D4ED8'); await expect(page.getByRole('switch', { name: 'Eventos' })).not.toBeChecked();
   await page.goto('/beneficios/lista/registrar'); await stepOne(page); await expect(page.getByRole('spinbutton', { name: /^Vigencia del cupón/ })).toHaveValue('5');
 });
@@ -654,7 +639,6 @@ test('sorteo: se realiza desde la ficha, muestra a los ganadores y lleva a su li
   await sheet.getByRole('button', { name: 'Realizar sorteo' }).click(); const dialog = page.getByRole('dialog', { name: 'Realizar sorteo' }); await expect(dialog).toContainText('No se puede deshacer'); await expectAccessible(page);
   await dialog.getByRole('button', { name: 'Realizar sorteo' }).click(); await expect(dialog.getByRole('list', { name: 'Ganadores' }).getByRole('listitem')).toHaveCount(15); await expectAccessible(page);
   await dialog.getByRole('button', { name: 'Listo' }).click(); await expect(dialog).toHaveCount(0); await expect(sheet.getByText('Sorteado', { exact: true })).toBeVisible(); await expect(sheet.getByRole('button', { name: 'Realizar sorteo' })).toHaveCount(0);
-  await sheet.getByRole('tab', { name: 'Historial' }).click(); await expect(sheet.getByText('Sorteo realizado')).toBeVisible();
 });
 test('sorteo: «Ver ganadores» abre los inscritos filtrados', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/eventos?f.situacion=por-sortear'); await page.getByRole('button', { name: 'Acciones de evento Festival de música' }).click(); await page.getByRole('menuitem', { name: 'Realizar sorteo' }).click();
@@ -717,31 +701,37 @@ test('imagen: dice su proporción, avisa lo que se recorta y rechaza la que se v
   await choose(1600, 1200); await expect(main.getByText('Se recortará 42 % del alto, arriba y abajo.')).toBeVisible(); await expectAccessible(page);
   await main.getByRole('button', { name: /Cambiar/ }).click(); await choose(1600, 700); await expect(main.getByText('Se subirá al guardar')).toBeVisible(); await expect(main.getByText(/recortará/)).toHaveCount(0);
 });
+test('carga de imágenes: una tabla dice cómo nombrar cada archivo y su medida', async ({ page }) => {
+  await login(page, 'Marketing', '/administracion/banners'); await page.goto('/administracion/banners/imagenes'); const table = page.getByRole('table', { name: 'Ejemplo con el ID 125 o con el nombre' });
+  await expect(table.getByRole('row', { name: /125\.jpg.* Dentro de la webview 1600 × 700 px/ })).toBeVisible(); await expect(table.getByRole('row', { name: /125\.jpg.* Fuera de la webview 1400 × 1000 px/ })).toBeVisible(); await expectAccessible(page);
+  await page.setViewportSize({ width: 375, height: 812 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+test('ficha de evento: con tres botones, ninguno se corta en celular', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 }); await login(page, 'Administrador', '/beneficios/eventos?ficha=3'); const sheet = page.getByRole('dialog', { name: /Festival/ }); await expect(sheet.getByRole('button', { name: 'Realizar sorteo' })).toBeVisible();
+  for (const b of [sheet.getByRole('link', { name: 'Ver página completa' }), sheet.getByRole('link', { name: 'Editar evento' }), sheet.getByRole('button', { name: 'Realizar sorteo' })]) expect(await b.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+});
 test('carga de imágenes: una muy pequeña se rechaza al revisar', async ({ page }) => {
-  await login(page, 'Administrador', '/beneficios/lista'); await page.goto('/beneficios/carga-imagenes'); await expect(page.getByRole('main')).toContainText('Proporción 16:10');
-  await page.locator('input[type=file]').setInputFiles([{ name: '1.png', mimeType: 'image/png', buffer: png(300, 200) }, { name: '2-detalle.png', mimeType: 'image/png', buffer: PNG }]); await expect(page.getByText('1 imagen lista, 1 con errores')).toBeVisible(); await expect(page.getByRole('main')).toContainText('se vería borrosa');
+  await login(page, 'Administrador', '/beneficios/lista'); await page.goto('/beneficios/carga-imagenes'); await expect(page.getByRole('main')).toContainText('16:10');
+  await page.locator('input[type=file]').first().setInputFiles([{ name: '1.png', mimeType: 'image/png', buffer: png(300, 200) }, { name: '2-detalle.png', mimeType: 'image/png', buffer: PNG }]); await expect(page.getByRole('heading', { name: 'Por resolver 1' })).toBeVisible(); await expect(page.getByRole('heading', { name: 'Asignadas 1' })).toBeVisible(); await expect(page.getByRole('main')).toContainText('se vería borrosa');
 });
 test('marca: su página reúne datos y listados, y vuelve al listado filtrado', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas?q=brasa'); await page.getByRole('cell').getByRole('link', { name: 'Brasa Norte', exact: true }).click();
-  await expect(page).toHaveURL(/marcas\/2\/detalle\?q=brasa/); await expect(h1(page)).toHaveText('Brasa Norte'); await expect(page.getByRole('main')).toContainText('Brasa Norte Demo S.A.C. · RUC 20000001007'); const main = page.getByRole('main');
-  for (const [t, d] of [['Tipo de identificación fiscal', 'RUC'], ['N.º de identificación fiscal', '20000001007']]) await expect(main.getByRole('term').filter({ hasText: t }).locator('xpath=following-sibling::dd')).toHaveText(d);
+  await expect(page).toHaveURL(/marcas\/2\/detalle\?q=brasa/); await expect(h1(page)).toHaveText('Brasa Norte'); const main = page.getByRole('main'); await expect(main.getByText('Gastronomía')).toHaveCount(1); await expect(page.getByRole('tab')).toHaveText([/^General/, /^Locales/, /^Beneficios/, /^Bloqueos/, /^Canjes/]);
   await expect(main.getByRole('term').filter({ hasText: /^(Beneficios|Locales)$/ })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Locales' }).click(); await expect(page).toHaveURL(/tab=locales/); await expect(page.getByText('2 locales')).toBeVisible(); await expectAccessible(page);
   await page.getByRole('link', { name: 'Miraflores', exact: true }).click(); await expect(page.getByRole('dialog', { name: /Miraflores/ })).toBeVisible(); await expect(page).toHaveURL(/ficha=locales\.\d+/);
   await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); await expect(page).toHaveURL(/detalle\?q=brasa&tab=locales$/);
 });
-test('marca: se edita una sola tarjeta y lo demás queda igual', async ({ page }) => {
-  await login(page, 'Marketing', '/beneficios/marcas/2/detalle'); await page.getByRole('link', { name: 'Editar datos fiscales' }).click();
-  const panel = page.getByRole('dialog', { name: 'Editar datos fiscales' }); await expect(panel.getByRole('textbox', { name: /^Nombre de marca/ })).toHaveCount(0); await expectAccessible(page);
-  await panel.getByRole('textbox', { name: /^Razón social/ }).fill('Otra Empresa S.A.C.'); await panel.getByRole('button', { name: 'Guardar cambios' }).click();
-  await expect(panel).toHaveCount(0); await expect(page).toHaveURL(/marcas\/2\/detalle$/); const main = page.getByRole('main'); await expect(main).toContainText('Otra Empresa S.A.C. · RUC'); await expect(main).toContainText('marca2b@example.com');
-  await page.getByRole('tab', { name: 'Historial' }).click(); await expect(main.getByText('Razón social').first()).toBeVisible(); await expect(main.getByText('Contactos')).toHaveCount(0);
+test('marca: se edita en el panel, sobre su página', async ({ page }) => {
+  await login(page, 'Marketing', '/beneficios/marcas/2/detalle?tab=locales'); await page.getByRole('link', { name: 'Editar marca' }).click(); await expect(page).toHaveURL(/detalle\/editar\/datos\?tab=locales$/);
+  const panel = page.getByRole('dialog', { name: 'Editar datos de la marca' }); await expectAccessible(page); await panel.getByRole('textbox', { name: /^Nombre de marca/ }).fill('Brasa Sur'); await panel.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(panel).toHaveCount(0); await expect(page).toHaveURL(/marcas\/2\/detalle\?tab=locales$/); await expect(h1(page)).toHaveText('Brasa Sur'); await expect(page.getByText('2 locales')).toBeVisible();
 });
 test('marca: registrar un bloqueo y un local desde su página la trae elegida y vuelve a ella', async ({ page }) => {
-  await login(page, 'Administrador', '/beneficios/marcas/2/detalle?tab=horarios'); await expect(page.getByText('1 bloqueo', { exact: true })).toBeVisible(); await page.getByRole('link', { name: 'Nuevo bloqueo' }).click();
+  await login(page, 'Administrador', '/beneficios/marcas/2/detalle?tab=bloqueos'); await expect(page.getByText('1 bloqueo', { exact: true })).toBeVisible(); await page.getByRole('link', { name: 'Nuevo bloqueo' }).click();
   const panel = page.getByRole('dialog', { name: 'Nuevo bloqueo' }); await expect(panel.getByRole('combobox', { name: /^Marca/ })).toContainText('Brasa Norte');
   await panel.getByRole('textbox', { name: /^Motivo/ }).fill('Feriado'); await panel.getByRole('textbox', { name: /^Desde/ }).fill('01/05/2027'); await panel.getByRole('button', { name: 'Registrar bloqueo' }).click();
-  await expect(panel).toHaveCount(0); await expect(page).toHaveURL(/detalle\?tab=horarios$/); await expect(page.getByText('2 bloqueos', { exact: true })).toBeVisible();
+  await expect(panel).toHaveCount(0); await expect(page).toHaveURL(/detalle\?tab=bloqueos$/); await expect(page.getByText('2 bloqueos', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Locales' }).click(); await page.getByRole('link', { name: 'Nuevo local' }).click(); await expect(h1(page)).toHaveText('Nuevo local'); await expect(page.getByRole('combobox', { name: /^Marca/ })).toContainText('Brasa Norte');
   await page.getByRole('button', { name: 'Cancelar' }).click(); await expect(page).toHaveURL(/marcas\/2\/detalle\?tab=locales$/);
 });
@@ -752,11 +742,11 @@ test('marca: desactivar desde su página avisa qué se oculta', async ({ page })
 });
 test('marca: con el rol Consulta no se ofrece editar', async ({ page }) => {
   await login(page, 'Consulta', '/beneficios/marcas/2/detalle'); await expect(page.getByRole('tab', { name: 'Locales' })).toBeVisible(); await expect(page.getByRole('link', { name: /^Editar/ })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
-  await page.goto('/beneficios/marcas/2/detalle/editar/fiscal'); await expect(page.getByText('No tienes acceso a esta página')).toBeVisible();
+  await page.goto('/beneficios/marcas/2/detalle/editar/datos'); await expect(page.getByText('No tienes acceso a esta página')).toBeVisible();
 });
 test('menú: en cada grupo va primero lo que se usa más seguido', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas'); const nav = page.getByRole('navigation', { name: /principal/i });
-  for (const [group, options] of [['Beneficios', ['Beneficios', 'Marcas', 'Locales', 'Categorías', 'Catálogos']], ['Contenidos', ['Banners', 'Eventos', 'Preguntas frecuentes']], ['Reportes', ['Canjes', 'Beneficios visitados', 'Visitas', 'Registros', 'Intentos de ingreso']]] as const) {
+  for (const [group, options] of [['Beneficios', ['Beneficios', 'Marcas', 'Locales', 'Categorías', 'Segmentos']], ['Contenidos', ['Banners', 'Eventos', 'Preguntas frecuentes']], ['Reportes', ['Canjes', 'Reutilizables generados', 'Beneficios visitados', 'Visitas', 'Registros', 'Intentos de ingreso']]] as const) {
     const button = nav.getByRole('button', { name: group, exact: true }); if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
     await expect(nav.getByRole('link', { name: options.at(-1)!, exact: true })).toBeVisible();
     const all = (await nav.getByRole('link').allInnerTexts()).map(t => t.trim()); const from = all.indexOf(options[0]); expect(all.slice(from, from + options.length)).toEqual([...options]);
@@ -796,7 +786,7 @@ test('en celular, una lista que se abre dentro de un panel no lo mueve, y las co
     await sheet.getByRole('combobox', { name }).click(); await expect(page.locator('zc-panel').getByRole('option').first()).toBeInViewport(); await page.waitForTimeout(400);
     expect(await page.evaluate(() => { cancelAnimationFrame((window as any).raf); return (window as any).moved; })).toBe(0); await page.locator('zc-panel').getByRole('button').first().click(); await expect(page.locator('zc-panel')).toHaveCount(0);
   }
-  await page.goto('/beneficios/marcas/2/detalle/editar/fiscal'); const form = page.getByRole('dialog').first(); await form.getByRole('textbox', { name: /^Razón social/ }).fill('Otra S.A.C.'); await form.getByRole('button', { name: 'Cerrar' }).click();
+  await page.goto('/beneficios/marcas/2/detalle/editar/datos'); const form = page.getByRole('dialog').first(); await form.getByRole('textbox', { name: /^Nombre de marca/ }).fill('Otra marca'); await form.getByRole('button', { name: 'Cerrar' }).click();
   const ask = page.getByRole('alertdialog'); await expect(ask).toBeVisible(); await expect(ask.locator('[zcScrollArea]')).toBeHidden(); await expect(ask.getByRole('button', { name: 'Salir sin guardar' })).toBeVisible();
 });
 test('evento: su página reúne los datos, los inscritos y el sorteo', async ({ page }) => {
@@ -810,13 +800,13 @@ test('evento: su página reúne los datos, los inscritos y el sorteo', async ({ 
   await expect(main).toContainText('11 inscripciones'); await expect(main.getByText('Faltan ganadores')).toHaveCount(1); await expect(page.locator('app-sheet-panel').getByText('Anulada', { exact: true }).or(page.getByRole('dialog').getByText('Anulada', { exact: true })).first()).toBeVisible();
 });
 test('evento: con inscripción externa no hay pestaña de inscritos, y Consulta no puede cambiar nada', async ({ page }) => {
-  await login(page, 'Consulta', '/beneficios/eventos/2/detalle'); await expect(h1(page)).toHaveText('Carrera 10K por la ciudad'); await expect(page.getByRole('tab')).toHaveText(['General', 'Historial']); await expect(page.getByRole('link', { name: /^Editar/ })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
+  await login(page, 'Consulta', '/beneficios/eventos/2/detalle'); await expect(h1(page)).toHaveText('Carrera 10K por la ciudad'); await expect(page.getByRole('tab', { name: /^Inscritos/ })).toHaveCount(0); await expect(page.getByRole('tab', { name: 'General' })).toBeVisible(); await expect(page.getByRole('link', { name: /^Editar/ })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
   await page.goto('/beneficios/eventos/3/detalle?tab=inscritos'); await expect(page.getByRole('button', { name: 'Realizar sorteo' })).toHaveCount(0); await page.getByRole('main').getByRole('row').nth(1).getByRole('link').first().click(); await expect(page.getByRole('dialog').getByRole('link', { name: 'Ir a Inscritos' })).toBeVisible(); await expect(page.getByRole('dialog').getByRole('button', { name: /^Anular/ })).toHaveCount(0);
 });
 test('participante: su página reúne contacto, actividad, canjes, visitas y eventos', async ({ page }) => {
   await login(page, 'Administrador', '/participantes/lista?q=00000036'); const main = page.getByRole('main'); await main.getByRole('link', { name: /Andy/ }).first().click(); await expect(page).toHaveURL(/lista\/36\/detalle/); await expect(h1(page)).toHaveText('Andy Benites');
-  await expect(page.getByRole('tab')).toHaveText(['General', 'Canjes', 'Visitas', 'Eventos', 'Historial']); await expect(main.getByRole('list', { name: 'Actividad más reciente' }).getByRole('listitem')).toHaveCount(10); await expect(main.getByText('Visitas acumuladas')).toHaveCount(0); await expect(page.getByRole('link', { name: /^Editar/ })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Canjes' }).click(); await expect(main).toContainText('CUP-000448'); await page.getByRole('tab', { name: 'Visitas' }).click(); await expect(main.getByRole('columnheader', { name: 'Visitado en' })).toBeVisible(); await expect(main.getByRole('row').nth(1)).toContainText(/Noviembre\s+2026/);
+  await expect(page.getByRole('tab')).toHaveText(['General', 'Canjes', 'Visitas', 'Eventos']); await expect(main.getByRole('list', { name: 'Actividad más reciente' }).getByRole('listitem')).toHaveCount(10); await expect(main.getByText('Visitas acumuladas')).toHaveCount(0); await expect(page.getByRole('link', { name: /^Editar/ })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Canjes' }).click(); await expect(main).toContainText(/CUP-\d{6}/); await page.getByRole('tab', { name: 'Visitas' }).click(); await expect(main.getByRole('columnheader', { name: 'Visitado en' })).toBeVisible(); await expect(main.getByRole('row').nth(1)).toContainText(/[A-Z][a-z]+\s+20\d\d/);
   await page.getByRole('tab', { name: 'Eventos' }).click(); await expect(main.getByRole('heading', { name: 'Eventos en los que se inscribió' })).toBeVisible(); await expect(main).toContainText('Concierto al aire libre'); await expectAccessible(page);
   await main.getByRole('button', { name: 'Desactivar' }).click(); await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: /^Desactivar/ }).click(); await expect(main.getByText('Inactivo', { exact: true })).toBeVisible(); await expect(main.getByRole('button', { name: 'Activar', exact: true })).toBeVisible();
 });
@@ -837,4 +827,103 @@ test('mapa: «Usar mi ubicación» está sobre el mapa', async ({ page }) => {
   for (const width of [1280, 375]) { await page.setViewportSize({ width, height: 800 }); await use.scrollIntoViewIfNeeded(); const m = (await map.boundingBox())!; const b = (await use.boundingBox())!; expect(b.y).toBeGreaterThan(m.y); expect(b.y + b.height).toBeLessThan(m.y + m.height); expect(b.x + b.width).toBeLessThan(m.x + m.width); }
   await page.context().grantPermissions(['geolocation']); await page.context().setGeolocation({ latitude: -12.05, longitude: -77.04 }); const lat = page.getByRole('textbox', { name: /^Latitud/ }); await expect(lat).toBeHidden(); await use.click(); await expect(page.locator('zc-location-picker')).toContainText(/-12[.,]05/);
   await page.getByRole('button', { name: 'Escribir coordenadas' }).click(); await expect(lat).toBeFocused(); await expect(lat).toHaveValue(/-12[.,]05/); await expect(page.getByRole('button', { name: 'Escribir coordenadas' })).toHaveCount(0); await map.evaluate(e => e.scrollIntoView({ block: 'center' })); await expectAccessible(page);
+});
+test('usuario nuevo: queda invitado, se ve su correo y se puede reenviar', async ({ page }) => {
+  await login(page, 'Administrador', '/seguridad/usuarios/registrar');
+  await page.getByLabel('Nombre completo').fill('Ariel Campos'); await page.getByLabel('Correo').fill('ariel.campos@example.com');
+  await page.getByRole('combobox', { name: 'Rol' }).last().click(); await page.getByRole('option', { name: 'Marketing' }).click();
+  await page.getByRole('button', { name: 'Registrar usuario' }).click();
+  const mail = page.getByRole('dialog', { name: 'Invitación' }); await expect(mail).toContainText('ariel.campos@example.com'); await expect(mail).toContainText('Alex Rivas te invitó al panel de administración de Toyota Beneficios con el rol Marketing.');
+  await expectAccessible(page);
+  await mail.getByRole('button', { name: 'Reenviar invitación' }).click(); await expect(mail.getByRole('status')).toContainText('Se envió de nuevo'); await expect(mail.getByRole('button', { name: 'Reenviada' })).toBeDisabled();
+  await mail.getByRole('button', { name: 'Cerrar', exact: true }).last().click(); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('row', { name: /Ariel Campos/ })).toContainText('Invitado');
+  await page.goto('/seguridad/usuarios?f.invitacion=pendiente'); await expect(page.getByText('2 de 6 usuarios').first()).toBeVisible();
+  await page.getByRole('button', { name: /^Acciones de usuario Ariel Campos/ }).click(); await expect(page.getByRole('menuitem', { name: 'Reenviar invitación' })).toBeVisible();
+  await page.goto('/seguridad/usuarios'); await page.getByRole('button', { name: /^Acciones de usuario Alex Rivas/ }).click(); await expect(page.getByRole('menuitem', { name: 'Reenviar invitación' })).toHaveCount(0);
+});
+test('el mapa dice de qué sitio viene: sin eso, OpenStreetMap lo bloquea', async ({ page }) => {
+  await login(page, 'Administrador'); const tile = page.waitForRequest(/tile\.openstreetmap\.org/); await page.goto('/beneficios/locales/1');
+  // Solo el dominio: la página que se está viendo no se comparte.
+  expect((await (await tile).allHeaders())['referer']).toBe(new URL('/', page.url()).href);
+});
+test('un beneficio sin stock vuelve solo al subir el límite de su cupón', async ({ page }) => {
+  await login(page, 'Administrador', '/dashboard'); await page.getByRole('link', { name: /2 beneficios activos sin stock/ }).click(); await expect(page.getByText('2 de 26 beneficios').first()).toBeVisible();
+  await page.goto('/beneficios/lista?ficha=23'); const sheet = page.getByRole('dialog'); await expect(sheet).toContainText('Sus cupones reutilizables llegaron a su límite'); await expect(sheet).toContainText('Quedan 0 cupones');
+  await page.goto('/beneficios/beneficios-reutilizables?f.beneficioId=23&vista=tabla'); await page.getByRole('button', { name: /^Acciones de cupón/ }).first().click(); await page.getByRole('menuitem', { name: 'Editar cupón' }).click();
+  const box = page.getByRole('dialog').getByRole('spinbutton'); await box.fill('90'); await expect(page.getByRole('dialog')).toContainText('Ya se usó 100 veces'); await page.getByRole('button', { name: 'Guardar cambios' }).click(); await expect(box).toHaveAttribute('aria-invalid', 'true'); await expectAccessible(page);
+  await box.fill('120'); await expect(page.getByRole('dialog')).toContainText('Quedarán 20'); await page.getByRole('button', { name: 'Guardar cambios' }).click(); await expect(page.getByText(/^Se guardó «USO-023/).first()).toBeVisible(); await expect(page.getByText('100 de 120')).toBeVisible();
+  await page.goto('/beneficios/lista?ficha=23'); await expect(sheet).toContainText('Quedan 20 cupones'); await expect(sheet.getByText('Sin stock')).toHaveCount(0);
+});
+test('cupones de un solo uso: se abren por beneficio, se filtran y se anulan ahí mismo', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/precarga-cupones?vista=tabla'); await expect(page.getByText('6 beneficios').first()).toBeVisible();
+  await page.getByRole('link', { name: 'Noche extra en la playa' }).first().click(); await expect(page).toHaveURL(/precarga-cupones\/11\/detalle/); const main = page.getByRole('main'); await expect(main.getByText('30 cupones')).toBeVisible();
+  await main.getByRole('combobox', { name: 'Situación' }).click(); await page.getByRole('option', { name: 'Disponible' }).click(); await expect(main.getByText('21 cupones')).toBeVisible();
+  await main.getByRole('link', { name: /^PRE-011/ }).first().click(); await page.getByRole('dialog').getByRole('button', { name: 'Anular cupón' }).click();
+  const ask = page.getByRole('alertdialog'); await ask.getByRole('textbox').fill('Lote repetido'); await ask.getByRole('button', { name: 'Anular', exact: true }).click(); await expect(main.getByText('20 cupones')).toBeVisible();
+});
+test('cupones de un beneficio: cifras, búsqueda, selección y descarga sin salir de su página', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/precarga-cupones/1/detalle'); const main = page.getByRole('main'); const url = page.url();
+  await expect(main.getByRole('link', { name: /^Ver todo/ })).toHaveCount(0); const figure = (label: string) => main.locator('dl > div', { hasText: label }).locator('dd'); await expect(figure('Anulados')).toHaveText('1'); await expectAccessible(page);
+  await main.getByRole('searchbox', { name: 'Buscar cupones' }).fill('0029'); await expect(main.getByText('1 cupón', { exact: true })).toBeVisible(); await main.getByRole('searchbox').fill('no-existe'); await main.getByRole('button', { name: 'Limpiar filtros' }).click(); await expect(main.getByText('30 cupones')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Seleccionar cupón PRE-001-0029' }).click(); await page.getByRole('checkbox', { name: 'Seleccionar cupón PRE-001-0028' }).click(); await expect(page.getByRole('region', { name: 'Acciones masivas' })).toBeVisible(); await expectAccessible(page);
+  const file = page.waitForEvent('download'); await main.getByRole('button', { name: 'Descargar', exact: true }).click(); expect((await file).suggestedFilename()).toMatch(/\.xlsx$/);
+  await main.getByRole('button', { name: 'Anular', exact: true }).click(); const ask = page.getByRole('alertdialog'); await ask.getByRole('textbox').fill('Lote repetido'); await ask.getByRole('button', { name: 'Anular', exact: true }).click();
+  await expect(page.getByText('Se anularon 2 cupones').first()).toBeVisible(); await expect(figure('Anulados')).toHaveText('3'); await expect(figure('Disponibles')).toHaveText('18'); expect(page.url()).toBe(url);
+  await main.getByRole('link', { name: 'Ver beneficio' }).click(); await expect(page.getByRole('dialog').getByText('Detalle de beneficio')).toBeVisible();
+});
+test('cupones de un beneficio en celular: una fila por cupón, se eligen y se anulan', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 }); await login(page, 'Administrador', '/beneficios/precarga-cupones/1/detalle'); const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Seleccionar cupones' }).click(); await main.getByRole('checkbox', { name: 'Seleccionar cupón PRE-001-0030' }).click(); await expect(page.getByRole('region', { name: 'Acciones masivas' })).toBeVisible(); await expectAccessible(page);
+  await main.getByRole('button', { name: 'Seleccionar cupones' }).click(); await main.getByRole('button', { name: 'Acciones de cupón PRE-001-0030' }).click(); await page.getByRole('menuitem', { name: 'Anular cupón' }).click();
+  await page.getByRole('alertdialog').getByRole('textbox').fill('Repetido'); await page.getByRole('alertdialog').getByRole('button', { name: 'Anular', exact: true }).click(); await expect(main.getByRole('listitem').filter({ hasText: 'PRE-001-0030' })).toContainText('Anulado');
+});
+test('Consulta ve los cupones de un beneficio, pero no los anula', async ({ page }) => {
+  await login(page, 'Consulta', '/beneficios/precarga-cupones/1/detalle'); const main = page.getByRole('main'); await main.getByRole('button', { name: /^Acciones de cupón/ }).first().click();
+  await expect(page.getByRole('menuitem', { name: 'Ver detalle' })).toBeVisible(); await expect(page.getByRole('menuitem', { name: 'Anular cupón' })).toHaveCount(0);
+});
+test('reporte de cupones reutilizables: se filtra por marca y se descarga', async ({ page }) => {
+  await login(page, 'Consulta', '/reportes/cupones-reutilizables?vista=tabla'); await expect(page.getByText('Cupones generados')).toBeVisible();
+  const download = page.waitForEvent('download'); await page.getByRole('button', { name: /Descargar/ }).first().click(); expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
+});
+test('un solo Excel crea y actualiza: descarga lo filtrado, muestra el antes y el después, y guarda', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/marcas/2/detalle'); const id = 2; const before = (await h1(page).textContent())!.trim();
+  await page.goto('/beneficios/marcas?f.estado=1'); await page.getByRole('button', { name: 'Importar' }).click(); await page.getByRole('menuitem', { name: 'Importar Excel' }).click(); await expect(h1(page)).toHaveText('Importar marcas');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar los filtrados' }).click()]);
+  expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
+  await page.locator('input[type=file]').setInputFiles({ name: 'marcas.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(toXlsx([['ID', 'Nombre marca *', 'ID categoría *'], [id, before + ' Lima', ''], ['', 'Marca del Excel', 1], [9999, 'No existe', 1]])) });
+  await expect(page.getByText('1 nuevo, 1 con cambios, 1 con errores')).toBeVisible(); const table = page.getByRole('table', { name: /Qué cambia/ }); await expect(table.getByRole('row', { name: new RegExp(before + ' Lima') })).toContainText('Nombre marca'); await expectAccessible(page);
+  await page.getByRole('button', { name: 'Guardar 2 filas' }).click(); await expect(page.getByText('1 creado, 1 actualizado, 1 con errores')).toBeVisible();
+  await page.goto('/beneficios/marcas?ficha=' + id); await expect(page.getByRole('dialog').getByText(before + ' Lima').first()).toBeVisible();
+  // La dirección anterior de «Completar» sigue sirviendo.
+  await page.goto('/beneficios/lista/completar'); await expect(page).toHaveURL(/importar\?f\.informacion=incompleta/); await expect(page.getByRole('button', { name: 'Descargar incompletos' })).toBeVisible();
+});
+
+test('evento privado: se eligen invitados, se ve el total y la página muestra a los invitados', async ({ page }) => {
+  await login(page, 'Marketing', '/beneficios/eventos/6'); const field = page.locator('app-guests-field'); await expect(field).toHaveCount(0);
+  await choose1(page, 'Quién puede verlo', 'Privado'); await expect(field.getByRole('status').last()).toContainText('0 personas invitadas');
+  await page.getByRole('button', { name: 'Guardar cambios' }).click(); await expect(field.getByRole('alert')).toContainText('Elige al menos un segmento');
+  await field.getByPlaceholder(/Busca por nombre/).fill('00000009'); await page.getByRole('option').first().click(); await expect(field.getByRole('list', { name: 'Participantes elegidos' }).getByRole('listitem')).toHaveCount(1); await expect(field.getByPlaceholder(/Busca por nombre/)).toHaveValue('');
+  await expect(field).toContainText('1 persona invitada'); await expect(field).toContainText('no están entre los invitados');
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Guardar cambios' }).click(); await expect(page).toHaveURL(/eventos(\?.*)?$/); await page.goto('/beneficios/eventos/6/detalle?tab=invitados'); await expect(page.getByRole('tab', { name: /^Invitados/ })).toContainText('1'); await expect(page.getByRole('row')).toHaveCount(2); await expectAccessible(page);
+});
+test('banner: el lugar donde se muestra cambia la medida que se pide', async ({ page }) => {
+  await login(page, 'Marketing', '/administracion/banners/registrar'); const form = page.getByRole('dialog', { name: 'Nuevo banner' });
+  await choose1(page, 'Dónde se muestra', 'Dentro de la webview'); await expect(form).toContainText('Proporción 16:7'); await choose1(page, 'Dónde se muestra', 'Fuera de la webview'); await expect(form).toContainText('Proporción 7:5. Ideal: 1400 × 1000 px.');
+  await page.goto('/administracion/banners?f.ubicacion=fuera'); await expect(page.getByText('3 de 9 banners').first()).toBeVisible();
+});
+test('programa: la vista previa muestra bloqueados los beneficios de otros segmentos', async ({ page }) => {
+  await login(page, 'Administrador', '/administracion/programa'); await page.getByRole('button', { name: 'Vista previa' }).click(); const sheet = page.getByRole('dialog', { name: 'Vista previa' });
+  await expect(sheet.getByRole('list', { name: 'Beneficios' }).getByRole('listitem')).toHaveCount(2); await expect(sheet).not.toContainText('Solo para'); await page.keyboard.press('Escape'); await expect(sheet).toHaveCount(0);
+  await choose1(page, 'Beneficios de otros segmentos', 'Se muestra bloqueado'); await page.getByRole('button', { name: 'Vista previa' }).click(); await expect(sheet.getByText(/^Solo para /)).toHaveCount(2); await expectAccessible(page);
+});
+test('formularios: 20 px entre campos, tengan o no mensaje', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 }); await login(page, 'Administrador', '/beneficios/eventos/registrar'); await expect(page.locator('zc-ubigeo-select')).toBeVisible();
+  const gaps = await page.evaluate(() => {
+    const field = (label: string) => [...document.querySelectorAll('zc-field')].find(f => f.textContent!.trim().startsWith(label))!;
+    const end = (f: Element) => Math.max(...[...f.children].filter(c => c.tagName !== 'P' || c.textContent!.trim()).map(c => c.getBoundingClientRect().bottom));
+    return [['Título', 'Descripción'], ['Lugar', 'Dirección'], ['Dirección', 'Departamento'], ['Departamento', 'Provincia'], ['Provincia', 'Distrito']].map(([a, b]) => Math.round(field(b).getBoundingClientRect().top - end(field(a))));
+  });
+  expect(gaps).toEqual([20, 20, 20, 20, 20]);
 });

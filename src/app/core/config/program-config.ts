@@ -11,7 +11,7 @@ export interface ResourceOverride {
   etiquetas?: Record<string, string>;
   /** ids de columnas, filtros o campos que este programa no usa. */
   ocultar?: string[];
-  /** id de campo de imagen → proporción y anchos con los que la plataforma la muestra. */
+  /** id de campo de imagen → proporción y anchos con los que la plataforma la muestra. Si cambian según otro dato, «campo.valor»: `imagen.fuera`. */
   proporciones?: Record<string, ImageSpec>;
 }
 
@@ -28,8 +28,12 @@ export interface ProgramConfig {
   region: { pais: CountryCode; zonaHoraria: string };
   api: { base: string };
   sesion: { avisoSegundos: number };
+  /** El ingreso es siempre con el correo y un código. `microsoft` suma el botón «Iniciar sesión con Microsoft». */
+  acceso: { microsoft: boolean };
   archivos: { imagenMaxMb: number; excelMaxMb: number; comprimidoMaxMb: number; comprimidos: string[] };
   modulos: { desactivados: string[] };
+  /** `vinObligatorio`: no hay participante sin un VIN registrado y libre. */
+  reglas: { vinObligatorio: boolean };
   recursos: Record<string, ResourceOverride>;
 }
 
@@ -64,10 +68,14 @@ export function programConfigErrors(c: unknown): string[] {
   need(str(region['zonaHoraria']), 'region.zonaHoraria', 'zona IANA, ej. America/Lima');
   need(apiBaseOk(obj(c['api']) ? c['api']['base'] : null), 'api.base', 'ruta que empieza con / o URL https');
   need(pos(obj(c['sesion']) ? c['sesion']['avisoSegundos'] : null), 'sesion.avisoSegundos', 'número mayor a cero');
+  need(typeof (obj(c['acceso']) ? c['acceso']['microsoft'] : null) === 'boolean', 'acceso.microsoft', 'true o false');
   const a = obj(c['archivos']) ? c['archivos'] : {};
   need(pos(a['imagenMaxMb']) && pos(a['excelMaxMb']) && pos(a['comprimidoMaxMb']), 'archivos', 'imagenMaxMb, excelMaxMb y comprimidoMaxMb mayores a cero');
   need(list(a['comprimidos']) && a['comprimidos'].every(x => ['.zip', '.rar'].includes(x)), 'archivos.comprimidos', '".zip" y/o ".rar"');
   need(list(obj(c['modulos']) ? c['modulos']['desactivados'] : null), 'modulos.desactivados', 'lista de ids de módulo');
+  const vin = obj(c['reglas']) ? c['reglas']['vinObligatorio'] : null; const off = obj(c['modulos']) && list(c['modulos']['desactivados']) ? c['modulos']['desactivados'] : [];
+  need(typeof vin === 'boolean', 'reglas.vinObligatorio', 'true o false');
+  need(vin !== true || !off.includes('vin'), 'reglas.vinObligatorio', 'no puede ser true con el módulo vin desactivado');
   need(obj(c['recursos']), 'recursos', 'objeto (puede ir vacío)');
   if (obj(c['recursos'])) for (const [k, r] of Object.entries(c['recursos'])) if (obj(r) && r['proporciones'] !== undefined) need(obj(r['proporciones']) && Object.values(r['proporciones']).every(specOk), `recursos.${k}.proporciones`, 'por campo: { "proporcion": "16:9", "minimo": 640, "ideal": 1200 }');
   return e;

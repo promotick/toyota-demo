@@ -1,4 +1,5 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
 import { unsavedChangesGuard } from '@zonacards/ui/unsaved';
 import { moduleById, routeOf } from '../../core/access/modules';
 import { actionGuard, moduleEnabled } from '../../core/auth/guards';
@@ -29,7 +30,9 @@ export function resourceRoutes(def: ResourceDef): Routes {
     canMatch: [moduleEnabled(id)],
     children: [
       ...(def.importer ? [{ path: 'importar', title: `Importar ${def.plural}`, canActivate: [actionGuard(id, 'importar')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./resource-import.page').then(m => m.ResourceImportPage) }] : []),
-      ...(def.complete ? [{ path: 'completar', title: `Completar ${def.plural}`, data: { completing: true }, canActivate: [actionGuard(id, 'editar'), actionGuard(id, 'exportar')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./resource-import.page').then(m => m.ResourceImportPage) }] : []),
+      ...(def.images ? [{ path: 'imagenes', title: `Imágenes de ${def.plural}`, canActivate: [actionGuard(id, 'editar')], canDeactivate: [unsavedChangesGuard], loadComponent: () => import('./resource-images.page').then(m => m.ResourceImagesPage) }] : []),
+      // La dirección anterior de «Completar» lleva a la misma pantalla de importar, con los incompletos elegidos.
+      ...(def.complete ? [{ path: 'completar', pathMatch: 'full' as const, redirectTo: () => inject(Router).createUrlTree([routeOf(moduleById(id)), 'importar'], { queryParams: { ['f.' + def.complete!.filter.id]: def.complete!.filter.value } }) }] : []),
       ...hub,
       // En panel, el formulario es hijo del listado, que sigue visible detrás; con página propia, es su hermano.
       ...(def.form?.page ? [{ ...list, pathMatch: 'full' as const }, ...forms] : [{ ...list, children: forms }]),

@@ -2,6 +2,8 @@ import { ImageSpec } from '../shared/resource/image-fit';
 
 /** Medidas de la webview, iguales en celular y computadora. Otro programa las cambia en `recursos.{módulo}.proporciones` de su configuración. */
 export const BANNER: ImageSpec = { proporcion: '16:7', minimo: 1200, ideal: 1600 };
+/** Los que se ven en la app del cliente, antes de entrar a la webview. */
+export const BANNER_EXTERIOR: ImageSpec = { proporcion: '7:5', minimo: 840, ideal: 1400 };
 export const LOGO_MARCA: ImageSpec = { proporcion: '1:1', minimo: 200, ideal: 512 };
 export const TARJETA: ImageSpec = { proporcion: '16:10', minimo: 640, ideal: 1200 };
 /** El beneficio abierto, su galería y los eventos. */

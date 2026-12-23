@@ -8,7 +8,9 @@
   "region": { "pais": "pe", "zonaHoraria": "America/Lima" },
   "api": { "base": "/api" },
   "sesion": { "avisoSegundos": 60 },
+  "acceso": { "microsoft": true },
   "archivos": { "imagenMaxMb": 3, "excelMaxMb": 5, "comprimidoMaxMb": 50, "comprimidos": [".zip", ".rar"] },
   "modulos": { "desactivados": [] },
+  "reglas": { "vinObligatorio": true },
   "recursos": {}
 }

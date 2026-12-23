@@ -7,25 +7,26 @@ import { DateFieldComponent } from '@zonacards/ui/date-field';
 import { DateTimeFieldComponent } from '@zonacards/ui/datetime-field';
 import { FieldComponent, InputDirective } from '@zonacards/ui/field';
 import { ZcOption } from '@zonacards/ui/listbox';
+import { IconComponent } from '@zonacards/ui/icon';
 import { LocationPickerComponent } from '@zonacards/ui/location-picker';
 import { MoneyFieldComponent } from '@zonacards/ui/money-field';
 import { NumberFieldComponent } from '@zonacards/ui/number-field';
 import { PhoneFieldComponent } from '@zonacards/ui/phone-field';
+import { RadioComponent, RadioGroupComponent } from '@zonacards/ui/radio';
 import { RichTextComponent } from '@zonacards/ui/rich-text';
 import { SelectComponent } from '@zonacards/ui/select';
 import { SwitchComponent } from '@zonacards/ui/switch';
 import { UbigeoSelectComponent, loadUbigeo } from '@zonacards/ui/ubigeo';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
-import { DayHours, LatLng, parsePhone, phoneText } from './field-values';
+import { LatLng, parsePhone, phoneText } from './field-values';
 import { GalleryFieldComponent } from './gallery-field.component';
+import { GuestsFieldComponent } from './guests-field.component';
 import { ImageFieldComponent } from './image-field.component';
-import { ListFieldComponent } from './list-field.component';
 import { PermissionsFieldComponent } from './permissions-field.component';
 import { ResourceApi } from './resource-api.service';
-import { FieldDef, FieldNote } from './resource.model';
+import { FieldDef, FieldNote, Guests } from './resource.model';
 import { htmlLength } from './rich-text';
-import { ScheduleFieldComponent } from './schedule-field.component';
 import { StepsFieldComponent } from './steps-field.component';
 
 let seq = 0;
@@ -35,7 +36,7 @@ const FAR = 0.5;
 /** Un campo del formulario: el tipo de su definición elige el control del sistema de diseño. */
 @Component({
   selector: 'app-resource-field',
-  imports: [ColorFieldComponent, ReactiveFormsModule, DateFieldComponent, DateTimeFieldComponent, FieldComponent, InputDirective, LocationPickerComponent, MoneyFieldComponent, NumberFieldComponent, PhoneFieldComponent, RichTextComponent, SelectComponent, SwitchComponent, UbigeoSelectComponent, GalleryFieldComponent, ImageFieldComponent, ListFieldComponent, PermissionsFieldComponent, ScheduleFieldComponent, StepsFieldComponent],
+  imports: [ColorFieldComponent, ReactiveFormsModule, DateFieldComponent, DateTimeFieldComponent, FieldComponent, IconComponent, InputDirective, LocationPickerComponent, MoneyFieldComponent, NumberFieldComponent, PhoneFieldComponent, RadioComponent, RadioGroupComponent, RichTextComponent, SelectComponent, SwitchComponent, UbigeoSelectComponent, GalleryFieldComponent, GuestsFieldComponent, ImageFieldComponent, PermissionsFieldComponent, StepsFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0', '[class.@lg:col-span-2]': 'field().wide' },
   template: `
@@ -45,6 +46,15 @@ const FAR = 0.5;
       <div class="grid min-w-0 gap-1" [class.@lg:pt-6]="beside()">
         <zc-switch [formControl]="$any(c)" [description]="f.hint ?? ''">{{ f.label }}</zc-switch>
         @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
+      </div>
+    } @else if (f.type === 'choice') {
+      <div [id]="ownId" tabindex="-1" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none">
+        <span class="text-body-sm font-medium leading-5" aria-hidden="true">{{ f.label }}@if (f.required) { <span class="ml-1 text-danger">*</span> }</span>
+        <zc-radio-group variant="card" class="[&>div]:sm:grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))]" [attr.aria-label]="f.label" [attr.aria-describedby]="error() ? ownId + '-e' : null" [required]="!!f.required" [value]="current()" (valueChange)="put($any($event))">
+          @for (o of f.options; track o.value) { <zc-radio [value]="o.value" [description]="o.hint ?? ''">{{ o.label }}</zc-radio> }
+        </zc-radio-group>
+        @if (hint()) { <p class="text-caption text-muted">{{ hint() }}</p> }
+        @if (error()) { <p [id]="ownId + '-e'" class="flex items-start gap-1.5 text-caption leading-5 text-danger" role="alert"><zc-icon name="s:danger-circle" [size]="16" class="mt-0.5 shrink-0" />{{ error() }}</p> }
       </div>
     } @else if (f.type === 'image') {
       <app-image-field #img [label]="f.label" [hint]="f.hint ?? ''" [space]="f.space" [required]="!!f.required" [error]="error()" [formControl]="$any(c)" />
@@ -60,16 +70,14 @@ const FAR = 0.5;
         @if (!typing()) { <button type="button" class="min-h-6 cursor-pointer justify-self-start text-body-sm font-medium text-fg underline underline-offset-2" (click)="typeCoords()">Escribir coordenadas</button> }
         @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
       </div>
-    } @else if (f.type === 'schedule') {
-      <app-schedule-field [label]="f.label" [hint]="f.hint ?? ''" [controlId]="ownId" [error]="error()" [value]="$any(current() ?? [])" (valueChange)="put($event)" />
+    } @else if (f.type === 'guests') {
+      <app-guests-field [field]="f" [controlId]="ownId" [error]="error()" [record]="record()" [value]="$any(current()) ?? noGuests" (valueChange)="put($event)" />
     } @else if (f.type === 'steps') {
       <app-steps-field [field]="f" [list]="c" [controlId]="ownId" [error]="error()" />
     } @else if (f.type === 'gallery') {
       <app-gallery-field [field]="f" [list]="c" [controlId]="ownId" [error]="error()" />
-    } @else if (f.type === 'list') {
-      <app-list-field [field]="f" [list]="c" [controlId]="ownId" [error]="error()" />
     } @else {
-      <zc-field [class]="hint() || error() || counter() ? '' : '[&>p]:-mt-2 [&>p]:min-h-0'" [label]="f.label" [hint]="hint()" [required]="!!f.required" [error]="error()" [counter]="counter()">
+      <zc-field [label]="f.label" [hint]="hint()" [required]="!!f.required" [error]="error()" [counter]="counter()">
         @switch (f.type) {
           @case ('textarea') { <textarea zcInput rows="4" [formControl]="$any(c)" [attr.maxlength]="f.maxLength ?? null"></textarea> }
           @case ('richtext') { <zc-rich-text [value]="$any(current()) || ''" (valueChange)="put($event)" [maxLength]="f.maxLength ?? 1000" (focusout)="c.markAsTouched()" /> }
@@ -115,6 +123,9 @@ export class ResourceFieldComponent implements OnInit {
   /** Interruptor en la misma fila que un campo con etiqueta: baja para quedar a la altura del control. */
   readonly beside = input(false);
   readonly note = input<FieldNote | null>(null);
+  /** ID del registro que se edita. */
+  readonly noGuests: Guests = { segmentos: [], vines: [], participantes: [] };
+  readonly record = input<number | null>(null);
   /** El botón desaparece al usarse: el foco pasa al campo que se llenó. */
   use(v: unknown) { const c = this.control(); c.setValue(v); c.markAsDirty(); c.markAsTouched(); document.getElementById(this.controlId)?.focus(); }
   private readonly lookup = inject(ResourceApi).lookup(() => this.field().lookup);
@@ -124,7 +135,7 @@ export class ResourceFieldComponent implements OnInit {
 
   /** Valor de los controles que no son de formularios reactivos. */
   readonly current = signal<unknown>(null);
-  put(v: DayHours[] | LatLng | string | null) { const c = this.control(); if (JSON.stringify(v) === JSON.stringify(c.value)) return; c.setValue(v); c.markAsDirty(); }
+  put(v: LatLng | Guests | string | null) { const c = this.control(); if (JSON.stringify(v) === JSON.stringify(c.value)) return; c.setValue(v); c.markAsDirty(); }
   /** El país elegido se conserva aunque todavía no haya número. */
   readonly phone = signal<PhoneValue>({ country: this.region.pais, number: '' });
   putPhone(v: PhoneValue) { this.phone.set(v); this.put(phoneText(v)); }
@@ -165,7 +176,6 @@ export class ResourceFieldComponent implements OnInit {
 
   private readonly message = signal<Signal<string | null>>(signal(null));
   readonly error = computed(() => this.message()());
-  // zc-field reserva una línea para su mensaje; sin mensaje, esa línea se cierra para no dejar huecos.
   readonly length = signal(0);
   readonly counter = computed(() => (['textarea', 'richtext'].includes(this.field().type) && this.field().maxLength ? `${this.length()}/${this.field().maxLength}` : null));
 

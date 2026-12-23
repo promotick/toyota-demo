@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { Action, MODULES, moduleForUrl } from '../access/modules';
 import { PROGRAM } from '../config/program-config';
 import { SKIP_SESSION_HANDLING } from '../http/http-context';
-import { Session } from './session.models';
+import { CodeSent, Session } from './session.models';
 
 const silent = () => ({ context: new HttpContext().set(SKIP_SESSION_HANDLING, true) });
 
@@ -53,9 +53,13 @@ export class SessionService {
       .then(s => { this.set(s); return true; }, () => false)
       .finally(() => { this.restoring = null; }));
   }
-  async login(correo: string, clave: string): Promise<void> {
-    this.set(await firstValueFrom(this.http.post<Session>(this.api + '/ingresar', { correo, clave }, silent())));
+  /** Pide el código por correo. La respuesta es la misma si el correo no tiene acceso. Dentro de la espera no se envía otro. */
+  requestCode(correo: string): Promise<CodeSent> { return firstValueFrom(this.http.post<CodeSent>(this.api + '/codigo', { correo }, silent())); }
+  async login(correo: string, codigo: string): Promise<void> {
+    this.set(await firstValueFrom(this.http.post<Session>(this.api + '/ingresar', { correo, codigo }, silent())));
   }
+  /** El servidor lleva a Microsoft y vuelve a `volver` con la sesión, o a /ingresar?error=… si no se pudo. */
+  microsoftUrl(volver: string): string { return `${this.api}/microsoft?volver=${encodeURIComponent(volver)}`; }
   /** Vuelve a leer permisos y menú (después de cambiar un rol o el menú) y renueva la vigencia. */
   async refresh(): Promise<void> {
     this.set(await firstValueFrom(this.http.get<Session>(this.api + '/sesion')));
@@ -69,9 +73,6 @@ export class SessionService {
     this.clear();
     this.closing = false;
   }
-  requestReset(correo: string) { return firstValueFrom(this.http.post<void>(this.api + '/recuperar', { correo }, silent())); }
-  resetPassword(token: string, clave: string) { return firstValueFrom(this.http.post<void>(this.api + '/restablecer', { token, clave }, silent())); }
-  changePassword(actual: string, nueva: string) { return firstValueFrom(this.http.post<void>(this.api + '/cambiar-clave', { actual, nueva })); }
 
   clear(): void {
     clearTimeout(this.expiryTimer);

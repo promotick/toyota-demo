@@ -19,7 +19,7 @@ import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
 import { AppError } from '../../core/http/app-error';
-import { ALERTS, Alert, Breakdown, DAYS_SHORT, DailyData, DashboardData, METRICS, Metric, busiestDay, change, rate, seriesOf, totalOf } from './dashboard.model';
+import { ALERTS, Alert, Breakdown, DailyData, DashboardData, METRICS, Metric, change, rate } from './dashboard.model';
 
 /** Día que el mes anterior no tuvo (29, 30 o 31): vacío en el gráfico, la tabla y la descarga, en vez de un 0 que no es cierto. */
 const NO_DAY = '' as unknown as number;
@@ -48,7 +48,7 @@ const NO_DAY = '' as unknown as number;
       } @else {
         <div class="grid grid-cols-[minmax(0,1fr)] gap-3">
         <p id="elegir" class="text-body-sm text-muted">Elige un indicador para verlo en el gráfico.</p>
-        <section class="grid grid-cols-2 gap-4 md:grid-cols-3 2xl:grid-cols-6" aria-label="Indicadores del mes" aria-describedby="elegir" [attr.aria-busy]="!shown() || null">
+        <section class="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-label="Indicadores del mes" aria-describedby="elegir" [attr.aria-busy]="!shown() || null">
           @for (m of metrics; track m.id) {
             @if (kpis(); as k) {
               <zc-kpi class="[&_.text-caption]:flex-wrap [&_.text-caption]:whitespace-nowrap" [label]="m.label" [value]="k[m.id].value" [delta]="k[m.id].delta" [deltaLabel]="k[m.id].before" [icon]="m.icon" [filter]="true" [pressed]="metric() === m.id" (pressedChange)="go({ ver: m.id })" />
@@ -60,7 +60,7 @@ const NO_DAY = '' as unknown as number;
 
       <div class="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         @defer (on viewport) {
-          <zc-chart kind="line" [title]="headline()" [subtitle]="subtitle()" [data]="chart()" categoryLabel="Día" [format]="format()"
+          <zc-chart kind="line" [title]="headline()" [subtitle]="subtitle()" [data]="chart()" categoryLabel="Día" [format]="format"
             [loading]="daily.isLoading()" [error]="!!daily.error()" [reference]="refOf(daily.error())" (retry)="daily.reload()" />
         } @placeholder { <zc-skeleton variant="block" class="h-[360px]" /> }
 
@@ -87,13 +87,15 @@ const NO_DAY = '' as unknown as number;
             } @else { <zc-skeleton variant="block" class="h-[160px]" /> }
           </section>
           @defer (on viewport) {
-            <zc-chart kind="heatmap" [title]="hoursTitle()" subtitle="Visitas del mes por día de la semana y hora" [data]="hours()" height="370px" categoryLabel="Hora"
-              [loading]="detail.isLoading()" [error]="!!detail.error()" [reference]="refOf(detail.error())" (retry)="detail.reload()" />
-          } @placeholder { <zc-skeleton variant="block" class="h-[360px]" /> }
+            <zc-chart kind="bar-h" [title]="groupTitle()" [subtitle]="'Beneficios canjeados por ' + (group() === 'categorias' ? 'categoría' : 'segmento del participante')" [data]="groups()" [height]="group() === 'categorias' ? '340px' : '160px'"
+              [categoryLabel]="group() === 'categorias' ? 'Categoría' : 'Segmento'" [loading]="detail.isLoading()" [error]="!!detail.error()" [reference]="refOf(detail.error())" (retry)="detail.reload()">
+              <zc-segmented zcChartFilters label="Agrupar por" size="sm" [options]="groupOptions" [(value)]="group" />
+            </zc-chart>
+          } @placeholder { <zc-skeleton variant="block" class="h-[440px]" /> }
         </div>
 
         <section class="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="top" [attr.aria-busy]="detail.isLoading() || null">
-          <div><h2 id="top" class="text-title-sm font-semibold">Los beneficios más canjeados</h2><p class="text-body-sm text-muted">Canjes y tasa de canje sobre sus visitas</p></div>
+          <div><h2 id="top" class="text-title-sm font-semibold">Los beneficios más canjeados</h2><p class="text-body-sm text-muted">Canjes del mes</p></div>
           @if (detail.error(); as e) {
             <p class="text-body-sm text-muted">No se pudo cargar el ranking. Ref. {{ refOf(e) }}</p>
             <button zcButton variant="outline" size="sm" class="self-start" (click)="detail.reload()">Reintentar</button>
@@ -105,7 +107,7 @@ const NO_DAY = '' as unknown as number;
                     @if (canSeeBenefits) { <a class="inline-flex min-h-6 items-center font-medium text-fg no-underline hover:underline" [routerLink]="benefitsLink" [queryParams]="{ q: b.titulo }">{{ b.titulo }}</a> } @else { <span class="font-medium">{{ b.titulo }}</span> }
                     <span class="block text-caption text-muted">{{ b.marca }}</span>
                   </span>
-                  <span class="text-right text-body-sm"><strong class="num font-semibold">{{ fmt.number(b.canjes) }}</strong><span class="num block text-caption text-muted">{{ b.rate }}</span></span>
+                  <strong class="num text-right text-body-sm font-semibold">{{ fmt.number(b.canjes) }}</strong>
                   <span class="col-span-2 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"><span class="block h-full rounded-full bg-(--chart-1)" [style.width.%]="b.width"></span></span>
                 </li>
               } @empty { <li class="py-3 text-body-sm text-muted">Aún no hay canjes este mes.</li> }
@@ -114,13 +116,6 @@ const NO_DAY = '' as unknown as number;
           } @else { <zc-skeleton variant="block" class="h-[480px]" /> }
         </section>
       </div>
-
-      @defer (on viewport) {
-        <zc-chart kind="bar-h" [title]="groupTitle()" [subtitle]="'Beneficios canjeados por ' + (group() === 'categorias' ? 'categoría' : 'catálogo del participante')" [data]="groups()" [height]="group() === 'categorias' ? '340px' : '160px'"
-          [categoryLabel]="group() === 'categorias' ? 'Categoría' : 'Catálogo'" [loading]="detail.isLoading()" [error]="!!detail.error()" [reference]="refOf(detail.error())" (retry)="detail.reload()">
-          <zc-segmented zcChartFilters label="Agrupar por" size="sm" [options]="groupOptions" [(value)]="group" />
-        </zc-chart>
-      } @placeholder { <zc-skeleton variant="block" class="h-[440px]" /> }
     </div>
 
     <ng-template #attention>
@@ -171,12 +166,11 @@ export class DashboardPage {
   readonly shown = linkedSignal<DashboardData | undefined, DashboardData | undefined>({ source: () => (this.totals.hasValue() ? this.totals.value() : undefined), computation: (v, p) => v ?? p?.value });
 
   // Indicadores
-  private text(m: Metric, n: number) { const f = METRICS.find(x => x.id === m)!.format; return f === 'money' ? this.fmt.money(n) : f === 'percent' ? this.fmt.percent(n) : this.fmt.number(n); }
   readonly kpis = computed(() => {
     const d = this.shown(); if (!d) return null;
     return Object.fromEntries(METRICS.map(m => {
-      const now = totalOf(d, m.id); const before = totalOf(d.anterior, m.id);
-      return [m.id, { value: this.text(m.id, now), delta: change(now, before), before: `vs. ${this.text(m.id, before)}` }];
+      const now = d[m.id]; const before = d.anterior[m.id];
+      return [m.id, { value: this.fmt.number(now), delta: change(now, before), before: `vs. ${this.fmt.number(before)}` }];
     })) as Record<Metric, { value: string; delta: number | null; before: string }>;
   });
   /** «1 al 22 de noviembre»: con qué se compara, dicho una sola vez. */
@@ -184,10 +178,10 @@ export class DashboardPage {
   readonly period = computed(() => `${this.monthLabel()}${this.beforeText() ? ', comparado con el periodo ' + this.beforeText() : ''}`);
 
   // Tendencia
-  readonly format = computed(() => { const m = this.metric(); return (v: number) => (typeof v === 'number' ? this.text(m, v) : '—'); });
+  readonly format = (v: number) => (typeof v === 'number' ? this.fmt.number(v) : '—');
   readonly chart = computed<ChartData | null>(() => {
     if (!this.daily.hasValue()) return null;
-    const d = this.daily.value(); const now = seriesOf(d, this.metric()); const before = seriesOf(d.anterior, this.metric());
+    const d = this.daily.value(); const now = d[this.metric()]; const before = d.anterior[this.metric()];
     if (!now.some(Boolean) && !before.some(Boolean)) return null;
     return { categories: d.dias.map(String), series: [{ name: this.monthLabel(), values: now }, { name: 'Mes anterior', values: d.dias.map((_, i) => before[i] ?? NO_DAY), dashed: true }] };
   });
@@ -195,7 +189,7 @@ export class DashboardPage {
   readonly headline = computed(() => {
     const label = this.def().label; const d = this.totals.hasValue() ? this.totals.value() : undefined;
     if (!this.daily.hasValue() || !d) return `${label} por día`;
-    const v = change(totalOf(d, this.metric()), totalOf(d.anterior, this.metric()));
+    const v = change(d[this.metric()], d.anterior[this.metric()]);
     if (v === null) return `${label} por día`;
     return `${label}: ${v ? `${this.fmt.percent(Math.abs(v))} ${v > 0 ? 'más' : 'menos'} que` : 'igual que'} en ${this.month() === this.months[0].value ? 'el mismo tramo de ' : ''}${this.monthName(d.anterior.hasta)}`;
   });
@@ -221,7 +215,7 @@ export class DashboardPage {
   });
   readonly funnelTitle = computed(() => { const e = this.parts()?.embudo; return e?.visitaron ? `El ${this.fmt.percent(Math.round(rate(e.canjearon, e.visitaron)))} de quienes visitaron canjeó un beneficio` : 'De la visita al canje'; });
   readonly group = signal<'categorias' | 'catalogos' | null>('categorias');
-  readonly groupOptions = [{ value: 'categorias' as const, label: 'Categoría' }, { value: 'catalogos' as const, label: 'Catálogo' }];
+  readonly groupOptions = [{ value: 'categorias' as const, label: 'Categoría' }, { value: 'catalogos' as const, label: 'Segmento' }];
   private readonly ranked = computed(() => this.parts()?.[this.group() ?? 'categorias'] ?? []);
   readonly groups = computed<ChartData | null>(() => { const r = this.ranked(); return r.length ? { categories: r.map(x => x.nombre), series: [{ name: 'Canjes', values: r.map(x => x.canjes) }] } : null; });
   readonly groupTitle = computed(() => {
@@ -230,20 +224,10 @@ export class DashboardPage {
   });
   readonly top = computed(() => {
     const l = this.parts()?.beneficios; const max = l?.[0]?.canjes ?? 1;
-    return l?.map(b => ({ ...b, width: (b.canjes / max) * 100, rate: b.visitas ? this.fmt.percent(Math.round(rate(b.canjes, b.visitas))) : '—' })) ?? null;
+    return l?.map(b => ({ ...b, width: (b.canjes / max) * 100 })) ?? null;
   });
   readonly canSeeBenefits = this.session.can('beneficios');
   readonly benefitsLink = routeOf(moduleById('beneficios'));
-  readonly hours = computed<ChartData | null>(() => {
-    const h = this.parts()?.horas; if (!h?.dias.some(d => d.some(Boolean))) return null;
-    return { categories: h.dias[0].map((_, i) => `${h.desde + i}:00`), series: h.dias.map((values, i) => ({ name: DAYS_SHORT[i], values })) };
-  });
-  readonly hoursTitle = computed(() => {
-    const h = this.parts()?.horas; const m = this.month(); const today = this.fmt.today();
-    const days = today.startsWith(m) ? Number(today.slice(8, 10)) : new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
-    const day = h && busiestDay(h.dias, m, days);
-    return day ? `El ${day} es el día con más visitas en promedio` : 'Cuándo visitan';
-  });
 
   private name(iso: string) { return formatDate(isoToDate(iso), 'month', { timeZone: 'UTC' }); }
   private monthName(iso: string) { return this.name(iso.slice(0, 7) + '-01').split(' ')[0].toLowerCase(); }

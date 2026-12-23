@@ -36,7 +36,6 @@ export const GROUP_LOOK: Record<string, { icon: IconName; activeIcon?: IconName;
 const G = { ben: 'Beneficios', cup: 'Cupones', con: 'Contenidos', par: 'Participantes', rep: 'Reportes', seg: 'Seguridad', cfg: 'Configuración' };
 const CRUD: readonly Action[] = ['ver', 'crear', 'editar'];
 const ALL: readonly Action[] = [...CRUD, 'importar', 'exportar'];
-const CUPONES: readonly Action[] = ['ver', 'importar', 'exportar', 'anular'];
 const REPORT: readonly Action[] = ['ver', 'exportar'];
 
 /**
@@ -49,25 +48,26 @@ export const MODULES: readonly AppModule[] = [
   { id: 'locales', path: '/beneficios/locales', grupo: G.ben, nombre: 'Locales', alta: 'Nuevo local', icon: 's:map-point', acciones: ALL },
   { id: 'bloqueos', path: '/beneficios/bloqueos', dentroDe: 'locales', grupo: G.ben, nombre: 'Bloqueos de calendario', alta: 'Nuevo bloqueo', icon: 's:calendar', acciones: ALL },
   { id: 'categorias', path: '/beneficios/categorias', grupo: G.ben, nombre: 'Categorías', alta: 'Nueva categoría', icon: 's:tag', acciones: ALL },
-  { id: 'catalogos', path: '/administracion/catalogos', grupo: G.ben, nombre: 'Catálogos', alta: 'Nuevo catálogo', icon: 's:layers', acciones: CRUD },
-  { id: 'imagenes', path: '/beneficios/carga-imagenes', ruta: '/beneficios/lista/imagenes', dentroDe: 'beneficios', grupo: G.ben, nombre: 'Carga de imágenes', icon: 's:cloud-upload', acciones: ['ver', 'importar'] },
+  { id: 'catalogos', path: '/administracion/catalogos', grupo: G.ben, nombre: 'Segmentos', alta: 'Nuevo segmento', icon: 's:layers', acciones: CRUD },
 
-  { id: 'reutilizables', path: '/beneficios/beneficios-reutilizables', grupo: G.cup, nombre: 'Cupones reutilizables', icon: 's:refresh', acciones: CUPONES },
-  { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.cup, nombre: 'Cupones de un solo uso', icon: 's:ticket', acciones: CUPONES },
+  { id: 'reutilizables', path: '/beneficios/beneficios-reutilizables', grupo: G.cup, nombre: 'Cupones reutilizables', icon: 's:refresh', acciones: ['ver', 'editar', 'importar', 'exportar', 'anular'] },
+  { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.cup, nombre: 'Cupones de un solo uso', icon: 's:ticket', acciones: ['ver', 'importar', 'exportar'] },
+  { id: 'cupones-unicos', path: '/beneficios/cupones-un-solo-uso', dentroDe: 'precarga', grupo: G.cup, nombre: 'Códigos de un solo uso', icon: 's:ticket', acciones: ['ver', 'exportar', 'anular'] },
 
   { id: 'banners', path: '/administracion/banners', grupo: G.con, nombre: 'Banners', alta: 'Nuevo banner', icon: 's:gallery', acciones: CRUD },
   { id: 'eventos', path: '/beneficios/eventos', grupo: G.con, nombre: 'Eventos', alta: 'Nuevo evento', icon: 's:calendar', acciones: ALL },
   { id: 'inscripciones', path: '/beneficios/inscripciones', dentroDe: 'eventos', grupo: G.con, nombre: 'Inscritos', icon: 's:checklist-minimalistic', acciones: ['ver', 'exportar', 'anular'] },
+  { id: 'invitados', path: '/beneficios/invitados', dentroDe: 'eventos', grupo: G.con, nombre: 'Invitados', icon: 's:users-group-rounded', acciones: ['ver', 'exportar'] },
   { id: 'preguntas', path: '/administracion/preguntas', grupo: G.con, nombre: 'Preguntas frecuentes', alta: 'Nueva pregunta', icon: 's:question-circle', acciones: CRUD },
 
   { id: 'participantes', path: '/participantes', ruta: '/participantes/lista', grupo: G.par, nombre: 'Participantes', icon: 's:users-group-rounded', acciones: ['ver', 'editar'] },
   { id: 'participantes-carga', path: '/participantes/importar', ruta: '/participantes/lista/importar', dentroDe: 'participantes', grupo: G.par, nombre: 'Carga de participantes', icon: 's:upload-minimalistic', acciones: ['ver', 'importar'] },
   { id: 'vin', path: '/administracion/vin', grupo: G.par, nombre: 'VIN', alta: 'Nuevo VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
 
-  // Tres vistas de una misma pantalla. Cada una tiene su permiso: se puede mostrar los cupones sin los montos.
+  // Dos vistas de una misma pantalla. Cada una tiene su permiso: se pueden mostrar los cupones sin decir de quién son.
   { id: 'reporte-canjes', path: '/reportes/canjes', grupo: G.rep, nombre: 'Canjes', icon: 's:ticket-sale', acciones: REPORT },
-  { id: 'reporte-consumos', path: '/reportes/consumos', dentroDe: 'reporte-canjes', grupo: G.rep, nombre: 'Canjes: montos', icon: 's:bill-list', acciones: REPORT },
   { id: 'reporte-canjeados', path: '/reportes/beneficios-canjeados', dentroDe: 'reporte-canjes', grupo: G.rep, nombre: 'Canjes: participantes', icon: 's:check-circle', acciones: REPORT },
+  { id: 'reporte-reutilizables', path: '/reportes/cupones-reutilizables', grupo: G.rep, nombre: 'Reutilizables generados', icon: 's:refresh', acciones: REPORT },
   { id: 'reporte-visitados', path: '/reportes/beneficios-visitados', grupo: G.rep, nombre: 'Beneficios visitados', icon: 's:eye', acciones: REPORT },
   { id: 'reporte-visitas', path: '/reportes/visitas', grupo: G.rep, nombre: 'Visitas', icon: 's:chart-2', acciones: REPORT },
   { id: 'reporte-participantes', path: '/reportes/participantes', grupo: G.rep, nombre: 'Registros', icon: 's:user-check', acciones: REPORT },
@@ -75,10 +75,6 @@ export const MODULES: readonly AppModule[] = [
 
   { id: 'usuarios', path: '/seguridad/usuarios', grupo: G.seg, nombre: 'Usuarios', alta: 'Nuevo usuario', icon: 's:user-rounded', acciones: CRUD },
   { id: 'roles', path: '/seguridad/roles', grupo: G.seg, nombre: 'Roles y permisos', alta: 'Nuevo rol', icon: 's:shield-keyhole', acciones: CRUD },
-  // Se llama «cambios» y no «actividad»: esa pestaña de las fichas son visitas y canjes.
-  { id: 'cambios', path: '/seguridad/cambios', grupo: G.seg, nombre: 'Registro de cambios', icon: 's:history', acciones: REPORT },
-  { id: 'importaciones', path: '/seguridad/importaciones', dentroDe: 'cambios', grupo: G.seg, nombre: 'Registro de importaciones', icon: 's:upload-minimalistic', acciones: REPORT },
-  { id: 'descargas', path: '/seguridad/descargas', dentroDe: 'cambios', grupo: G.seg, nombre: 'Registro de descargas', icon: 's:download-minimalistic', acciones: REPORT },
 
   { id: 'programa', path: '/administracion/programa', grupo: G.cfg, nombre: 'Configuración del programa', icon: 's:tuning-2', acciones: ['ver', 'editar'] },
   { id: 'menus', path: '/seguridad/menus', grupo: G.cfg, nombre: 'Menú', icon: 's:hamburger-menu', acciones: ['ver', 'editar'] },

@@ -24,14 +24,14 @@ const distinct = (id: string, label: string, field: string): TotalDef => ({ id, 
 const report = (d: Omit<ResourceDef, 'singular' | 'plural' | 'view'> & Partial<ResourceDef>, hecho?: readonly [string, IconName]): ResourceDef => ({ singular: 'registro', plural: 'registros', view: 'table', ...(hecho ? { detail: ficha(...hecho, d.columns) } : {}), ...d });
 
 /** Ficha de un reporte: el beneficio, el hecho (canje o visita, con todo lo que no es de los otros dos) y quién fue. */
-const DEL_BENEFICIO = ['promocion', 'marca', 'categoria', 'local', 'subvencionado']; const DEL_PARTICIPANTE = ['participante', 'nombres', 'apellidos', 'documento', 'identificador', 'segmento', 'usuario', 'email', 'vin', 'estadoTexto'];
+const DEL_BENEFICIO = ['promocion', 'marca', 'categoria', 'subvencionado']; const DEL_PARTICIPANTE = ['participante', 'nombres', 'apellidos', 'documento', 'identificador', 'segmento', 'usuario', 'email', 'vin', 'estadoTexto'];
 const ficha = (title: string, icon: IconName, columns: readonly ColumnDef[]): DetailDef => {
   const has = (ids: readonly string[]) => ids.filter(id => columns.some(c => c.id === id)); const known = new Set([...DEL_BENEFICIO, ...DEL_PARTICIPANTE, ...columns.flatMap(c => c.ref?.id ?? [])]);
   return { groups: [{ title: 'Beneficio', icon: 's:gift', fields: has(DEL_BENEFICIO) }, { title, icon, fields: columns.map(c => c.id).filter(id => !known.has(id) && id !== 'hora').flatMap(id => (id === 'fecha' ? ['fecha', ...has(['hora'])] : [id])) }, { title: 'Participante', icon: 's:user-rounded', fields: has(DEL_PARTICIPANTE) }] };
 };
 
-/** Los tres tienen los mismos filtros: al cambiar de vista se siguen viendo los mismos canjes. */
-const VISTAS = [{ module: 'reporte-canjes', label: 'Cupones' }, { module: 'reporte-consumos', label: 'Montos' }, { module: 'reporte-canjeados', label: 'Participantes' }];
+/** Los dos tienen los mismos filtros: al cambiar de vista se siguen viendo los mismos canjes. */
+const VISTAS = [{ module: 'reporte-canjes', label: 'Cupones' }, { module: 'reporte-canjeados', label: 'Participantes' }];
 export const REPORTES: Record<string, ResourceDef> = {
   'reporte-participantes': report({
     module: 'reporte-participantes', titulo: 'Registros de participantes', icon: 's:user-check', sort: { id: 'fechaRegistro', desc: true }, search: { placeholder: 'Nombre, documento o email', fields: ['nombres', 'apellidoPaterno', 'nroDocumento', 'usuario', 'email'] },
@@ -39,13 +39,6 @@ export const REPORTES: Record<string, ResourceDef> = {
     totals: [count('Participantes registrados'), sum('visitas', 'Visitas acumuladas'), sum('canjes', 'Canjes acumulados')],
     columns: lead(['nombres', 'apellidoPaterno', 'tipoDocumento', 'nroDocumento', 'fechaRegistro', 'visitas', 'canjes'], [...COLUMNAS_PARTICIPANTE, { id: 'estadoTexto', header: 'Estado' }]), detail: { groups: PARTICIPANTES.detail!.groups },
   }),
-  'reporte-consumos': report({
-    module: 'reporte-consumos', titulo: 'Canjes', views: VISTAS, icon: 's:bill-list', sort: { id: 'fecha', desc: true }, search: { placeholder: 'Promoción, marca, cupón o participante', fields: ['promocion', 'marca', 'cupon', 'identificador', 'participante'] },
-    filters: [periodo(1), ...DE_QUIEN, SUBVENCION, PARTICIPANTE], card: { title: 'promocion', subtitle: 'marca', fields: ['fecha', 'monto', 'descuento', 'total'] },
-    totals: [count('Canjes'), sum('monto', 'Monto consumido', 'money'), sum('descuento', 'Descuento otorgado', 'money'), sum('total', 'Total a pagar', 'money')],
-    columns: lead(['promocion', 'fecha', 'marca', 'participante', 'monto', 'descuento', 'total'], [nombre('identificador'), { id: 'id', header: 'Ítem', type: 'number' }, { id: 'promocion', header: 'Promoción', ref: OFERTA, cell: { below: ['marca'] } }, ...PROMO, { id: 'local', header: 'Local de la marca' }, { id: 'promocionId', header: 'Código promoción', type: 'number', hidden: true }, { id: 'cupon', header: 'Código cupón' }, { id: 'dispositivo', header: 'Dispositivo', hidden: true },
-      { id: 'monto', header: 'Monto consumido', type: 'money', sortable: true }, { id: 'porcentaje', header: '% descuento', type: 'percent' }, { id: 'descuento', header: 'Monto a descontar', type: 'money' }, { id: 'total', header: 'Total a pagar', type: 'money', sortable: true }, ...FECHA]),
-  }, ['Canje', 's:ticket-sale']),
   'reporte-canjes': report({
     module: 'reporte-canjes', titulo: 'Canjes', views: VISTAS, icon: 's:ticket-sale', sort: { id: 'fecha', desc: true }, search: { placeholder: 'Promoción, marca, cupón o participante', fields: ['promocion', 'marca', 'cupon', 'identificador', 'participante'], global: ['cupon'] },
     filters: [periodo(1), ...DE_QUIEN, SUBVENCION, PARTICIPANTE], card: { title: 'promocion', subtitle: 'marca', fields: ['cupon', 'montoCupon'], footer: { field: 'fecha', label: 'Fecha', empty: 'Sin fecha' } },
@@ -53,6 +46,13 @@ export const REPORTES: Record<string, ResourceDef> = {
     columns: lead(['promocion', 'fecha', 'marca', 'participante', 'cupon', 'montoCupon', 'subvencionado'], [nombre('identificador'), { id: 'id', header: 'Ítem', type: 'number' }, { id: 'promocion', header: 'Promoción', ref: OFERTA, cell: { below: ['marca'] } }, ...PROMO, { id: 'promocionId', header: 'Código promoción', type: 'number', hidden: true }, { id: 'dispositivo', header: 'Dispositivo', hidden: true }, { id: 'cupon', header: 'Código cupón' },
       { id: 'subvencionado', header: '¿Subvencionado?', type: 'boolean' }, { id: 'operador', header: 'Operador', hidden: true }, { id: 'montoCupon', header: 'Monto del cupón', type: 'money', sortable: true }, ...FECHA, { id: 'vin', header: 'VIN', module: 'vin' }]),
   }, ['Canje', 's:ticket-sale']),
+  // Una fila por cupón generado, se haya canjeado o no: es lo que baja del límite.
+  'reporte-reutilizables': report({
+    module: 'reporte-reutilizables', titulo: 'Cupones reutilizables generados', icon: 's:refresh', sort: { id: 'fecha', desc: true }, search: { placeholder: 'Código, beneficio, marca o participante', fields: ['codigo', 'promocion', 'marca', 'documento', 'participante'], global: [] },
+    filters: [periodo(1), ...DE_QUIEN, PARTICIPANTE, { id: 'cuponId', label: 'Cupón', type: 'record', module: 'reutilizables', name: ['codigo'] }], card: { title: 'promocion', subtitle: 'marca', fields: ['participante', 'codigo'], footer: { field: 'fecha', label: 'Generado', empty: 'Sin fecha' } },
+    totals: [count('Cupones generados'), distinct('beneficios', 'Beneficios', 'promocionId'), distinct('participantes', 'Participantes que generaron', 'identificador')],
+    columns: lead(['promocion', 'fecha', 'codigo', 'marca', 'participante', 'documento'], [nombre('identificador'), { id: 'documento', header: 'Nro. documento' }, ...PROMO, { id: 'promocionId', header: 'ID beneficio', type: 'number', hidden: true }, { id: 'promocion', header: 'Beneficio', ref: OFERTA, cell: { below: ['marca'] } }, { id: 'codigo', header: 'Código', ref: { module: 'reutilizables', id: 'cuponId' } }, ...FECHA, { id: 'vin', header: 'VIN', module: 'vin', hidden: true }]),
+  }, ['Cupón generado', 's:ticket']),
   'reporte-visitados': report({
     module: 'reporte-visitados', titulo: 'Beneficios visitados', icon: 's:eye', sort: { id: 'visitas', desc: true }, search: { placeholder: 'Participante, promoción o marca', fields: ['documento', 'participante', 'promocion', 'marca'] },
     filters: [periodo(1), ...DE_QUIEN, PARTICIPANTE], card: { title: 'promocion', subtitle: 'marca', fields: ['participante', 'visitas'], footer: { field: 'mes', extra: 'anio', label: 'Visitado en', empty: 'Sin fecha' } },

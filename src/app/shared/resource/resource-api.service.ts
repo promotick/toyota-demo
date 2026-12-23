@@ -4,9 +4,12 @@ import { downloadBlob, exportFileName, MIME } from '@zonacards/ui/core';
 import { firstValueFrom } from 'rxjs';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
-import { ActivitySummary, BulkResult, ChangeEntry, Impact, ImportRecord, ImportSummary, ListResponse, LookupName, LookupOption, RelatedGroup, ResourceDef, ResourceQuery, Row } from './resource.model';
+import { ActivitySummary, BulkResult, ImageAssignment, ImageMatch, Guests, GuestCount, GuestFile, Impact, ImportSummary, ListResponse, LookupName, LookupOption, RelatedGroup, ResourceDef, ResourceQuery, Row } from './resource.model';
 import { Photo } from './rich-text';
 import { endpointsOf, toExportParams, toListBody } from './resource.util';
+
+/** A la API solo viajan los IDs. */
+const guestIds = (g: Guests) => ({ segmentos: g.segmentos, vines: g.vines.map(x => x.id), participantes: g.participantes.map(x => x.id) });
 
 /** Única puerta HTTP de los recursos. Si el backend cambia de contrato, se adapta aquí y no en las pantallas. */
 @Injectable({ providedIn: 'root' })
@@ -24,14 +27,9 @@ export class ResourceApi {
   }
   lookupOnce(name: LookupName) { return firstValueFrom(this.http.get<LookupOption[]>(`${this.base}/opciones/${name}`)); }
 
-  /** Ficha completa, historial y actividad de un registro. Se llaman en un contexto de inyección; sin id no piden nada. */
+  /** Ficha completa, actividad y relacionados de un registro. Se llaman en un contexto de inyección; sin id no piden nada. */
   record(def: () => ResourceDef, id: () => number | undefined) { return httpResource<Row>(() => { const i = id(); return i === undefined ? undefined : endpointsOf(def(), this.base).detail(i); }); }
-  history(def: () => ResourceDef, id: () => number) { return httpResource<ChangeEntry[]>(() => endpointsOf(def(), this.base).history(id())); }
   activity(def: () => ResourceDef, id: () => number) { return httpResource<ActivitySummary>(() => endpointsOf(def(), this.base).activity(id())); }
-
-  /** Las últimas importaciones de un módulo, para quien puede importar en él. */
-  imports(def: () => ResourceDef) { return httpResource<ImportRecord[]>(() => endpointsOf(def(), this.base).imports); }
-  importErrorsOf(def: ResourceDef, id: number) { return this.download(endpointsOf(def, this.base).importErrorsOf(id), `errores ${def.titulo} ${id}`); }
   related(def: () => ResourceDef, id: () => number) { return httpResource<RelatedGroup[]>(() => endpointsOf(def(), this.base).related(id())); }
 
   get(def: Pick<ResourceDef, 'module' | 'endpoints'>, id: number) { return firstValueFrom(this.http.get<Row>(endpointsOf(def, this.base).detail(id))); }
@@ -56,12 +54,22 @@ export class ResourceApi {
     }
     return firstValueFrom(this.http.post<void>(endpointsOf(def, this.base).images, body));
   }
+  matchImages(def: ResourceDef, nombres: readonly string[]) { return firstValueFrom(this.http.post<{ resultados: ImageMatch[] }>(endpointsOf(def, this.base).matchImages, { archivos: nombres })); }
+  openArchive(def: ResourceDef, file: File) { const body = new FormData(); body.set('archivo', file, file.name); return firstValueFrom(this.http.post<{ archivos: string[] }>(endpointsOf(def, this.base).openArchive, body)); }
+  uploadArchive(def: ResourceDef, file: File, list: readonly ImageAssignment[]) {
+    const body = new FormData(); body.set('archivo', file, file.name); body.set('asignaciones', JSON.stringify(list));
+    return firstValueFrom(this.http.post<{ resultados: { nombre: string; ok: boolean; mensaje: string }[]; aviso?: string }>(endpointsOf(def, this.base).uploadArchive, body));
+  }
+  /** Cuántas personas suman esos invitados, sin repetir. `id`: el evento que se edita. */
+  countGuests(g: Guests, id: number | null) { return firstValueFrom(this.http.post<GuestCount>(`${this.base}/beneficios/eventos/contar-invitados`, { invitados: guestIds(g), eventoId: id })); }
+  readGuests(file: File) { const body = new FormData(); body.set('excelfile', file, file.name); return firstValueFrom(this.http.post<GuestFile>(`${this.base}/beneficios/eventos/leer-invitados`, body)); }
+  listOnce(def: Pick<ResourceDef, 'module' | 'endpoints'>, q: ResourceQuery) { return firstValueFrom(this.http.post<ListResponse>(endpointsOf(def, this.base).list, toListBody(q))); }
   /** Con `review` el servidor revisa el archivo y no guarda nada. */
-  async importXlsx(def: ResourceDef, file: File, review: boolean, completing = false): Promise<ImportSummary> {
+  async importXlsx(def: ResourceDef, file: File, review: boolean): Promise<ImportSummary> {
     const body = new FormData();
     body.set('excelfile', file, file.name);
     if (review) body.set('validar', '1');
-    return firstValueFrom(this.http.post<ImportSummary>(endpointsOf(def, this.base)[completing ? 'completeUpload' : 'importXlsx'], body));
+    return firstValueFrom(this.http.post<ImportSummary>(endpointsOf(def, this.base).importXlsx, body));
   }
 
   /** Con `ids` descarga solo esos registros, en el orden del listado. */
@@ -69,8 +77,8 @@ export class ResourceApi {
     const params = ids ? { orden: toExportParams(q)['orden'], ids: ids.join(',') } : toExportParams(q);
     return this.download(endpointsOf(def, this.base).exportXlsx, [def.titulo, def.views?.find(v => v.module === def.module)?.label.toLowerCase()].filter(Boolean).join(' '), params);
   }
-  /** Los registros incompletos, listos para llenar. */
-  completeXlsx(def: ResourceDef) { return this.download(endpointsOf(def, this.base).completeXlsx, `${def.titulo} por completar`); }
+  /** Los registros actuales, con su ID y en el formato de importar. `params` son la búsqueda y los filtros del listado. */
+  currentXlsx(def: ResourceDef, params: Record<string, string>) { return this.download(endpointsOf(def, this.base).currentXlsx, `${def.plural} para actualizar`, params); }
   importErrors(def: ResourceDef) { return this.download(endpointsOf(def, this.base).importErrors, `errores ${def.titulo}`); }
   async download(url: string, title: string, params: Record<string, string> = {}): Promise<void> {
     const full = url.startsWith(this.base) ? url : this.base + url;

@@ -88,7 +88,7 @@ export class ValueComponent {
   readonly text = computed(() => textOf(this.column(), this.value(), this.fmt));
   readonly state = computed(() => this.column().states?.[String(this.value())]);
   readonly links = computed<{ text: string; ref?: SheetRef; path?: string; query?: Record<string, string>; label?: string }[]>(() => {
-    const { ref, count, header } = this.column(); const r = this.row(); const module = ref ? ref.module ?? String(r?.[ref.from] ?? '') : count?.module;
+    const { ref, count, header } = this.column(); const r = this.row(); const module = ref?.module ?? count?.module;
     if (!r || !module || !this.session.can(module)) return [];
     if (count) return Number(this.value()) > 0 ? [{ text: this.text(), path: routeOf(moduleById(count.module)), query: { ['f.' + count.filter]: String(r.id) }, label: `${header}: ver ${this.text()}` }] : [];
     const ids = [r[ref!.id]].flat(); const texts = [this.value()].flat().map(String);

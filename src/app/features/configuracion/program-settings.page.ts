@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal, vi
 import { AlertComponent } from '@zonacards/ui/alert';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { IconComponent } from '@zonacards/ui/icon';
-import { OverlayComponent } from '@zonacards/ui/overlay';
 import { PageHeaderComponent } from '@zonacards/ui/page-header';
 import { SkeletonComponent } from '@zonacards/ui/skeleton';
 import { StateComponent } from '@zonacards/ui/state';
@@ -14,7 +13,6 @@ import { AppError, errorMessage } from '../../core/http/app-error';
 import { ResourceApi } from '../../shared/resource/resource-api.service';
 import { ResourceDetailComponent } from '../../shared/resource/resource-detail.component';
 import { FormSubmit, ResourceFormComponent } from '../../shared/resource/resource-form.component';
-import { ResourceHistoryComponent } from '../../shared/resource/resource-history.component';
 import { warnOnUnload } from '../../shared/resource/resource-memory';
 import { ResourceDef } from '../../shared/resource/resource.model';
 import { applyProgram } from '../../shared/resource/resource.util';
@@ -24,13 +22,11 @@ const ID = 1;
 
 @Component({
   selector: 'app-program-settings',
-  imports: [AlertComponent, ButtonDirective, IconComponent, OverlayComponent, PageHeaderComponent, ResourceDetailComponent, ResourceFormComponent, ResourceHistoryComponent, SkeletonComponent, StateComponent],
+  imports: [AlertComponent, ButtonDirective, IconComponent, PageHeaderComponent, ResourceDetailComponent, ResourceFormComponent, SkeletonComponent, StateComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="mx-auto grid w-full max-w-(--content-narrow) grid-cols-[minmax(0,1fr)] gap-6" [class]="canEdit() ? 'xl:max-w-[calc(var(--content-narrow)+14rem)]' : ''">
-      <zc-page-header [title]="def().titulo" subtitle="Lo que ven y usan los participantes en la plataforma.">
-        @if (canEdit()) { <button type="button" zcButton variant="outline" (click)="history.set(true)"><zc-icon name="s:history" [size]="16" />Historial</button> }
-      </zc-page-header>
+      <zc-page-header [title]="def().titulo" subtitle="Lo que ven y usan los participantes en la plataforma." />
       @if (row.error()) {
         <zc-state kind="error" icon="s:danger-circle" title="No se pudo abrir la configuración" [text]="loadError().message" [reference]="loadError().reference">
           <button zcButton variant="outline" (click)="row.reload()"><zc-icon name="s:refresh" [size]="16" />Reintentar</button>
@@ -44,21 +40,18 @@ const ID = 1;
           </app-resource-form>
         }
       } @else { <app-resource-detail [def]="def()" [row]="row.value()" /> }
-    </div>
-    @if (history()) { <zc-drawer title="Historial" [subtitle]="def().titulo" [open]="true" (closed)="history.set(false)"><app-resource-history [def]="def()" [rowId]="id" /></zc-drawer> }`,
+    </div>`,
 })
 export class ProgramSettingsPage implements HasUnsavedChanges {
   private readonly api = inject(ResourceApi);
   private readonly session = inject(SessionService);
   private readonly toast = inject(ToastService);
   private readonly program = inject(PROGRAM);
-  readonly id = ID;
   readonly resourceDef = input.required<ResourceDef>();
   readonly def = computed(() => applyProgram(this.resourceDef(), this.program));
   readonly canEdit = computed(() => this.session.can(this.def().module, 'editar'));
   readonly row = this.api.record(this.def, () => ID);
   readonly loadError = computed(() => { const e = this.row.error(); return e instanceof AppError ? e : new AppError(500, errorMessage(e), ''); });
-  readonly history = signal(false);
   readonly busy = signal(false);
   readonly failure = signal<{ title: string; text: string } | null>(null);
   /** Cada vuelta dibuja el formulario de nuevo con lo guardado. */

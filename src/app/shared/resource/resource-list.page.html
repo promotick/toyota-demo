@@ -8,7 +8,7 @@
     }
     @for (s of shortcuts(); track s.link) { <a zcButton variant="outline" class="max-md:hidden" [routerLink]="s.link"><zc-icon [name]="s.icon" [size]="16" />{{ s.label }}</a> }
     @if (uploads().length === 1) {
-      <a zcButton [variant]="canCreate() ? 'outline' : 'primary'" class="max-md:hidden" [routerLink]="uploads()[0].id"><zc-icon name="s:upload-minimalistic" [size]="16" />{{ uploads()[0].label }}</a>
+      <a zcButton [variant]="canCreate() ? 'outline' : 'primary'" class="max-md:hidden" [routerLink]="uploads()[0].id" [queryParams]="importQuery()"><zc-icon name="s:upload-minimalistic" [size]="16" />{{ uploads()[0].label }}</a>
     } @else if (uploads().length) { <zc-menu class="max-md:hidden" label="Importar" triggerText="Importar" triggerVariant="outline" leadIcon="s:upload-minimalistic" [items]="uploads()" (select)="onMobileAction($event)" /> }
     @if (canCreate()) { <a zcButton [routerLink]="[base(), 'registrar']" queryParamsHandling="preserve"><zc-icon name="s:add" [size]="16" />{{ def().nuevo }}</a> }
     <!-- En móvil, la acción principal va primero y las demás al final. Solo descargar se entiende sin texto. -->
@@ -57,8 +57,15 @@
 
   @if (completing() && !error()) {
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4">
-      <p class="min-w-0 flex-1 basis-60 text-body-sm">Llena en un solo Excel lo que falta y vuelve a subirlo.</p>
-      <a zcButton variant="outline" size="sm" [routerLink]="base() + '/completar'">{{ def().complete!.label }}</a>
+      <p class="min-w-0 flex-1 basis-60 text-body-sm">Descarga estos registros, llena lo que falta y súbelos en el mismo Excel.</p>
+      <a zcButton variant="outline" size="sm" [routerLink]="base() + '/importar'" [queryParams]="importQuery()">Importar Excel</a>
+    </div>
+  }
+
+  @if (missingImages() && !error()) {
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4">
+      <p class="min-w-0 flex-1 basis-60 text-body-sm">Sube de una vez las imágenes que faltan.</p>
+      <a zcButton variant="outline" size="sm" [routerLink]="base() + '/imagenes'">Cargar imágenes</a>
     </div>
   }
 
@@ -126,7 +133,7 @@
               @else { <app-value [column]="c" [value]="r[c.id]" [row]="r" [clamp]="true" /> }
             </ng-template>
           }
-          @if (def().toggle) { <ng-template zcCell="estado" [zcCellOf]="items()" let-r><app-status [active]="!!r['estado']" [hidden]="isHidden(r)" /></ng-template> }
+          @if (def().toggle) { <ng-template zcCell="estado" [zcCellOf]="items()" let-r><app-status [active]="!!r['estado']" [as]="lookOf(r)" /></ng-template> }
           <ng-template zcBulkActions><ng-container [ngTemplateOutlet]="bulk" /></ng-template>
           <ng-template zcRowActions let-r><zc-menu [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" /></ng-template>
           <div zcTableEmpty><ng-container *ngTemplateOutlet="noResults" /></div>
@@ -176,7 +183,7 @@
       <span zcCardMedia class="relative aspect-video">
         <app-image class="size-full" [src]="str(r[img]) || null" />
         <span class="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
-          @if (def().toggle) { <!-- En modo oscuro el fondo del badge es translúcido: va sobre una base sólida. --><span class="inline-flex shrink-0 rounded-full bg-surface"><app-status class="inline-flex" [active]="!!r['estado']" [hidden]="isHidden(r)" /></span> }
+          @if (def().toggle) { <!-- En modo oscuro el fondo del badge es translúcido: va sobre una base sólida. --><span class="inline-flex shrink-0 rounded-full bg-surface"><app-status class="inline-flex" [active]="!!r['estado']" [as]="lookOf(r)" /></span> }
           @if (cardMeta(); as c) { <span class="ml-auto inline-flex min-h-7 min-w-0 items-center gap-1 rounded-full border border-border bg-surface px-3 text-body-sm text-muted">{{ def().card.metaLabel ?? c.header }} <app-value class="font-medium text-fg" [column]="c" [value]="r[c.id]" [clamp]="true" /></span> }
         </span>
       </span>
@@ -188,7 +195,7 @@
     </div>
     @if (!def().card.image && !def().card.footer?.status && (def().toggle || cardMeta())) {
       <div class="flex items-center justify-between gap-3">
-        @if (def().toggle) { <app-status [active]="!!r['estado']" [hidden]="isHidden(r)" /> }
+        @if (def().toggle) { <app-status [active]="!!r['estado']" [as]="lookOf(r)" /> }
         @if (cardMeta(); as c) { <span class="flex min-w-0 items-baseline gap-1 text-body-sm text-muted">{{ def().card.metaLabel ?? c.header }} <app-value class="font-medium text-fg" [column]="c" [value]="r[c.id]" [clamp]="true" /></span> }
       </div>
     }
@@ -203,7 +210,7 @@
     @if (def().card.footer; as foot) {
     @if (cardFooter() || foot.status) {
       <div class="flex min-h-10 min-w-0 flex-wrap items-center gap-1.5 self-end border-t border-border pt-3 text-body-sm">
-        @if (foot.status && def().toggle && (!cardState() || !r['estado'])) { <app-status class="mr-auto inline-flex" [active]="!!r['estado']" [hidden]="isHidden(r)" /> }
+        @if (foot.status && def().toggle && (!cardState() || !r['estado'])) { <app-status class="mr-auto inline-flex" [active]="!!r['estado']" [as]="lookOf(r)" /> }
         @else if (cardState(); as s) { <app-value class="mr-auto" [column]="s" [value]="r[s.id]" /> }
         @if (cardFooter(); as c) {
         @if (foot.label; as l) { <span class="text-muted" [class.mr-auto]="!cardState() && !foot.status">{{ l }}</span> }
@@ -227,9 +234,9 @@
     @if (s.def.module !== def().module) { <a zcButton variant="outline" [routerLink]="s.home" [queryParams]="{ ficha: s.row.id }">Ir a {{ s.def.titulo }}</a> }
     @if (s.def.hub) { <a zcButton variant="outline" [routerLink]="[s.home, s.row.id, 'detalle']">Ver página completa</a> }
     @if (s.def.module === def().module) {
-      @if (editable()) {
-        @for (a of actionsFor(s.row); track a.id) { <button type="button" zcButton (click)="startAction(a.id, s.row)"><zc-icon [name]="a.icon" [size]="16" />{{ a.label(s.row) }}</button> }
+      @if (editableRow(s.row)) {
         <a zcButton [variant]="actionsFor(s.row).length ? 'outline' : 'primary'" [routerLink]="nameLink(s.row)" [queryParams]="{ ficha: null }" queryParamsHandling="merge" (click)="stack.open.set(false)"><zc-icon name="s:pen" [size]="16" />Editar {{ def().singular }}</a>
+        @for (a of actionsFor(s.row); track a.id) { <button type="button" zcButton (click)="startAction(a.id, s.row)"><zc-icon [name]="a.icon" [size]="16" />{{ a.label(s.row) }}</button> }
       } @else { <button zcButton variant="outline" (click)="stack.close()">Cerrar detalle</button> }
     }
   }

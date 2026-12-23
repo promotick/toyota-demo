@@ -8,10 +8,11 @@
   "region": { "pais": "pe", "zonaHoraria": "America/Lima" },
   "api": { "base": "/api" },
   "sesion": { "avisoSegundos": 60 },
+  "acceso": { "microsoft": false },
   "archivos": { "imagenMaxMb": 3, "excelMaxMb": 5, "comprimidoMaxMb": 50, "comprimidos": [".zip"] },
-  "modulos": { "desactivados": ["vin", "eventos", "inscripciones"] },
+  "modulos": { "desactivados": ["vin", "eventos", "inscripciones", "invitados"] },
+  "reglas": { "vinObligatorio": false },
   "recursos": {
-    "participantes": { "titulo": "Socios", "singular": "socio", "etiquetas": { "id": "ID socio" } },
-    "catalogos": { "titulo": "Segmentos", "singular": "segmento", "nuevo": "Nuevo segmento" }
+    "participantes": { "titulo": "Socios", "singular": "socio", "etiquetas": { "id": "ID socio" } }
   }
 }

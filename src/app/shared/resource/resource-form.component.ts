@@ -40,7 +40,7 @@ const print = (x: unknown) => JSON.stringify(x, (_k, v: unknown) => (v instanceo
           @if (!panel() || (sections().length > 1 && !alone())) { <div class="grid gap-0.5"><h2 class="text-title-sm font-semibold outline-none" tabindex="-1">{{ s.title }}</h2>@if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }</div> }
           @else if (s.description) { <p class="text-body-sm text-muted">{{ s.description }}</p> }
           <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-x-5 gap-y-5 @lg:grid-cols-2">
-            @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [note]="f.note?.(values(), context()) ?? null" [beside]="besideField(s, f)" /> }
+            @for (f of s.fields; track f.id) { <app-resource-field [field]="f" [control]="control(f.id)" [note]="f.note?.(values(), context()) ?? null" [beside]="besideField(s, f)" [record]="row()?.id ?? null" /> }
           </div>
         </section>
       }
@@ -83,7 +83,7 @@ export class ResourceFormComponent implements OnInit {
   readonly values = signal<Record<string, unknown>>({});
   private readonly session = inject(SessionService);
   private readonly fmt = inject(FormatService);
-  readonly context = computed<FieldContext>(() => ({ iniciales: this.session.session()?.iniciales ?? {}, money: n => this.fmt.money(n) }));
+  readonly context = computed<FieldContext>(() => ({ row: this.row(), iniciales: this.session.session()?.iniciales ?? {}, money: n => this.fmt.money(n) }));
   /** Los pasos ocultos siguen dibujados: conservan archivos elegidos y se validan al final. */
   readonly steps = computed(() => (this.row() || this.from() || this.panel() ? [] : [...new Set(this.sections().flatMap(s => (s.step ? [s.step] : [])))]));
   readonly step = signal(0);
@@ -140,7 +140,7 @@ export class ResourceFormComponent implements OnInit {
       if (on && c.disabled) c.enable({ emitEvent: false }); else if (!on && c.enabled) c.disable({ emitEvent: false });
     }
     for (const id of new Set([...(this.def().form?.rules ?? []).map(r => r.field), ...formFields(this.def()).filter(f => f.requiredIf).map(f => f.id)])) this.form.controls[id]?.updateValueAndValidity({ emitEvent: false });
-    const key = (l: readonly FormSection[]) => l.map(s => s.title + s.fields.map(f => f.id + (f.required ? '*' : ''))).join('|');
+    const key = (l: readonly FormSection[]) => l.map(s => s.title + s.fields.map(f => f.id + (f.required ? '*' : '') + (f.spaces ? f.space?.proporcion : ''))).join('|');
     if (key(next) !== key(this.sections())) this.sections.set(next);
   }
   readonly preview = signal<Type<unknown> | null>(null);

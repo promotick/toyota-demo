@@ -6,7 +6,7 @@ import { OverlayComponent } from '@zonacards/ui/overlay';
 export const REASON_MAX = 200;
 interface Request { title: string; note: string; confirmLabel: string; answer: (reason: string | null) => void }
 
-/** Confirma algo que no se puede deshacer y pide el motivo, que queda en el registro. */
+/** Confirma algo que no se puede deshacer y pide el motivo, que se ve en la ficha. */
 @Component({
   selector: 'app-cancel-dialog',
   imports: [ButtonDirective, FieldComponent, InputDirective, OverlayComponent],
@@ -14,7 +14,7 @@ interface Request { title: string; note: string; confirmLabel: string; answer: (
   template: `
     <zc-modal [title]="request()?.title ?? ''" dialogRole="alertdialog" [open]="open()" (openChange)="$event ? null : close(null)">
       <p class="mb-4 text-body-sm text-muted">{{ request()?.note }} No se puede deshacer.</p>
-      <zc-field label="Motivo" [required]="true" hint="Queda en el registro de cambios." [error]="tried() && !reason() ? 'Escribe el motivo.' : null" [counter]="reason().length + '/' + max">
+      <zc-field label="Motivo" [required]="true" hint="Se verá en su ficha." [error]="tried() && !reason() ? 'Escribe el motivo.' : null" [counter]="reason().length + '/' + max">
         <textarea zcInput rows="3" [attr.maxlength]="max" [value]="text()" (input)="text.set($any($event.target).value)"></textarea>
       </zc-field>
       <div zcOverlayFooter>
