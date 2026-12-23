@@ -9,15 +9,17 @@ const VARIOS_USOS: States = { disponible: DISPONIBLE, 'por-agotarse': POR_AGOTAR
 const RESERVA: States = { disponible: DISPONIBLE, 'por-agotarse': POR_AGOTARSE, agotado: { label: 'Sin stock', tone: 'warning', icon: 's:box' } };
 const opciones = (s: States) => Object.entries(s).map(([value, x]) => ({ value, label: x.label }));
 const MOTIVO: ColumnDef = { id: 'motivo', header: 'Motivo de anulación', hidden: true, optional: true };
+/** Foto del beneficio: solo en pantalla, no en el Excel. */
+const IMAGEN: ColumnDef = { id: 'imagen', header: 'Imagen', type: 'image', screenOnly: true };
 const BENEFICIO: ColumnDef = { id: 'beneficio', header: 'Beneficio', ref: { module: 'beneficios', id: 'beneficioId' } };
 
 export const REUTILIZABLES: ResourceDef = {
   module: 'reutilizables', titulo: 'Cupones reutilizables', singular: 'cupón', plural: 'cupones', icon: 's:refresh', view: 'table', sort: { id: 'id', desc: true },
   search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'], global: ['codigo'] },
-  card: { title: 'codigo', subtitle: 'beneficio', fields: ['usos', 'limite'], footer: { field: 'disponibilidad', label: '' } },
+  card: { title: 'codigo', subtitle: 'beneficio', photo: 'imagen', fields: ['usos', 'limite'], footer: { field: 'disponibilidad', label: '' } },
   cancel: { when: r => ['disponible', 'por-agotarse'].includes(String(r['disponibilidad'])), reason: 'Solo se anulan cupones disponibles.', note: 'Ya no se podrá usar y el código no se puede volver a cargar. Los canjes hechos se conservan.' },
   columns: [
-    { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Cupón', below: ['beneficio'] } }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true }, BENEFICIO,
+    { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Cupón', image: 'imagen', below: ['beneficio'] } }, IMAGEN, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true }, BENEFICIO,
     { id: 'disponibilidad', header: 'Situación', type: 'state', states: VARIOS_USOS }, { id: 'usos', header: 'Usos', type: 'number', sortable: true, cell: { join: ['limite'], separator: ' de ' } }, { id: 'limite', header: 'Límite de usos', type: 'number' }, MOTIVO,
   ],
   filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'disponibilidad', label: 'Situación', type: 'select', options: opciones(VARIOS_USOS) }],
@@ -45,10 +47,10 @@ export const PRECARGA: ResourceDef = {
   module: 'precarga', titulo: 'Cupones de un solo uso', singular: 'beneficio', plural: 'beneficios', icon: 's:ticket', view: 'table', sort: { id: 'beneficio', desc: false },
   // La búsqueda global no lo repite: ya encuentra al beneficio y, por código, a cada cupón.
   search: { placeholder: 'Beneficio o marca', fields: ['beneficio', 'marca'], global: [] },
-  card: { title: 'beneficio', subtitle: 'marca', thumb: 'imagen', fields: ['disponibles', 'canjeados', 'anulados', 'total'], footer: { field: 'situacion', label: '' } },
+  card: { title: 'beneficio', subtitle: 'marca', photo: 'imagen', fields: ['disponibles', 'canjeados', 'anulados', 'total'], footer: { field: 'situacion', label: '' } },
   shortcuts: [{ module: 'cupones-unicos', label: 'Buscar por código' }],
   columns: [
-    { id: 'imagen', header: 'Imagen', type: 'image', screenOnly: true }, { id: 'beneficio', header: 'Beneficio', sortable: true, cell: { image: 'imagen', below: ['marca'] } }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true },
+    IMAGEN, { id: 'beneficio', header: 'Beneficio', sortable: true, cell: { image: 'imagen', below: ['marca'] } }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true },
     { id: 'situacion', header: 'Situación', type: 'state', states: RESERVA }, { id: 'disponibles', header: 'Disponibles', type: 'number', sortable: true }, { id: 'canjeados', header: 'Canjeados', type: 'number', sortable: true }, { id: 'anulados', header: 'Anulados', type: 'number', sortable: true }, { id: 'total', header: 'Total', type: 'number', sortable: true },
   ],
   filters: [{ id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' }, { id: 'situacion', label: 'Situación', type: 'select', options: opciones(RESERVA) }],
@@ -68,10 +70,10 @@ export const PRECARGA: ResourceDef = {
 export const CUPONES_UNICOS: ResourceDef = {
   module: 'cupones-unicos', titulo: 'Códigos de un solo uso', singular: 'cupón', plural: 'cupones', icon: 's:ticket', view: 'table', sort: { id: 'id', desc: true },
   search: { placeholder: 'Código o beneficio', fields: ['codigo', 'beneficio'], global: ['codigo'] },
-  card: { title: 'codigo', subtitle: 'beneficio', fields: [], footer: { field: 'situacion', label: '' } },
+  card: { title: 'codigo', subtitle: 'beneficio', photo: 'imagen', fields: [], footer: { field: 'situacion', label: '' } },
   cancel: { when: r => r['situacion'] === 'disponible', reason: 'Solo se anulan cupones disponibles.', note: 'Ya no se podrá canjear y el código no se puede volver a cargar.' },
   columns: [
-    { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Cupón', below: ['beneficio'] } }, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true }, BENEFICIO,
+    { id: 'codigo', header: 'Código', sortable: true, cell: { header: 'Cupón', image: 'imagen', below: ['beneficio'] } }, IMAGEN, { id: 'beneficioId', header: 'ID beneficio', type: 'number', sortable: true, hidden: true }, BENEFICIO,
     { id: 'situacion', header: 'Situación', type: 'state', states: UN_USO, cell: { below: ['motivo'] } }, MOTIVO,
   ],
   filters: [{ id: 'beneficioId', label: 'Beneficio', type: 'select', lookup: 'beneficios' }, { id: 'situacion', label: 'Situación', type: 'select', options: opciones(UN_USO) }],

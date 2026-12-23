@@ -111,13 +111,13 @@
           [selectable]="selectable()" [selection]="selection()" (selectionChange)="selection.set($event)" [loading]="res.isLoading() && !items().length" [sort]="tableSort()" (sortChange)="onTableSort($event)">
           <ng-container zcTableTools>
             <ng-container [ngTemplateOutlet]="sorting" />
-            @if (table(); as t) { <app-column-menu class="ml-auto [&_button]:border-border" [columns]="columns().slice(1)" [visibility]="t.visibility()" (visibilityChange)="t.visibility.set($event)" /> }
+            <app-column-menu class="ml-auto [&_button]:border-border" [columns]="menuColumns()" [visibility]="menuVisibility()" (visibilityChange)="setVisibility($event)" />
           </ng-container>
           @for (c of def().columns; track c.id) {
             <ng-template [zcCell]="c.id" [zcCellOf]="items()" let-r>
-              @if (cells().get(c.id); as cell) {
+              @if (shownCells().get(c.id); as cell) {
                 <div class="flex min-w-0 items-center gap-3">
-                  @if (cell.image; as img) { <app-image class="size-10 shrink-0 text-body-sm" [class]="def().card.thumb === img.id ? 'rounded-full border border-border' : 'rounded-sm'" [src]="str(r[img.id]) || null" [name]="def().card.thumb === img.id ? nameOf(r) : ''" /> }
+                  @if (cell.image; as img) { <app-image class="size-10 shrink-0 text-body-sm" [class]="def().card.thumb === img.id ? 'rounded-full border border-border' : 'rounded-sm'" [src]="str(r[img.id]) || null" [name]="def().card.thumb === img.id ? initialsOf(r) : ''" /> }
                   <div class="min-w-0" [class.py-1]="cell.below.length">
                     @if (c.id === def().card.title) { <ng-container *ngTemplateOutlet="name; context: { $implicit: r }" /> }
                     @else {
@@ -126,7 +126,7 @@
                         @for (j of cell.join; track j.id) { @if (!isEmpty(r[j.id])) { <span class="shrink-0 whitespace-pre">{{ cell.separator }}</span><app-value [column]="j" [value]="r[j.id]" [row]="r" [clamp]="true" /> } }
                       </span>
                     }
-                    @for (b of cell.below; track b.id) { @if (!isEmpty(r[b.id])) { <app-value class="block text-body-sm text-muted" [column]="b" [value]="r[b.id]" [row]="r" [clamp]="true" /> } }
+                    @for (b of cell.below; track b.id) { @if (!isEmpty(r[b.id]) && !(c.id === def().card.title && r[b.id] === r[c.id])) { <app-value class="block text-body-sm text-muted" [column]="b" [value]="r[b.id]" [row]="r" [clamp]="true" /> } }
                   </div>
                 </div>
               } @else if (c.id === def().card.title) { <ng-container *ngTemplateOutlet="name; context: { $implicit: r }" /> }
@@ -145,8 +145,8 @@
 </div>
 
 <ng-template #name let-r>
-  @if (def().hub) { <a class="block min-h-6 max-w-[260px] truncate font-medium leading-6 text-fg no-underline hover:underline" [routerLink]="hubLink(r)" queryParamsHandling="preserve" [attr.data-record]="r.id" [title]="titleOf(r)">{{ titleOf(r) }}</a> }
-  @else { <button type="button" [class]="wideTitle() ? 'line-clamp-2 min-w-44 max-w-[420px] whitespace-normal' : 'block max-w-[260px] truncate'" class="min-h-6 cursor-pointer text-left font-medium hover:underline" [attr.data-record]="r.id" [title]="titleOf(r)" (click)="openDetail(r)">{{ titleOf(r) }}</button> }
+  @if (def().hub) { <a class="block min-h-6 max-w-[260px] truncate font-medium leading-6 text-fg no-underline hover:underline" [routerLink]="hubLink(r)" queryParamsHandling="preserve" [attr.data-record]="r.id" [title]="tableTitle(r)">{{ tableTitle(r) }}</a> }
+  @else { <button type="button" [class]="wideTitle() ? 'line-clamp-2 min-w-44 max-w-[420px] whitespace-normal' : 'block max-w-[260px] truncate'" class="min-h-6 cursor-pointer text-left font-medium hover:underline" [attr.data-record]="r.id" [title]="tableTitle(r)" (click)="openDetail(r)">{{ tableTitle(r) }}</button> }
 </ng-template>
 
 <ng-template #sorting>
@@ -174,7 +174,7 @@
 </ng-template>
 
 <ng-template #card let-r>
-  <zc-card class="h-full transition-[border-color,box-shadow] duration-(--dur) hover:border-border-strong hover:shadow-1" [selected]="picking() && isPicked(r)" [title]="headingOf(r)" [class]="subtitleOf(r) ? '' : '[&>div:first-of-type]:items-center'" [subtitle]="subtitleOf(r)" [icon]="def().card.image || def().card.thumb || def().card.initials ? null : def().icon">
+  <zc-card class="h-full transition-[border-color,box-shadow] duration-(--dur) hover:border-border-strong hover:shadow-1" [selected]="picking() && isPicked(r)" [title]="headingOf(r)" [class]="subtitleOf(r) ? '' : '[&>div:first-of-type]:items-center'" [subtitle]="subtitleOf(r)" [icon]="def().card.image || def().card.thumb || def().card.photo || def().card.initials ? null : def().icon">
     @if (picking()) { <button type="button" zcCardLead tabindex="-1" aria-hidden="true" class="absolute inset-0 cursor-pointer rounded-card" (click)="pick(r, !isPicked(r))"></button> }
     @else if (def().hub) { <a zcCardLead class="absolute inset-0 rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" [attr.data-record]="r.id" [attr.aria-label]="'Ver detalle de ' + rowLabel(r)" [routerLink]="hubLink(r)" queryParamsHandling="preserve"></a> }
     @else { <button type="button" zcCardLead class="absolute inset-0 cursor-pointer rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" [attr.data-record]="r.id" [attr.aria-label]="'Ver detalle de ' + rowLabel(r)" (click)="openDetail(r)"></button> }
@@ -188,7 +188,9 @@
         </span>
       </span>
     }
-    @if (def().card.thumb || def().card.initials) { <app-image zcCardLead class="shrink-0 rounded-full border border-border" [class]="def().card.thumb ? 'size-12' : 'size-10 text-body-sm'" [src]="str(r[def().card.thumb ?? '']) || null" [name]="initialsOf(r)" /> }
+    @if (def().card.photo; as photo) { <app-image zcCardLead class="size-12 shrink-0 rounded-md" [src]="str(r[photo]) || null" /> }
+    @if (def().card.initials && !def().card.thumb && !initialsOf(r)) { <span zcCardLead class="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-surface-2"><zc-icon [name]="def().icon" [size]="20" /></span> }
+    @else if (def().card.thumb || def().card.initials) { <app-image zcCardLead class="shrink-0 rounded-full border border-border" [class]="def().card.thumb ? 'size-12' : 'size-10 text-body-sm'" [src]="str(r[def().card.thumb ?? '']) || null" [name]="initialsOf(r)" /> }
     <div zcCardAside class="relative">
       @if (picking()) { <zc-checkbox [ariaLabel]="'Seleccionar ' + rowLabel(r)" [checked]="isPicked(r)" (checkedChange)="pick(r, $event)" /> }
       @else { <zc-menu [label]="'Acciones de ' + rowLabel(r)" [items]="menuFor(r)" [dense]="true" (select)="onMenu($event, r)" /> }

@@ -64,7 +64,7 @@ export class SheetStack {
   }
   private show(ref: SheetRef, def: ResourceDef, r: Row) {
     const swap = this.open(); const key = this.keyOf(ref); const { title, titleExtra, qualifier } = def.card;
-    const name = [[r[title], titleExtra ? r[titleExtra] : ''].filter(Boolean).join(' '), qualifier ? r[qualifier] : ''].filter(Boolean).join(' · ');
+    const name = [[r[title] ?? def.columns.find(c => c.id === title)?.empty, titleExtra ? r[titleExtra] : ''].filter(Boolean).join(' '), qualifier ? r[qualifier] : ''].filter(Boolean).join(' · ');
     this.names.set(key, name);
     this.sheet.set({ ref, key, def, row: { ...r }, title: name, home: routeOf(moduleById(def.module)) }); this.open.set(true);
     // Al pasar de una ficha a otra, el enlace que tenía el foco ya no está: la nueva empieza arriba y con el foco dentro.

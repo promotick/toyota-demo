@@ -586,6 +586,37 @@ test('importar beneficios: un solo acceso, que también ofrece los incompletos',
   await page.getByRole('menuitem', { name: 'Importar Excel' }).click(); const pending = page.getByRole('button', { name: /^Descargar incompletos \(\d+\)$/ }); await expect(pending).toBeVisible(); await expect(page.getByRole('main')).toContainText('Datos por completar'); await expectAccessible(page);
   const file = page.waitForEvent('download'); await pending.click(); expect((await file).suggestedFilename()).toMatch(/\.xlsx$/);
 });
+test('los listados que hablan de un beneficio o una marca muestran su imagen', async ({ page }) => {
+  await login(page, 'Administrador', '/reportes/canjes'); const main = page.getByRole('main');
+  for (const url of ['/reportes/canjes', '/reportes/beneficios-visitados', '/reportes/cupones-reutilizables', '/beneficios/cupones-un-solo-uso', '/beneficios/beneficios-reutilizables', '/beneficios/bloqueos']) for (const vista of ['tabla', 'tarjetas']) {
+    await page.goto(`${url}?vista=${vista}`); await expect(main.locator('app-image img').first(), `${url} ${vista}`).toBeVisible();
+  }
+  await page.goto('/beneficios/bloqueos?vista=tabla'); await expect(main.getByRole('row', { name: /Remodelación de sala/ }).locator('app-image')).toHaveText('DA');
+});
+test('«Imagen» en Columnas oculta la foto de la primera columna, y no hay otra columna igual', async ({ page }) => {
+  await login(page, 'Administrador', '/reportes/cupones-reutilizables?vista=tabla'); const main = page.getByRole('main'); const photos = main.locator('td app-image'); await expect(photos.first()).toBeVisible();
+  const toggle = async () => { await page.getByRole('button', { name: 'Columnas' }).click(); const box = page.getByRole('checkbox', { name: 'Imagen', exact: true }); await expect(box).toHaveCount(1); await box.click(); await page.keyboard.press('Escape'); };
+  await toggle(); await expect(photos).toHaveCount(0); await expect(page.getByRole('columnheader', { name: 'Imagen', exact: true })).toHaveCount(0);
+  await page.reload(); await expect(main.getByRole('row').nth(1)).toBeVisible(); await expect(photos).toHaveCount(0);
+  await toggle(); await expect(photos.first()).toBeVisible(); await expect(page.getByRole('columnheader', { name: 'Imagen', exact: true })).toHaveCount(0);
+});
+test('Columnas: cada casilla controla el dato donde se ve; si su celda se oculta, pasa a su columna', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/locales?vista=tabla'); const main = page.getByRole('main'); const first = main.getByRole('row').nth(1).getByRole('cell').nth(1); await expect(first.locator('app-image')).toBeVisible(); await expect(first.getByRole('link')).toBeVisible();
+  const set = async (...names: string[]) => { await page.getByRole('button', { name: 'Columnas' }).click(); for (const n of names) await page.getByRole('checkbox', { name: n, exact: true }).click(); await page.keyboard.press('Escape'); };
+  const header = (name: string) => page.getByRole('columnheader', { name: new RegExp('^' + name) });
+  await page.getByRole('button', { name: 'Columnas' }).click(); await expect(page.getByRole('checkbox', { name: 'Marca', exact: true })).toBeChecked(); await expect(page.getByRole('checkbox', { name: 'Zona', exact: true })).toBeChecked(); await expectAccessible(page); await page.keyboard.press('Escape');
+  await set('Marca'); await expect(first.getByRole('link')).toHaveCount(0); await expect(header('Marca')).toHaveCount(0);
+  await expect(header('Zona')).toHaveCount(0); await set('Dirección'); await expect(header('Dirección')).toHaveCount(0); await expect(header('Zona')).toBeVisible();
+  await page.reload(); await expect(header('Zona')).toBeVisible(); await expect(first.getByRole('link')).toHaveCount(0);
+  await set('Marca', 'Dirección'); await expect(first.getByRole('link')).toBeVisible(); await expect(header('Dirección')).toBeVisible(); await expect(header('Zona')).toHaveCount(0);
+});
+test('intentos de ingreso: dice quién es, abre su ficha ahí mismo y distingue a quien no está registrado', async ({ page }) => {
+  await login(page, 'Administrador', '/reportes/intentos?q=participante060'); const main = page.getByRole('main'); const row = main.getByRole('row').nth(1);
+  const name = row.getByRole('button', { name: /^\p{Lu}\p{L}+ \p{Lu}\p{L}+$/u }).first(); await expect(name).toBeVisible(); await expect(row).toContainText('participante060');
+  const who = await name.innerText(); await name.click(); await expect(page.getByRole('dialog')).toContainText(who); await expect(page).toHaveURL(/\/reportes\/intentos.*ficha=.*participantes/); await expectAccessible(page);
+  await page.goto('/reportes/intentos?q=' + encodeURIComponent(who)); await expect(main.getByRole('row').filter({ hasText: 'participante060' })).toHaveCount(1);
+  await page.goto('/reportes/intentos?vista=tarjetas&q=admin'); await expect(main.locator('zc-card')).toHaveCount(1); await expect(main.locator('zc-card')).toContainText('Usuario no registrado'); await expectAccessible(page);
+});
 test('local: se registra con dirección, punto en el mapa y horario como texto libre', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/locales/registrar'); const next = page.getByRole('button', { name: 'Siguiente' });
   await page.getByRole('textbox', { name: /^Nombre del local/ }).fill('Local de prueba'); await pick(page, 'Marca', 'Spa Serena'); await page.getByRole('textbox', { name: /^Teléfono/ }).fill('987654321'); await page.getByRole('textbox', { name: /^Horario/ }).fill('Lun y mar: 10 a 9'); await next.click();

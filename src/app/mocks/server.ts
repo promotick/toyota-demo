@@ -230,6 +230,7 @@ export class DemoServer {
     if (module === 'vin') return rows.map(r => ({ ...r, participante: null, participanteId: null }));
     if (module === 'invitados') return rows.map(r => ({ ...r, participante: `Participante ${r['participanteId']}`, documento: null }));
     if (module === 'inscripciones') return rows.map(r => ({ ...r, participante: null, documento: null, email: null }));
+    if (module === 'reporte-intentos') return rows.map(r => ({ ...r, participante: r['participanteId'] ? r['usuario'] : null, participanteId: null, documento: null }));
     return !module.startsWith('reporte-') ? rows : rows.map(r => ('participante' in r ? { ...r, participante: null } : r));
   }
   private sees(user: Rec, id: string) { return !this.program.modulos.desactivados.includes(id) && !!this.permissions(user)[id]?.includes('ver'); }

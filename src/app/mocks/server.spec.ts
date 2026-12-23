@@ -205,6 +205,12 @@ describe('datos', () => {
     expect((await call('POST', '/seguridad/usuarios/actualizar-estados', { ids: [], estado: 0 })).status).toBe(400);
     expect((await call('POST', '/administracion/vin/actualizar-estados', { ids: Array.from({ length: 501 }, (_, i) => i + 1), estado: 0 })).status).toBe(422);
   });
+  it('los intentos de ingreso dicen de quién son solo a quien puede ver participantes', async () => {
+    const list = async () => (await call('POST', '/reportes/intentos/listar', { length: 100 })).data.data as any[]; const of = (l: any[], u: string) => l.find(x => x.usuario === u);
+    await login('Administrador'); const l = await list(); expect(of(l, 'participante060')).toMatchObject({ participanteId: 60, participante: expect.stringContaining(' ') }); expect(of(l, 'admin')).toMatchObject({ participanteId: null, participante: null });
+    const rol = (await call('GET', '/seguridad/roles/3')).data; const { participantes, ...permisos } = rol.permisos; expect(participantes).toBeTruthy(); expect((await call('POST', '/seguridad/roles/guardar', { ...rol, permisos })).status).toBeLessThan(300);
+    await login('Consulta'); const m = await list(); expect(of(m, 'participante060')).toMatchObject({ participanteId: null, participante: 'participante060', documento: null }); expect(of(m, 'admin').participante).toBeNull();
+  });
   it('Consulta no cambia estados en bloque', async () => { await login('Consulta'); expect((await call('POST', '/beneficios/marcas/actualizar-estados', { ids: [1], estado: 0 })).status).toBe(403); });
   it('relacionados: el total es el del listado filtrado y respeta los permisos', async () => {
     const get = async (p: string) => (await call('GET', p + '/relacionados')).data as { grupo: string; total: number; registros: any[] }[];

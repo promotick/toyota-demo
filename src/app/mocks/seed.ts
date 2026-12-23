@@ -227,6 +227,8 @@ export function seedEvents(t: Tables, today: string, now = '24:00'): Events {
     for (const c of until(usados)) canjes.push({ ...c, cupon: `CUP-${pad(canjes.length + 1, 6)}` });
   });
   const intentos = t.participantes.slice(0, 60).map((p, i) => ({ id: i + 1, usuario: p['usuario'], fallidos: Math.floor(r() ** 3 * 9), exitosos: 1 + Math.floor(r() * 30) }));
+  // Usuarios que no son de nadie: mal escritos o alguien probando cuentas.
+  for (const [usuario, fallidos] of [['admin', 7], ['participante06o', 3], ['partcipante012', 2]] as const) intentos.push({ id: intentos.length + 1, usuario, fallidos, exitosos: 0 });
   return { visitas, canjes, generados: seedGenerated(t, canjes, from, today, now), intentos };
 }
 

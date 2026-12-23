@@ -82,7 +82,7 @@ export const LOCALES: ResourceDef = {
     { id: 'beneficioId', label: 'Beneficio', type: 'record', module: 'beneficios', name: ['titulo'], field: 'beneficioIds' }],
   card: { title: 'nombre', subtitle: 'marca', qualifier: 'marca', thumb: 'marcaImagen', initials: 'marca', fields: ['direccion', 'zona'], footer: { status: true, field: 'telefono', empty: 'Sin teléfono' } },
   columns: [
-    { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Local', below: ['marca'] } }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'marcaId', header: 'ID marca', type: 'number', hidden: true },
+    { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Local', image: 'marcaImagen', below: ['marca'] } }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'marcaId', header: 'ID marca', type: 'number', hidden: true },
     { id: 'direccion', header: 'Dirección', cell: { below: ['zona'] } }, { id: 'zona', header: 'Zona', sortable: true }, { id: 'horario', header: 'Horario', type: 'note', empty: 'Sin horario' },
     { id: 'telefono', header: 'Teléfono', type: 'phone' }, { id: 'correo', header: 'Correo', hidden: true },
     { id: 'departamento', header: 'Departamento', sortable: true, hidden: true }, { id: 'provincia', header: 'Provincia', hidden: true }, { id: 'distrito', header: 'Distrito', hidden: true }, { id: 'ubigeo', header: 'Ubigeo', hidden: true },
@@ -140,9 +140,9 @@ export const BLOQUEOS: ResourceDef = {
     { id: 'marcaId', label: 'Marca', type: 'select', lookup: 'marcas' }, { id: 'localId', label: 'Local', type: 'select', lookup: 'locales', field: 'alcance' },
     { id: 'situacion', label: 'Situación', type: 'select', options: Object.entries(SITUACION).map(([value, x]) => ({ value, label: x.label })) }, ESTADO,
   ],
-  card: { title: 'motivo', subtitle: 'marca', qualifier: 'marca', fields: ['desde'], footer: { status: true, field: 'aplicaA', state: 'situacion', empty: 'Todos los locales' } },
+  card: { title: 'motivo', subtitle: 'marca', qualifier: 'marca', thumb: 'marcaImagen', initials: 'marca', fields: ['desde'], footer: { status: true, field: 'aplicaA', state: 'situacion', empty: 'Todos los locales' } },
   columns: [
-    { id: 'motivo', header: 'Motivo', sortable: true, cell: { below: ['marca'] } }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'id', header: 'ID', type: 'number', sortable: true, hidden: true },
+    { id: 'motivo', header: 'Motivo', sortable: true, cell: { image: 'marcaImagen', below: ['marca'] } }, { id: 'marcaImagen', header: 'Logo de la marca', type: 'image', hidden: true, screenOnly: true }, { id: 'marca', header: 'Marca', sortable: true, ref: { module: 'marcas', id: 'marcaId' } }, { id: 'id', header: 'ID', type: 'number', sortable: true, hidden: true },
     { id: 'desde', header: 'Desde', type: 'date', sortable: true, cell: { header: 'Fechas', join: ['hasta'], separator: ' – ' } }, { id: 'hasta', header: 'Hasta', type: 'date' },
     { id: 'aplicaA', header: 'Aplica a', type: 'list', wide: true }, { id: 'situacion', header: 'Situación', type: 'state', states: SITUACION },
   ],

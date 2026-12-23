@@ -95,7 +95,6 @@ export class ResourceListPage {
 
   /** Columnas y vista que la persona dejó la última vez en este listado. Lo que diga la URL manda. */
   readonly prefs = computed(() => this.memory.prefs(this.def().module));
-  readonly table = viewChild(DataTableComponent);
 
   // Estado en la URL
   private readonly params = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
@@ -176,16 +175,6 @@ export class ResourceListPage {
       if (this.query().page > last) untracked(() => this.update({ page: last }, true));
     });
     this.stack.connect(this.resourceDef);
-    // Solo se guarda lo que difiere de lo inicial: una columna nueva del panel aparecerá aunque haya preferencias.
-    effect(() => {
-      const t = this.table(); if (!t) return;
-      const now = t.visibility();
-      untracked(() => {
-        const module = this.def().module; const hidden = this.hiddenAtFirst();
-        const columns = Object.fromEntries(this.columns().map(c => [c.id, now[c.id] !== false] as const).filter(([id, on]) => on === hidden.has(id)));
-        if (JSON.stringify(columns) !== JSON.stringify(this.memory.prefs(module).columns ?? {})) this.memory.setPrefs(module, { columns });
-      });
-    });
     effect(() => { const items = this.items(); if (items.length && !this.res.isLoading()) untracked(() => this.comeBack(items)); });
     inject(DestroyRef).onDestroy(() => this.memory.leaveList(this.def().module, this.filterKey(), this.morePage()));
     inject(ResourcePanel).saved.pipe(takeUntilDestroyed()).subscribe(e => { void this.onSaved(e); if (e.created) void this.afterCreate(e.id); });
@@ -292,29 +281,47 @@ export class ResourceListPage {
     const find = (id?: string) => this.def().columns.find(c => c.id === id); const all = (ids: readonly string[] = []) => ids.flatMap(id => find(id) ?? []);
     return new Map(this.def().columns.filter(c => c.cell).map(c => [c.id, { header: c.cell!.header, image: find(c.cell!.image) ?? null, join: all(c.cell!.join), below: all(c.cell!.below), separator: c.cell!.separator ?? ' ' }] as const));
   });
-  readonly isEmpty = isEmpty;
-  /** Ocultas de entrada: el ID, lo que ya se lee dentro de otra celda y lo que cada recurso indica. */
-  private readonly hiddenAtFirst = computed(() => {
-    const inside = [...this.cells().values()].flatMap(c => [...(c.image ? [c.image] : []), ...c.join, ...c.below]).map(c => c.id);
-    return new Set(['id', ...inside, ...this.def().columns.filter(c => c.hidden).map(c => c.id)]);
+  /** Lo que se lee dentro de otra celda y en cuál: la foto junto al nombre, la marca debajo. */
+  private readonly hostOf = computed(() => new Map([...this.cells()].flatMap(([host, c]) => [...(c.image ? [c.image] : []), ...c.join, ...c.below].map(x => [x.id, host] as const))));
+  /** De entrada se ve todo menos el ID y lo que cada recurso oculta; lo que va dentro de otra celda ya se ve ahí. */
+  private onAtFirst(id: string) { return this.hostOf().has(id) || (id !== 'id' && !this.def().columns.find(c => c.id === id)?.hidden); }
+  /** Lo que la persona cambió en «Columnas». Solo se guarda lo que difiere de lo inicial: una columna nueva del panel aparecerá aunque haya preferencias. */
+  private readonly chosen = linkedSignal<string, Record<string, boolean>>({ source: () => this.def().module, computation: () => this.prefs().columns ?? {} });
+  private readonly on = (id: string) => this.chosen()[id] ?? this.onAtFirst(id);
+  /** Un dato va dentro de su celda; si esa celda se oculta, pasa a su propia columna. */
+  private readonly inCell = (id: string) => { const host = this.hostOf().get(id); return !!host && (host === this.def().card.title || this.on(host)); };
+  readonly menuColumns = computed(() => {
+    const d = this.def(); const hosts = this.hostOf(); const own = d.columns.filter(c => !hosts.has(c.id)).sort((a, b) => Number(b.id === d.card.title) - Number(a.id === d.card.title));
+    const list = own.flatMap(c => [...(c.id === d.card.title ? [] : [c]), ...d.columns.filter(x => hosts.get(x.id) === c.id).sort((a, b) => Number(b.type === 'image') - Number(a.type === 'image'))]).map(c => ({ id: c.id, header: c.header }));
+    return d.toggle ? [{ id: 'estado', header: 'Estado' }, ...list] : list;
   });
+  readonly menuVisibility = computed(() => Object.fromEntries(this.menuColumns().map(c => [c.id, this.on(c.id)])));
+  setVisibility(v: Record<string, boolean>) {
+    const columns = Object.fromEntries(Object.entries(v).filter(([id, on]) => on !== this.onAtFirst(id)));
+    this.chosen.set(columns); this.memory.setPrefs(this.def().module, { columns });
+  }
+  /** Las celdas con lo que se eligió ver. */
+  readonly shownCells = computed(() => new Map([...this.cells()].map(([id, c]) => [id, { ...c, image: c.image && this.on(c.image.id) ? c.image : null, join: c.join.filter(x => this.on(x.id)), below: c.below.filter(x => this.on(x.id)) }] as const)));
+  /** El nombre en la tabla, sin el apellido si se ocultó. */
+  readonly tableTitle = (r: Row) => { const extra = this.def().card.titleExtra; return extra && !this.on(extra) ? this.nameOf(r) : this.titleOf(r); };
+  readonly isEmpty = isEmpty;
   /** «hideable: false» quita el menú Columnas de la tabla: lo reemplaza app-column-menu. */
   readonly columns = computed<ZcColumn<Row>[]>(() => {
-    const d = this.def(); const cells = this.cells(); const shown = this.prefs().columns ?? {}; const hidden = this.hiddenAtFirst();
+    const d = this.def(); const cells = this.shownCells();
     const headerOf = (c: ColumnDef) => { const x = cells.get(c.id); return x?.header && (x.image || x.join.length || x.below.length) ? x.header : c.header; };
     // La primera columna queda fija al desplazar la tabla: va el nombre del registro. Le sigue su estado; el ID se muestra desde «Columnas».
     const ordered = [...d.columns].sort((a, b) => Number(b.id === d.card.title) - Number(a.id === d.card.title));
     const cols: ZcColumn<Row>[] = ordered.map(c => ({
-      id: c.id, header: headerOf(c), value: r => textOf(c, r[c.id], this.fmt), sortable: !!c.sortable, hideable: false, hidden: shown[c.id] === undefined ? hidden.has(c.id) : !shown[c.id], grow: c.id === d.card.title,
+      id: c.id, header: headerOf(c), value: r => textOf(c, r[c.id], this.fmt), sortable: !!c.sortable, hideable: false, hidden: c.id !== d.card.title && (this.inCell(c.id) || !this.on(c.id)), grow: c.id === d.card.title,
       align: c.type === 'number' || c.type === 'money' || c.type === 'percent' ? 'end' : 'start',
     }));
-    return d.toggle ? [cols[0], { id: 'estado', header: 'Estado', hideable: false, hidden: shown['estado'] === false, value: r => (r['estado'] ? 'Activo' : 'Inactivo') }, ...cols.slice(1)] : cols;
+    return d.toggle ? [cols[0], { id: 'estado', header: 'Estado', hideable: false, hidden: !this.on('estado'), value: r => (r['estado'] ? 'Activo' : 'Inactivo') }, ...cols.slice(1)] : cols;
   });
   private readonly column = (id?: string) => this.def().columns.find(c => c.id === id) ?? null;
   readonly cardMeta = computed(() => this.column(this.def().card.meta));
   readonly cardState = computed(() => this.column(this.def().card.footer?.state));
   readonly cardFooter = computed(() => this.column(this.def().card.footer?.field));
-  readonly subtitleOf = (r: Row) => { const c = this.column(this.def().card.subtitle); return c && r[c.id] ? textOf(c, r[c.id], this.fmt) : ''; };
+  readonly subtitleOf = (r: Row) => { const c = this.column(this.def().card.subtitle); const text = c && r[c.id] ? textOf(c, r[c.id], this.fmt) : ''; return text === this.titleOf(r) ? '' : text; };
   readonly listOf = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
   readonly cardFields = computed(() => this.def().card.fields.flatMap(id => this.def().columns.find(c => c.id === id) ?? []));
   /** Fecha final del rango que empieza en esta columna. */
@@ -324,7 +331,7 @@ export class ResourceListPage {
   /** El segundo nombre no cuenta: «Ana María Rojas» es AR. */
   readonly initialsOf = (r: Row) => { const { initials, titleExtra } = this.def().card; return typeof initials === 'string' ? this.str(r[initials]) : titleExtra ? `${this.nameOf(r).split(' ')[0]} ${this.str(r[titleExtra])}` : this.nameOf(r); };
   readonly rowId = (r: Row) => String(r.id);
-  readonly nameOf = (r: Row) => { const c = this.def().columns.find(x => x.id === this.def().card.title); return c ? textOf(c, r[c.id], this.fmt) : String(r.id); };
+  readonly nameOf = (r: Row) => { const c = this.def().columns.find(x => x.id === this.def().card.title); return c ? (isEmpty(r[c.id]) && c.empty) || textOf(c, r[c.id], this.fmt) : String(r.id); };
   readonly titleOf = (r: Row) => { const extra = this.def().card.titleExtra; return [this.nameOf(r), extra ? this.str(r[extra]) : ''].filter(Boolean).join(' '); };
   /** El nombre con lo que lo distingue: «Arequipa Centro · Dulce Alba». */
   readonly fullName = (r: Row) => { const q = this.def().card.qualifier; return [this.titleOf(r), q ? this.str(r[q]) : ''].filter(Boolean).join(' · '); };
@@ -378,9 +385,12 @@ export class ResourceListPage {
 
   /** Lo que tiene página propia se abre en ella; lo demás, en el panel. */
   readonly stack = inject(SheetStack);
+  private readonly links = inject(SheetLinks);
   private readonly injector = inject(Injector);
   readonly hubLink = (r: Row) => [this.base(), r.id, 'detalle'];
-  openDetail(r: Row) { if (this.def().hub) void this.router.navigate(this.hubLink(r), { queryParamsHandling: 'preserve' }); else this.stack.openRow(this.def(), r); }
+  openDetail(r: Row) { if (this.def().hub) void this.router.navigate(this.hubLink(r), { queryParamsHandling: 'preserve' }); else { const ref = this.aboutOf(r); if (ref) this.links.open?.(ref); else this.stack.openRow(this.def(), r); } }
+  /** De quién trata el registro, si abrirlo lleva a esa ficha. */
+  private aboutOf(r: Row) { const { opensRef, title } = this.def().card; const ref = opensRef && this.column(title)?.ref; const id = ref ? r[ref.id] : null; return ref && typeof id === 'number' && this.session.can(ref.module) ? { module: ref.module, id } : null; }
 
   async toggle(r: Row) {
     const on = !r['estado']; const d = this.def(); const name = this.fullName(r);

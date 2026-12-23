@@ -14,7 +14,7 @@ export interface LookupOption { value: number; label: string; padre?: number; /*
 
 /**
  * Celda de tabla que junta varias columnas: `image` a la izquierda, `join` en la misma línea y `below` debajo, en gris.
- * Las columnas juntadas dejan de verse sueltas (siguen en «Columnas»); el Excel conserva cada dato en la suya.
+ * Las columnas juntadas dejan de verse sueltas: su casilla en «Columnas» las muestra u oculta dentro de la celda. El Excel conserva cada dato en la suya.
  */
 export interface CellDef { header?: string; image?: string; join?: readonly string[]; separator?: string; below?: readonly string[] }
 
@@ -245,7 +245,9 @@ export interface CardDef {
   /** Foto a todo el ancho. */
   image?: string;
   /** Logo junto al título, en un círculo. Sin imagen se ven las iniciales. */
-  thumb?: string;
+  thumb?: string; /** Foto de lo que trata el registro (el beneficio de un canje), en lugar del ícono. */ photo?: string;
+  /** El registro no dice más que su fila: al abrirlo se abre la ficha de quien trata, la del `ref` de su título. Sin esa ficha o sin permiso, se abre la suya. */
+  opensRef?: true;
   /** Iniciales aunque no haya `thumb` (personas). Un texto es la columna de la que salen; `true`, el título. */
   initials?: true | string;
   /** Dato corto junto al estado, p. ej. «Orden 1». `metaLabel` cambia su etiqueta; vacía, la quita. */

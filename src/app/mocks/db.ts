@@ -7,7 +7,7 @@ import { ActivitySummary } from '../shared/resource/resource.model';
 import { missingFields } from '../shared/resource/resource.util';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables, SeedBrand } from './seed';
 
-const KEY = 'demo-db-v25';
+const KEY = 'demo-db-v26';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 /** Distritos del Perú con su provincia y su departamento, por código INEI. */
 const DISTRITOS = (() => {
@@ -86,7 +86,7 @@ export class DemoDb {
       }));
       case 'locales': return t.locales.map(l => this.store(l));
       case 'programa': return t.programa.map(p => ({ ...p, cuponVigenciaTexto: this.span(p['cuponVigencia'], p['cuponVigenciaUnidad']) }));
-      case 'bloqueos': return t.bloqueos.map(b => { const locales = this.scope(b); return { ...b, marca: this.name('marcas', b['marcaId']), alcance: locales.map(l => l.id), aplicaA: this.scopeText(b), situacion: String(b['hasta'] ?? b['desde']) < this.today ? 'terminado' : String(b['desde']) > this.today ? 'programado' : 'en-curso' }; });
+      case 'bloqueos': return t.bloqueos.map(b => { const locales = this.scope(b); return { ...b, marca: this.name('marcas', b['marcaId']), marcaImagen: this.find('marcas', Number(b['marcaId']))?.['imagen'] ?? null, alcance: locales.map(l => l.id), aplicaA: this.scopeText(b), situacion: String(b['hasta'] ?? b['desde']) < this.today ? 'terminado' : String(b['desde']) > this.today ? 'programado' : 'en-curso' }; });
       case 'banners': return t.banners.map(x => ({ ...x, catalogo: this.name('catalogos', x['catalogoId']) }));
       case 'vin': { const owner = new Map(t.participantes.map(p => [p['vin'], p])); return t.vin.map(x => { const p = owner.get(x['vin']); return { ...x, catalogo: this.name('catalogos', x['catalogoId']), asignacion: p ? 'asignado' : 'disponible', participante: p ? this.fullName(p) : null, participanteId: p?.id ?? null }; }); }
       case 'invitados': return this.invitations();
@@ -94,9 +94,9 @@ export class DemoDb {
       case 'inscripciones': return t.inscripciones.map(x => this.registration(x));
       case 'preguntas': return t.preguntas;
       case 'beneficios': { const used = this.recentlyRedeemed(); return t.beneficios.map(b => ({ ...this.benefit(b), campania: this.campaign(b), situacion: this.benefitStatus(b, used) })); }
-      case 'reutilizables': return t.reutilizables.map(c => ({ ...c, disponibilidad: this.couponStatus(c), beneficio: this.name('beneficios', c['beneficioId'], 'titulo') }));
+      case 'reutilizables': return t.reutilizables.map(c => ({ ...c, disponibilidad: this.couponStatus(c), beneficio: this.name('beneficios', c['beneficioId'], 'titulo'), imagen: this.find('beneficios', Number(c['beneficioId']))?.['imagen'] ?? null }));
       case 'precarga': return this.reserves();
-      case 'cupones-unicos': return t.precarga.map(c => ({ ...c, beneficio: this.name('beneficios', c['beneficioId'], 'titulo') }));
+      case 'cupones-unicos': return t.precarga.map(c => ({ ...c, beneficio: this.name('beneficios', c['beneficioId'], 'titulo'), imagen: this.find('beneficios', Number(c['beneficioId']))?.['imagen'] ?? null }));
       case 'participantes': case 'reporte-participantes': return this.participants();
       case 'usuarios': return t.usuarios.map(u => ({ id: u.id, nombre: u['nombre'], correo: u['correo'], rolId: u['rolId'], rol: this.name('roles', u['rolId']), estado: u['estado'], ultimoIngreso: u['ultimoIngreso'], invitacion: u['ultimoIngreso'] ? 'aceptada' : 'pendiente' }));
       case 'roles': return t.roles.map(r => ({ ...r, usuarios: t.usuarios.filter(u => u['rolId'] === r.id).length, modulos: Object.keys(r['permisos'] as object).length }));
@@ -105,7 +105,10 @@ export class DemoDb {
       case 'reporte-reutilizables': return this.events.generados.map((g, i) => ({ id: i + 1, ...this.who(g), ...this.promo(g.b), cuponId: g.cuponId, codigo: g.codigo, fecha: g.fecha, hora: g.hora }));
       case 'reporte-visitados': return this.visited();
       case 'reporte-visitas': return this.accesses();
-      case 'reporte-intentos': return this.events.intentos;
+      case 'reporte-intentos': {
+        const byUser = new Map(t.participantes.map(p => [p['usuario'], p]));
+        return this.events.intentos.map(x => { const p = byUser.get(x['usuario']); return { ...x, participanteId: p?.id ?? null, participante: p ? `${p['nombres']} ${p['apellidoPaterno']}` : null, documento: p?.['nroDocumento'] ?? null }; });
+      }
       default: return [];
     }
   }
@@ -179,7 +182,7 @@ export class DemoDb {
     return `${sale === 0 ? 'GRATIS' : soles(sale)} (regular ${soles(regular)})`;
   }
   private who(v: Visit) { const p = this.find('participantes', v.p); return { participanteId: v.p, participante: p ? `${p['nombres']} ${p['apellidoPaterno']}` : null, documento: p?.['nroDocumento'], vin: p?.['vin'] ?? null, usuario: p?.['usuario'], nombres: p?.['nombres'], apellidos: p?.['apellidoPaterno'], email: p?.['email'], identificador: `P-${String(v.p).padStart(5, '0')}`, segmento: this.name('catalogos', p?.['catalogoId']), estadoTexto: p?.['estado'] ? 'Activo' : 'Inactivo' }; }
-  private promo(id: number) { const b = this.find('beneficios', id); return { promocionId: id, promocion: b?.['titulo'], categoria: this.name('categorias', b?.['categoriaId']), marca: this.name('marcas', b?.['marcaId']), marcaId: b?.['marcaId'], subvencionado: !!b?.['subvencionado'] }; }
+  private promo(id: number) { const b = this.find('beneficios', id); return { promocionId: id, promocion: b?.['titulo'], imagen: b?.['imagen'] ?? null, categoria: this.name('categorias', b?.['categoriaId']), marca: this.name('marcas', b?.['marcaId']), marcaId: b?.['marcaId'], subvencionado: !!b?.['subvencionado'] }; }
   private redemption(c: Redemption, i: number): Rec {
     const b = this.find('beneficios', c.b); const v = Number(b?.['valorBeneficio'] ?? 0); const promo = this.promo(c.b);
     const raw = b?.['tipoBeneficio'] === 'porcentaje' ? (c.consumo * v) / 100 : b?.['tipoBeneficio'] === 'monto' ? v : c.consumo * 0.15;
