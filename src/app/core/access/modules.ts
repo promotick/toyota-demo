@@ -70,6 +70,7 @@ export const MODULES: readonly AppModule[] = [
   { id: 'reporte-reutilizables', path: '/reportes/cupones-reutilizables', grupo: G.rep, nombre: 'Reutilizables generados', icon: 's:refresh', acciones: REPORT },
   { id: 'reporte-visitados', path: '/reportes/beneficios-visitados', grupo: G.rep, nombre: 'Beneficios visitados', icon: 's:eye', acciones: REPORT },
   { id: 'reporte-visitas', path: '/reportes/visitas', grupo: G.rep, nombre: 'Ingresos a la plataforma', icon: 's:smartphone', acciones: REPORT },
+  { id: 'reporte-por-evento', path: '/reportes/por-evento', grupo: G.rep, nombre: 'Resumen por evento', icon: 's:flag', acciones: REPORT },
   { id: 'reporte-eventos', path: '/reportes/eventos', grupo: G.rep, nombre: 'Inscripciones a eventos', icon: 's:checklist-minimalistic', acciones: REPORT },
   { id: 'reporte-participantes', path: '/reportes/participantes', grupo: G.rep, nombre: 'Registros', icon: 's:user-check', acciones: REPORT },
   { id: 'reporte-intentos', path: '/reportes/intentos', grupo: G.rep, nombre: 'Intentos de ingreso', icon: 's:shield-warning', acciones: REPORT },

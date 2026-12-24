@@ -105,6 +105,7 @@ export class DemoDb {
       case 'invitados': return this.invitations();
       case 'eventos': return t.eventos.map(e => this.event(e));
       case 'inscripciones': case 'reporte-eventos': return t.inscripciones.map(x => this.registration(x));
+      case 'reporte-por-evento': return t.eventos.map(e => this.eventSummary(e));
       case 'preguntas': return t.preguntas;
       case 'beneficios': { const used = this.recentlyRedeemed(); return t.beneficios.map(b => ({ ...this.benefit(b), campania: this.campaign(b), situacion: this.benefitStatus(b, used) })); }
       case 'reutilizables': return t.reutilizables.map(c => ({ ...c, lote: this.loteName(c['loteId']), disponibilidad: this.couponStatus(c), beneficio: this.name('beneficios', c['beneficioId'], 'titulo'), imagen: this.find('beneficios', Number(c['beneficioId']))?.['imagen'] ?? null }));
@@ -193,9 +194,15 @@ export class DemoDb {
     const guests = this.guests(g); const people = new Set([...[...guests.keys()].map(p => p.id), ...mine.map(x => Number(x['participanteId']))]);
     return { invitadosTotal: guests.size, personasTotal: people.size, segmentosInvitadosIds: g.segmentos, segmentosInvitados: g.segmentos.map(id => this.name('catalogos', id)), vinesInvitados: g.vines.length || null, participantesInvitados: g.participantes.length || null };
   }
+  /** Sin contar cuentas de prueba, salvo en lo disponible: sus entradas ocupan lugar de verdad y se dicen aparte. */
+  private eventSummary(e: Rec): Rec {
+    const { situacion, publico, modalidad } = this.event(e); const all = this.tables.inscripciones.filter(x => x['eventoId'] === e.id).map(x => this.registration(x)); const mine = all.filter(x => !x['prueba']); const seats = (l: Rec[]) => l.reduce((a, x) => a + Number(x['entradas'] ?? 0), 0);
+    const raffle = modalidad === 'sorteo'; const totales = raffle ? Number(e['ganadores']) * (1 + Number(e['maxAcompanantes'] ?? 0)) : Number(e['aforo']);
+    return { id: e.id, eventoId: e.id, titulo: e['titulo'], imagen: e['imagen'], lugar: e['lugar'], fechaHora: e['fechaHora'], situacion, publico, modalidad, inscritos: mine.length, conEntrada: mine.filter(x => x['conEntrada']).length, totales, entregadas: seats(mine), disponibles: raffle ? null : Math.max(0, totales - seats(all)), dePrueba: seats(all) - seats(mine) };
+  }
   private registration(x: Rec): Rec {
     const e = this.find('eventos', x['eventoId']); const p = this.find('participantes', x['participanteId']); const holds = x['situacion'] === 'confirmada' || x['situacion'] === 'ganador';
-    return { ...x, evento: e?.['titulo'], participante: p ? `${p['nombres']} ${p['apellidoPaterno']}` : null, documento: p?.['nroDocumento'] ?? null, email: p?.['email'] ?? null, prueba: this.isTest(p?.['email']), vin: p?.['vin'] ?? null, segmento: this.name('catalogos', p?.['catalogoId']), entradas: holds ? 1 + Number(x['acompanantes']) : null, vigente: !!e && String(e['fechaHora']) > this.now() };
+    return { ...x, evento: e?.['titulo'], participante: p ? `${p['nombres']} ${p['apellidoPaterno']}` : null, documento: p?.['nroDocumento'] ?? null, email: p?.['email'] ?? null, prueba: this.isTest(p?.['email']), vin: p?.['vin'] ?? null, segmento: this.name('catalogos', p?.['catalogoId']), entradas: holds ? 1 + Number(x['acompanantes']) : null, conEntrada: holds, vigente: !!e && String(e['fechaHora']) > this.now() };
   }
   private span(n: unknown, unit: unknown) { return `${n} ${unit === 'dias' ? 'día' : 'hora'}${n === 1 ? '' : 's'}`; }
   private store(l: Rec): Rec {

@@ -1,7 +1,7 @@
 import { IconName } from '@zonacards/ui/icon';
 import { ColumnDef, DetailDef, FilterDef, ResourceDef, TotalDef } from '../../shared/resource/resource.model';
 import { TIPOS_BENEFICIO } from '../beneficios/beneficios.def';
-import { INSCRIPCION } from '../eventos/eventos.def';
+import { EVENTOS, INSCRIPCION } from '../eventos/eventos.def';
 import { COLUMNAS_PARTICIPANTE, PARTICIPANTES } from '../participantes/participantes.def';
 
 const periodo = (defaultMonths: number, label = 'Periodo', field = 'fecha'): FilterDef => ({ id: 'periodo', label, field, type: 'daterange', defaultMonths });
@@ -42,6 +42,8 @@ const MOTIVO: States = { 'sin-vin': { label: 'Registro sin VIN', tone: 'warning'
 const CONSENTIMIENTO: States = { si: { label: 'Sí', tone: 'success', icon: 's:check-circle' }, no: { label: 'No', tone: 'danger', icon: 's:close-circle' }, 'sin-dato': { label: 'Sin dato', tone: 'neutral', icon: 's:info-circle' } };
 const opciones = (s: States) => Object.entries(s).map(([value, x]) => ({ value, label: x.label }));
 
+const DE_EVENTO = (ids: readonly string[]) => EVENTOS.filters!.filter(f => ids.includes(f.id));
+
 export const REPORTES: Record<string, ResourceDef> = {
   'reporte-participantes': report({
     module: 'reporte-participantes', titulo: 'Registros de participantes', icon: 's:user-check', sort: { id: 'fechaRegistro', desc: true }, search: { placeholder: 'Nombre, documento o email', fields: ['nombres', 'apellidoPaterno', 'nroDocumento', 'usuario', 'email'] },
@@ -78,13 +80,25 @@ export const REPORTES: Record<string, ResourceDef> = {
     columns: [{ id: 'email', header: 'Correo', sortable: true, cell: { below: ['participante'] } }, { id: 'participante', header: 'Participante', ref: QUIEN, screenOnly: true }, { id: 'nombres', header: 'Nombres', hidden: true }, { id: 'apellidoPaterno', header: 'Apellido paterno', hidden: true }, { id: 'motivo', header: 'Motivo', type: 'state', states: MOTIVO }, { id: 'dias', header: 'Días transcurridos', type: 'number', sortable: true }, { id: 'ultimoIngreso', header: 'Último ingreso', type: 'date', sortable: true, empty: 'Nunca' }, { id: 'fechaRegistro', header: 'Fecha registro', type: 'date', sortable: true }, { id: 'consentimiento', header: 'Acepta uso de datos', type: 'state', states: CONSENTIMIENTO }, { id: 'segmento', header: 'Segmento' }, { id: 'movil', header: 'Móvil', hidden: true }],
     detail: { groups: [{ title: 'Contacto', icon: 's:user-rounded', fields: ['email', 'participante', 'movil', 'segmento', 'consentimiento'] }, { title: 'Motivo', icon: 's:plain', fields: ['motivo', 'dias', 'ultimoIngreso', 'fechaRegistro'] }] },
   }),
+  // Una fila por evento: cómo va cada uno. Los correos enviados y fallidos no van, por pedido del negocio.
+  'reporte-por-evento': report({
+    module: 'reporte-por-evento', titulo: 'Resumen por evento', singular: 'evento', plural: 'eventos', icon: 's:flag', sort: { id: 'fechaHora', desc: true }, search: { placeholder: 'Evento o lugar', fields: ['titulo', 'lugar'], global: [] },
+    filters: [{ id: 'periodo', label: 'Fecha del evento', field: 'fechaHora', type: 'daterange' }, ...DE_EVENTO(['publico', 'modalidad', 'situacion'])],
+    card: { title: 'titulo', subtitle: 'lugar', photo: 'imagen', fields: ['inscritos', 'entregadas'], footer: { field: 'fechaHora', dateOnly: true, state: 'situacion', label: '', empty: '—' } },
+    totals: [count('Eventos'), sum('inscritos', 'Inscripciones'), sum('conEntrada', 'Personas con entrada'), sum('entregadas', 'Entradas entregadas')],
+    columns: [{ id: 'titulo', header: 'Evento', sortable: true, ref: { module: 'eventos', id: 'eventoId' }, cell: { image: 'imagen', below: ['lugar'] } }, IMAGEN, { id: 'lugar', header: 'Lugar' }, { id: 'fechaHora', header: 'Fecha del evento', type: 'datetime', sortable: true }, EVENTOS.columns.find(c => c.id === 'situacion')!, { id: 'inscritos', header: 'Inscritos', type: 'number', sortable: true, count: { module: 'reporte-eventos', filter: 'eventoId' } }, { id: 'conEntrada', header: 'Con entrada', type: 'number', sortable: true }, { id: 'totales', header: 'Entradas totales', type: 'number', sortable: true }, { id: 'entregadas', header: 'Entregadas', type: 'number', sortable: true }, { id: 'disponibles', header: 'Disponibles', type: 'number', sortable: true, empty: 'Por sorteo' },
+      ...EVENTOS.columns.filter(c => ['publico', 'modalidad'].includes(c.id)).map(c => ({ ...c, hidden: true })), { id: 'dePrueba', header: 'Entradas de cuentas de prueba', type: 'number', hidden: true }],
+    downloads: [{ id: 'asistentes', label: 'Descargar asistentes', path: r => `/reportes/eventos/descargar-excel?f.eventoId=${r['eventoId']}&f.conEntrada=1`, when: r => Number(r['conEntrada']) > 0 }],
+    detail: { groups: [{ title: 'Evento', icon: 's:calendar', fields: ['titulo', 'lugar', 'fechaHora', 'situacion', 'publico', 'modalidad'] }, { title: 'Entradas', icon: 's:ticket', fields: ['inscritos', 'conEntrada', 'totales', 'entregadas', 'disponibles', 'dePrueba'] }] },
+  }),
   // Una fila por inscripción. Es de consulta: anular y sortear se hacen desde el evento.
   'reporte-eventos': report({
     module: 'reporte-eventos', titulo: 'Inscripciones a eventos', singular: 'inscripción', plural: 'inscripciones', icon: 's:checklist-minimalistic', sort: { id: 'fecha', desc: true }, search: { placeholder: 'Evento, participante, documento o código', fields: ['evento', 'participante', 'documento', 'codigo'], global: [] },
-    filters: [periodo(3, 'Fecha de inscripción'), { id: 'eventoId', label: 'Evento', type: 'select', lookup: 'eventos' }, { id: 'situacion', label: 'Situación', type: 'select', options: Object.entries(INSCRIPCION).map(([value, s]) => ({ value, label: s.label })) }, PARTICIPANTE],
+    // Sin periodo inicial: el resumen por evento enlaza aquí y debe contar lo mismo, aunque el evento sea antiguo.
+    filters: [{ id: 'periodo', label: 'Fecha de inscripción', field: 'fecha', type: 'daterange' }, { id: 'eventoId', label: 'Evento', type: 'select', lookup: 'eventos' }, { id: 'situacion', label: 'Situación', type: 'select', options: Object.entries(INSCRIPCION).map(([value, s]) => ({ value, label: s.label })) }, { id: 'conEntrada', label: 'Tiene entrada', type: 'select', options: [{ value: '1', label: 'Sí' }, { value: '0', label: 'No' }] }, PARTICIPANTE],
     card: { title: 'evento', subtitle: 'codigo', fields: ['participante', 'entradas'], footer: { field: 'fecha', dateOnly: true, state: 'situacion', label: '', empty: '—' } },
     totals: [count('Inscripciones'), distinct('eventos', 'Eventos', 'eventoId'), distinct('participantes', 'Participantes inscritos', 'participanteId'), sum('entradas', 'Entradas entregadas')],
-    columns: [{ id: 'evento', header: 'Evento', sortable: true, ref: { module: 'eventos', id: 'eventoId' } }, { id: 'fecha', header: 'Se inscribió', type: 'datetime', sortable: true }, nombre('documento'), { id: 'documento', header: 'Nro. documento' }, { id: 'situacion', header: 'Situación', type: 'state', states: INSCRIPCION }, { id: 'acompanantes', header: 'Acompañantes', type: 'number' }, { id: 'entradas', header: 'Entradas', type: 'number', empty: 'Ninguna' },
+    columns: [{ id: 'evento', header: 'Evento', sortable: true, ref: { module: 'eventos', id: 'eventoId' } }, { id: 'fecha', header: 'Se inscribió', type: 'datetime', sortable: true }, { ...nombre('documento'), screenOnly: false }, { id: 'documento', header: 'Nro. documento' }, { id: 'situacion', header: 'Situación', type: 'state', states: INSCRIPCION }, { id: 'acompanantes', header: 'Acompañantes', type: 'number' }, { id: 'entradas', header: 'Entradas', type: 'number', empty: 'Ninguna' },
       { id: 'codigo', header: 'Código' }, { id: 'vin', header: 'VIN', module: 'vin' }, { id: 'segmento', header: 'Segmento', hidden: true }, { id: 'email', header: 'Email', hidden: true }],
   }, ['Inscripción', 's:checklist-minimalistic']),
   'reporte-intentos': report({

@@ -185,6 +185,15 @@ describe('datos', () => {
     expect(test.reduce((n, x) => n + x.registros, eventos.totales.registros)).toBe(base.recordsTotal); expect(test.reduce((n, x) => n + x.entradas, eventos.totales.entradas)).toBe(base.totales.entradas);
     expect((await call('POST', '/reportes/beneficios-canjeados/listar', {})).status).toBe(404);
   });
+  it('resumen por evento: cuadra con las inscripciones y descarga solo a quienes tienen entrada', async () => {
+    const list = async (p: string, filtros: object = {}) => (await call('POST', `/reportes/${p}/listar`, { start: 0, length: 100, filtros })).data; const all = await list('por-evento'); const total = await list('eventos');
+    expect(all.recordsTotal).toBe(7); expect([all.totales.inscritos, all.totales.entregadas]).toEqual([total.totales.registros, total.totales.entradas]); expect(all.data.some((x: any) => x.dePrueba > 0)).toBe(true);
+    for (const e of all.data) {
+      const con = await list('eventos', { eventoId: String(e.id), conEntrada: '1' }); expect([con.recordsFiltered, con.totales.entradas]).toEqual([e.conEntrada, e.entregadas]); expect(e.entregadas + e.dePrueba).toBeLessThanOrEqual(e.totales);
+      if (e.modalidad === 'directo') expect(e.disponibles).toBe(e.totales - e.entregadas - e.dePrueba); else expect(e.disponibles).toBeNull();
+    }
+    expect((await call('GET', '/reportes/eventos/descargar-excel?f.eventoId=4&f.conEntrada=1')).status).toBe(200);
+  });
   it('listas para comunicar: registros sin VIN y participantes que dejaron de ingresar', async () => {
     const list = async (filtros: object = {}) => (await call('POST', '/participantes/comunicar/listar', { start: 0, length: 100, filtros })).data; const db = new DemoDb('America/Lima', store); const all = await list();
     const vin = await list({ motivo: 'sin-vin' }); expect(vin.recordsFiltered).toBe(169); expect(vin.data.every((x: any) => x.participante === null && x.consentimiento === 'sin-dato')).toBe(true); // 170 menos la cuenta de prueba

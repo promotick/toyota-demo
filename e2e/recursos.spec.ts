@@ -507,7 +507,7 @@ test('reporte de eventos: solo consulta, y sale del menú de Reportes', async ({
 test('el menú tiene una opción por sección y las cargas se abren desde su listado', async ({ page }) => {
   await login(page, 'Administrador', '/participantes/lista'); const nav = page.getByRole('navigation', { name: /principal/i });
   for (const g of ['Beneficios', 'Cupones', 'Contenidos', 'Reportes', 'Seguridad', 'Configuración']) await nav.getByRole('button', { name: g, exact: true }).click();
-  await expect(nav.getByRole('link')).toHaveCount(27); // Dashboard y 26 opciones
+  await expect(nav.getByRole('link')).toHaveCount(28); // Dashboard y 27 opciones
   await page.getByRole('link', { name: 'Importar Excel' }).click(); await expect(h1(page)).toHaveText('Importar participantes'); await expect(nav.getByRole('link', { name: 'Participantes', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.goto('/beneficios/lista'); await page.getByRole('button', { name: 'Importar' }).click(); await page.getByRole('menuitem', { name: 'Cargar imágenes' }).click();
   await expect(h1(page)).toHaveText('Imágenes de beneficios'); await expect(page).toHaveURL(/beneficios\/lista\/imagenes$/);
@@ -535,7 +535,7 @@ test('el orden inicial se entiende y se puede invertir', async ({ page }) => {
 });
 test('permisos: cada sección se resume, y los atajos cambian todos sus módulos y se guardan', async ({ page }) => {
   await login(page, 'Administrador', '/seguridad/roles/2'); const main = page.getByRole('main');
-  const contents = main.getByRole('button', { name: /^Contenidos/ }); await expect(contents).toContainText('6 de 6 con acceso'); await expect(page.locator('[inert]').getByRole('switch', { includeHidden: true })).toHaveCount(30);
+  const contents = main.getByRole('button', { name: /^Contenidos/ }); await expect(contents).toContainText('6 de 6 con acceso'); await expect(page.locator('[inert]').getByRole('switch', { includeHidden: true })).toHaveCount(31);
   await contents.click(); const quick = page.getByRole('group', { name: 'Acceso rápido a Contenidos' }); await quick.getByRole('button', { name: 'Todo' }).click(); await expect(quick.getByRole('button', { name: 'Todo' })).toHaveAttribute('aria-pressed', 'true'); await expect(contents).toContainText('6 de 6 · Acceso completo');
   await quick.getByRole('button', { name: 'Solo ver' }).click(); await expect(contents).toContainText('6 de 6 · Solo ver'); await expectAccessible(page);
   await page.getByRole('switch', { name: /Banners del slider/ }).click(); await expect(contents).toContainText('5 de 6 con acceso'); await expect(quick.locator('[aria-pressed=true]')).toHaveCount(0);
@@ -784,7 +784,7 @@ test('marca: con el rol Consulta no se ofrece editar', async ({ page }) => {
 });
 test('menú: en cada grupo va primero lo que se usa más seguido', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/marcas'); const nav = page.getByRole('navigation', { name: /principal/i });
-  for (const [group, options] of [['Beneficios', ['Beneficios', 'Marcas', 'Locales', 'Categorías', 'Segmentos']], ['Contenidos', ['Banners del slider', 'Banners en bloque', 'Eventos', 'Preguntas frecuentes']], ['Reportes', ['Canjes', 'Reutilizables generados', 'Beneficios visitados', 'Ingresos a la plataforma', 'Inscripciones a eventos', 'Registros', 'Intentos de ingreso']]] as const) {
+  for (const [group, options] of [['Beneficios', ['Beneficios', 'Marcas', 'Locales', 'Categorías', 'Segmentos']], ['Contenidos', ['Banners del slider', 'Banners en bloque', 'Eventos', 'Preguntas frecuentes']], ['Reportes', ['Canjes', 'Reutilizables generados', 'Beneficios visitados', 'Ingresos a la plataforma', 'Resumen por evento', 'Inscripciones a eventos', 'Registros', 'Intentos de ingreso']]] as const) {
     const button = nav.getByRole('button', { name: group, exact: true }); if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
     await expect(nav.getByRole('link', { name: options.at(-1)!, exact: true })).toBeVisible();
     const all = (await nav.getByRole('link').allInnerTexts()).map(t => t.trim()); const from = all.indexOf(options[0]); expect(all.slice(from, from + options.length)).toEqual([...options]);
@@ -1004,4 +1004,9 @@ test('listas para comunicar: se filtran por motivo, se descargan y llevan al par
   await row.getByRole('button', { name: /^Acciones/ }).click(); await page.getByRole('menuitem', { name: 'Ver detalle' }).click(); const panel = page.getByRole('dialog'); await expect(panel).toContainText('Días transcurridos'); await expectAccessible(page);
   await panel.getByRole('link').first().click(); await expect(page.getByRole('dialog').last()).toContainText('Visitas');
   await page.goto('/participantes/comunicar?f.motivo=sin-vin'); await expect(page.getByRole('row').nth(1)).toContainText('Registro sin VIN'); await expect(page.getByRole('row').nth(1)).toContainText('Nunca');
+});
+test('resumen por evento: lleva a sus inscripciones y descarga a sus asistentes', async ({ page }) => {
+  await login(page, 'Consulta', '/reportes/por-evento'); await expect(h1(page)).toHaveText('Resumen por evento'); const row = page.getByRole('row', { name: /Encuentro de participantes/ }); await expectAccessible(page);
+  await row.getByRole('button', { name: /^Acciones/ }).click(); const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Descargar asistentes' }).click()]); expect(file.suggestedFilename()).toMatch(/asistentes.*encuentro/i);
+  const link = row.getByRole('link', { name: /^Inscritos: ver/ }); const n = (await link.innerText()).trim(); await link.click(); await expect(h1(page)).toHaveText('Inscripciones a eventos'); await expect(page).toHaveURL(/f\.eventoId=4/); await expect(page.getByText(new RegExp('^' + n + ' (de \\d+ )?inscripciones')).first()).toBeVisible();
 });
