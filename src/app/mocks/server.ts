@@ -237,7 +237,9 @@ export class DemoServer {
 
   /** El nombre de cada participante solo llega a quien puede ver Participantes. */
   private rowsFor(module: string, user: Rec): Rec[] {
-    const rows = this.db.rows(module);
+    let rows = this.db.rows(module);
+    // Un programa sin VIN no tiene registros a medias. Sin ver participantes, no hay a quién escribir.
+    if (module === 'reporte-comunicar') { if (!this.sees(user, 'participantes')) return []; if (this.program.modulos.desactivados.includes('vin')) rows = rows.filter(r => !r['sinVin']); }
     if (this.permissions(user)['participantes']?.includes('ver')) return rows;
     if (module === 'vin') return rows.map(r => ({ ...r, participante: null, participanteId: null }));
     if (module === 'invitados' || module === 'reporte-reutilizables') return rows.map(r => ({ ...r, participante: `Participante ${r['participanteId']}`, documento: null }));

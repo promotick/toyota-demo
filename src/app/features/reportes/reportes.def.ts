@@ -36,6 +36,12 @@ const ficha = (title: string, icon: IconName, columns: readonly ColumnDef[]): De
   return { groups: [{ title: 'Beneficio', icon: 's:gift', fields: has(DEL_BENEFICIO) }, { title, icon, fields: columns.map(c => c.id).filter(id => !known.has(id) && id !== 'hora').flatMap(id => (id === 'fecha' ? ['fecha', ...has(['hora'])] : [id])) }, { title: 'Participante', icon: 's:user-rounded', fields: has(DEL_PARTICIPANTE) }] };
 };
 
+type States = NonNullable<ColumnDef['states']>;
+/** Por qué conviene escribirle. Sin VIN no pudo entrar; sin ingresar, dejó de hacerlo o nunca entró. */
+const MOTIVO: States = { 'sin-vin': { label: 'Registro sin VIN', tone: 'warning', icon: 's:hourglass' }, 'sin-ingresar': { label: 'Sin ingresar', tone: 'info', icon: 's:clock-circle' } };
+const CONSENTIMIENTO: States = { si: { label: 'Sí', tone: 'success', icon: 's:check-circle' }, no: { label: 'No', tone: 'danger', icon: 's:close-circle' }, 'sin-dato': { label: 'Sin dato', tone: 'neutral', icon: 's:info-circle' } };
+const opciones = (s: States) => Object.entries(s).map(([value, x]) => ({ value, label: x.label }));
+
 export const REPORTES: Record<string, ResourceDef> = {
   'reporte-participantes': report({
     module: 'reporte-participantes', titulo: 'Registros de participantes', icon: 's:user-check', sort: { id: 'fechaRegistro', desc: true }, search: { placeholder: 'Nombre, documento o email', fields: ['nombres', 'apellidoPaterno', 'nroDocumento', 'usuario', 'email'] },
@@ -63,6 +69,15 @@ export const REPORTES: Record<string, ResourceDef> = {
     totals: [sum('visitas', 'Visitas'), distinct('beneficios', 'Beneficios visitados', 'promocionId'), distinct('participantes', 'Participantes que visitaron', 'participanteId')],
     columns: lead(['promocion', 'marca', 'participante', 'visitas', 'mes', 'anio'], [nombre('documento'), { id: 'documento', header: 'Documento' }, { id: 'vin', header: 'VIN', module: 'vin' }, ...PROMO, { id: 'promocionId', header: 'Código promoción', type: 'number', hidden: true }, { id: 'promocion', header: 'Promoción', ref: OFERTA, cell: { image: 'imagen', below: ['marca'] } }, IMAGEN, { id: 'visitas', header: 'Cantidad de visitas', type: 'number', sortable: true }, { id: 'anio', header: 'Año visita' }, { id: 'mes', header: 'Mes visita', cell: { header: 'Visitado en', join: ['anio'] } }]),
   }, ['Visitas', 's:eye']),
+  // A quién escribir. El panel no envía correos: la lista se descarga. Los días sin ingresar se eligen en Configuración del programa.
+  'reporte-comunicar': report({
+    module: 'reporte-comunicar', titulo: 'Listas para comunicar', singular: 'persona', plural: 'personas', icon: 's:plain', sort: { id: 'dias', desc: false }, search: { placeholder: 'Correo o nombre', fields: ['email', 'participante'], global: [] },
+    filters: [{ id: 'motivo', label: 'Motivo', type: 'select', options: opciones(MOTIVO).map(o => (o.value === 'sin-vin' ? { ...o, module: 'vin' } : o)) }, { id: 'consentimiento', label: 'Acepta uso de datos', type: 'select', options: opciones(CONSENTIMIENTO) }, { id: 'periodo', label: 'Fecha de registro', field: 'fechaRegistro', type: 'daterange' }],
+    card: { title: 'email', subtitle: 'participante', fields: ['ultimoIngreso', 'dias'], footer: { field: 'fechaRegistro', state: 'motivo', label: 'Registro', empty: '—' } },
+    totals: [count('Personas'), { ...sum('sinVin', 'Registros sin VIN'), module: 'vin' }, sum('sinIngresar', 'Sin ingresar'), sum('noAcepta', 'No aceptan uso de datos')],
+    columns: [{ id: 'email', header: 'Correo', sortable: true, cell: { below: ['participante'] } }, { id: 'participante', header: 'Participante', ref: QUIEN, screenOnly: true }, { id: 'nombres', header: 'Nombres', hidden: true }, { id: 'apellidoPaterno', header: 'Apellido paterno', hidden: true }, { id: 'motivo', header: 'Motivo', type: 'state', states: MOTIVO }, { id: 'dias', header: 'Días transcurridos', type: 'number', sortable: true }, { id: 'ultimoIngreso', header: 'Último ingreso', type: 'date', sortable: true, empty: 'Nunca' }, { id: 'fechaRegistro', header: 'Fecha registro', type: 'date', sortable: true }, { id: 'consentimiento', header: 'Acepta uso de datos', type: 'state', states: CONSENTIMIENTO }, { id: 'segmento', header: 'Segmento' }, { id: 'movil', header: 'Móvil', hidden: true }],
+    detail: { groups: [{ title: 'Contacto', icon: 's:user-rounded', fields: ['email', 'participante', 'movil', 'segmento', 'consentimiento'] }, { title: 'Motivo', icon: 's:plain', fields: ['motivo', 'dias', 'ultimoIngreso', 'fechaRegistro'] }] },
+  }),
   // Una fila por inscripción. Es de consulta: anular y sortear se hacen desde el evento.
   'reporte-eventos': report({
     module: 'reporte-eventos', titulo: 'Inscripciones a eventos', singular: 'inscripción', plural: 'inscripciones', icon: 's:checklist-minimalistic', sort: { id: 'fecha', desc: true }, search: { placeholder: 'Evento, participante, documento o código', fields: ['evento', 'participante', 'documento', 'codigo'], global: [] },

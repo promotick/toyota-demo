@@ -271,7 +271,7 @@ export interface CardDef {
 }
 
 /** Cifra sobre todo el resultado filtrado, no solo la página. La calcula el servidor y llega en `totales[id]`; si no llega, no se muestra. */
-export interface TotalDef { id: string; label: string; op: 'count' | 'sum' | 'distinct'; /** Columna que suma o de la que cuenta valores distintos. */ field?: string; format?: 'money' }
+export interface TotalDef { id: string; label: string; op: 'count' | 'sum' | 'distinct'; /** Columna que suma o de la que cuenta valores distintos. */ field?: string; format?: 'money'; /** Desaparece si el programa no usa ese módulo. */ module?: string }
 
 /**
  * Ficha de un registro. `groups` ordena sus datos de lo más a lo menos importante; sin grupos se listan todas las columnas.

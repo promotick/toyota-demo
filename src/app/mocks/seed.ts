@@ -157,7 +157,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   const programa: Rec[] = [{
     id: 1, nombre, color: '#EB0A1E', imagenLogo: null, bienvenida: `Beneficios exclusivos para clientes ${cliente}`, etiquetaDescuento: 'off', verBanners: true, verBannersBloque: true, verMarcas: true, verEspeciales: true, verEventos: true, verAyuda: true,
     especialesTitulo: 'Beneficios especiales para ti', especialesTexto: 'Seleccionados exclusivamente para ti', otrosSegmentos: 'ocultar', cuponVigencia: 3, cuponVigenciaUnidad: 'horas', cuponesActivos: 1, cuponesAlcance: 'total',
-    cuponPrefijo: nombre.replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase() + (nombre.startsWith('Toyota') ? 'Y' : 'B'), stockBajo: 20, ingreso: 'app', sesionMinutos: 120, intentosMax: null, bloqueoMinutos: null, dominiosPrueba: 'promotick.com, plazapoints.com',
+    cuponPrefijo: nombre.replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase() + (nombre.startsWith('Toyota') ? 'Y' : 'B'), stockBajo: 20, ingreso: 'app', sesionMinutos: 120, intentosMax: null, bloqueoMinutos: null, diasSinIngreso: 60, dominiosPrueba: 'promotick.com, plazapoints.com',
   }];
   const VCH = 'ABCDEFGHJKLMNPRSTUVWXYZ0123456789';
   const vin: Rec[] = Array.from({ length: 160 }, (_, i) => ({ id: i + 1, vin: 'DEMO' + Array.from({ length: 8 }, () => pick([...VCH])).join('').replace(/O/g, '0') + pad(i + 1, 5), catalogoId: 1 + (i % 3), estado: i % 23 !== 0 }))
@@ -215,6 +215,8 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   return { catalogos, categorias, marcas, locales, eventos, vin, banners, 'banners-bloque': bloques, preguntas, programa, beneficios, inscripciones, reutilizables, precarga, lotes, participantes, registros, usuarios, roles, menus };
 }
 
+/** Participantes que dejaron de ingresar hace más de dos meses. */
+const away = (id: number) => id % 23 === 9;
 /** Beneficio que dejó de canjearse. */
 const QUIET = 14;
 /** Visitas y canjes desde el primer registro: pocos al inicio y, en los últimos 6 meses, el volumen normal. Dashboard, participantes y reportes salen de aquí: las cifras cuadran entre pantallas. */
@@ -238,7 +240,7 @@ export function seedEvents(t: Tables, today: string, now = '24:00'): Events {
       if (b['canjeable'] && r() < 0.24 && !(b.id === QUIET && fecha > addDays(today, -45))) { r(); usados.push(v); } // el número que sobra mantiene igual el resto de la semilla
     }
     // Por hora: así los números de cupón siguen el orden real y no cambian durante el día.
-    const until = <X extends Visit>(list: X[]) => list.filter(x => fecha < today || x.hora <= now).sort((x, y) => x.hora.localeCompare(y.hora));
+    const until = <X extends Visit>(list: X[]) => list.filter(x => (fecha < today || x.hora <= now) && !(away(x.p) && fecha > addDays(today, -70))).sort((x, y) => x.hora.localeCompare(y.hora));
     visitas.push(...until(vistos));
     for (const c of until(usados)) canjes.push({ ...c, cupon: `CUP-${pad(canjes.length + 1, 6)}` });
   });

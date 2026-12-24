@@ -9,7 +9,7 @@ import { ActivitySummary } from '../shared/resource/resource.model';
 import { missingFields } from '../shared/resource/resource.util';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables, SeedBrand } from './seed';
 
-const KEY = 'demo-db-v33';
+const KEY = 'demo-db-v34';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 /** Distritos del Perú con su provincia y su departamento, por código INEI. */
 const DISTRITOS = (() => {
@@ -119,6 +119,7 @@ export class DemoDb {
       case 'menus': return t.menus.map(m => { const p = moduleById(String(m['modulo'])).dentroDe; return { ...m, dentroDe: p ? t.menus.find(x => x['modulo'] === p)?.['nombre'] : null }; });
       case 'reporte-canjes': return this.events.canjes.map((c, i) => this.redemption(c, i));
       case 'reporte-reutilizables': return this.events.generados.map((g, i) => ({ id: i + 1, ...this.who(g), ...this.promo(g.b), cuponId: g.cuponId, codigo: g.codigo, fecha: g.fecha, hora: g.hora }));
+      case 'reporte-comunicar': return this.toContact();
       case 'reporte-visitados': return this.visited();
       case 'reporte-visitas': return this.accesses();
       case 'reporte-intentos': {
@@ -236,6 +237,16 @@ export class DemoDb {
     const m = new Map<string, Visit & { n: number }>();
     for (const v of this.events.visitas) { const k = `${v.p}|${v.fecha}|${v.dispositivo}`; const x = m.get(k); if (x) x.n++; else m.set(k, { ...v, n: 1 }); }
     return [...m.values()].map((v, i) => ({ id: i + 1, ...this.who(v), dispositivo: v.dispositivo, accesos: v.n, fecha: v.fecha }));
+  }
+  /** Quienes dejaron su correo sin completar el VIN, y participantes activos que no ingresan hace `diasSinIngreso` días o más. */
+  private toContact(): Rec[] {
+    const ago = (d: string) => Math.round((Date.parse(this.today) - Date.parse(d)) / 864e5); const last = new Map(this.events.visitas.map(v => [v.p, v.fecha])); const limit = Number(this.tables.programa[0]['diasSinIngreso'] ?? 60);
+    const sinVin = this.tables.registros.map((x): Rec => ({ id: x.id * 2, participanteId: null, email: x['email'], participante: null, nombres: null, apellidoPaterno: null, movil: null, segmento: null, motivo: 'sin-vin', dias: ago(x['fechaRegistro'] as string), ultimoIngreso: null, fechaRegistro: x['fechaRegistro'], consentimiento: 'sin-dato' }));
+    const sinIngresar = this.tables.participantes.filter(p => p['estado']).map((p): Rec => {
+      const ultimoIngreso = last.get(p.id) ?? null;
+      return { id: p.id * 2 + 1, participanteId: p.id, email: p['email'], participante: `${p['nombres']} ${p['apellidoPaterno']}`, nombres: p['nombres'], apellidoPaterno: p['apellidoPaterno'], movil: p['movil'], segmento: this.name('catalogos', p['catalogoId']), motivo: 'sin-ingresar', dias: ago(ultimoIngreso ?? (p['fechaRegistro'] as string)), ultimoIngreso, fechaRegistro: p['fechaRegistro'], consentimiento: p['aceptaDatos'] ? 'si' : 'no' };
+    }).filter(x => Number(x['dias']) >= limit);
+    return [...sinVin, ...sinIngresar].map(x => ({ ...x, prueba: this.isTest(x['email']), sinVin: Number(x['motivo'] === 'sin-vin'), sinIngresar: Number(x['motivo'] === 'sin-ingresar'), noAcepta: Number(x['consentimiento'] === 'no') }));
   }
   private participants(): Rec[] {
     const last = <T extends Visit>(l: T[]) => { const m = new Map<number, { n: number; v: T }>(); for (const v of l) m.set(v.p, { n: (m.get(v.p)?.n ?? 0) + 1, v }); return m; };

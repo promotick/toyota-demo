@@ -40,7 +40,7 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
       ...def.hub, facts: def.hub.facts.filter(f => !hidden.has(f)), counts: def.hub.counts.filter(c => !hidden.has(c.field) && [...def.columns, ...(def.detail?.extra ?? [])].some(x => x.id === c.field && keep(x))),
       tabs: def.hub.tabs.filter(t => !off.has(t.list.module)),
     },
-    totals: def.totals?.filter(t => !t.field || !hidden.has(t.field)).map(t => ({ ...t, label: tag('total.' + t.id, t.label) })),
+    totals: def.totals?.filter(t => (!t.field || !hidden.has(t.field)) && !(t.module && off.has(t.module))).map(t => ({ ...t, label: tag('total.' + t.id, t.label) })),
     filters: def.filters?.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label), ...(f.options ? { options: f.options.filter(x => !x.module || !off.has(x.module)) } : {}) })),
     importer: def.importer && { ...def.importer, columns: def.importer.columns.filter(c => !hidden.has(c.key) && !(c.module && off.has(c.module))).map(c => (c.rule ? { ...c, required: program.reglas[c.rule] } : c)) },
     form: def.form && {

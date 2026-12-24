@@ -41,6 +41,7 @@ const ACCESO: readonly FieldDef[] = [
   { id: 'intentosMax', label: 'Intentos antes de bloquear', type: 'integer', min: 3, max: 10, required: true, initial: 5, showIf: conDocumento }, { id: 'bloqueoMinutos', label: 'Duración del bloqueo, en minutos', type: 'integer', min: 1, max: 1440, required: true, initial: 15, showIf: conDocumento },
 ];
 
+const LISTAS: readonly FieldDef[] = [{ id: 'diasSinIngreso', label: 'Días sin ingresar', type: 'integer', min: 7, max: 365, required: true, initial: 60, hint: 'Desde cuántos días sin entrar aparece un participante en la lista.' }];
 const DOMINIO = '[a-z0-9-]+(\\.[a-z0-9-]+)+';
 const PRUEBAS: readonly FieldDef[] = [
   { id: 'dominiosPrueba', label: 'Dominios de correo', type: 'text', maxLength: 200, wide: true, pattern: { regex: new RegExp(`^\\s*${DOMINIO}(\\s*,\\s*${DOMINIO})*\\s*$`, 'i'), message: 'Escribe solo dominios, separados con comas, ej. empresa.com, agencia.pe.' }, hint: 'Lo que va después de la @. Si son varios, sepáralos con comas.' },
@@ -59,7 +60,7 @@ export const PROGRAMA: ResourceDef = {
     { id: 'otrosSegmentos', header: 'Beneficios de otros segmentos', type: 'state', states: names(OTROS), module: 'catalogos' },
     { id: 'cuponVigenciaTexto', header: 'Vigencia inicial del cupón' }, { id: 'cuponesActivos', header: 'Cupones activos por persona', type: 'number' }, { id: 'cuponesAlcance', header: 'El límite se cuenta', type: 'state', states: names(ALCANCE) },
     { id: 'cuponPrefijo', header: 'Prefijo del código' }, { id: 'stockBajo', header: 'Avisar pocas unidades desde', type: 'number' },
-    { id: 'ingreso', header: 'Cómo se ingresa', type: 'state', states: names(INGRESO) }, { id: 'sesionMinutos', header: 'Duración de la sesión, en minutos', type: 'number' }, { id: 'intentosMax', header: 'Intentos antes de bloquear', type: 'number' }, { id: 'bloqueoMinutos', header: 'Duración del bloqueo, en minutos', type: 'number' }, { id: 'dominiosPrueba', header: 'Dominios de cuentas de prueba' },
+    { id: 'ingreso', header: 'Cómo se ingresa', type: 'state', states: names(INGRESO) }, { id: 'sesionMinutos', header: 'Duración de la sesión, en minutos', type: 'number' }, { id: 'intentosMax', header: 'Intentos antes de bloquear', type: 'number' }, { id: 'bloqueoMinutos', header: 'Duración del bloqueo, en minutos', type: 'number' }, { id: 'diasSinIngreso', header: 'Días sin ingresar', type: 'number' }, { id: 'dominiosPrueba', header: 'Dominios de cuentas de prueba' },
   ],
   detail: { groups: [
     { title: 'Identidad', icon: 's:gallery', fields: ['nombre', 'color'] },
@@ -67,6 +68,7 @@ export const PROGRAMA: ResourceDef = {
     { title: 'Segmentos', icon: 's:users-group-rounded', fields: ['otrosSegmentos'] },
     { title: 'Cupones', icon: 's:ticket', fields: ['cuponVigenciaTexto', 'cuponesActivos', 'cuponesAlcance', 'cuponPrefijo', 'stockBajo'] },
     { title: 'Acceso', icon: 's:shield-keyhole', fields: ['ingreso', 'sesionMinutos', 'intentosMax', 'bloqueoMinutos'] },
+    { title: 'Listas para comunicar', icon: 's:plain', fields: ['diasSinIngreso'] },
     { title: 'Cuentas de prueba', icon: 's:users-group-rounded', fields: ['dominiosPrueba'] },
   ] },
   form: {
@@ -78,6 +80,7 @@ export const PROGRAMA: ResourceDef = {
       { title: 'Segmentos', description: 'Qué ve cada participante de los segmentos que no son el suyo.', fields: SEGMENTOS },
       { title: 'Cupones', fields: CUPONES },
       { title: 'Acceso', description: 'Cómo entran los participantes a la plataforma, no a este panel.', fields: ACCESO },
+      { title: 'Listas para comunicar', description: 'A quién conviene escribirle para que vuelva.', fields: LISTAS },
       { title: 'Cuentas de prueba', description: 'Los participantes con estos correos no se cuentan en el Dashboard ni en los reportes. Siguen en Participantes y pueden usar la plataforma.', fields: PRUEBAS },
     ],
     rules: [{ field: 'cuponVigencia', message: 'En días, como máximo 365.', valid: v => v['cuponVigenciaUnidad'] !== 'dias' || Number(v['cuponVigencia']) <= 365 }],

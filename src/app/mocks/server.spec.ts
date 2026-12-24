@@ -185,6 +185,15 @@ describe('datos', () => {
     expect(test.reduce((n, x) => n + x.registros, eventos.totales.registros)).toBe(base.recordsTotal); expect(test.reduce((n, x) => n + x.entradas, eventos.totales.entradas)).toBe(base.totales.entradas);
     expect((await call('POST', '/reportes/beneficios-canjeados/listar', {})).status).toBe(404);
   });
+  it('listas para comunicar: registros sin VIN y participantes que dejaron de ingresar', async () => {
+    const list = async (filtros: object = {}) => (await call('POST', '/participantes/comunicar/listar', { start: 0, length: 100, filtros })).data; const db = new DemoDb('America/Lima', store); const all = await list();
+    const vin = await list({ motivo: 'sin-vin' }); expect(vin.recordsFiltered).toBe(169); expect(vin.data.every((x: any) => x.participante === null && x.consentimiento === 'sin-dato')).toBe(true); // 170 menos la cuenta de prueba
+    const away = await list({ motivo: 'sin-ingresar' }); expect(away.recordsFiltered).toBeGreaterThan(3); expect(all.totales).toMatchObject({ registros: vin.recordsFiltered + away.recordsFiltered, sinVin: vin.recordsFiltered, sinIngresar: away.recordsFiltered });
+    for (const x of away.data) { const p = db.tables.participantes.find(y => y.id === x.participanteId)!; const last = db.events.visitas.filter(v => v.p === p.id).at(-1)?.fecha ?? p['fechaRegistro']; expect(x.dias).toBeGreaterThanOrEqual(60); expect(x.dias).toBe(Math.round((Date.parse(db.today) - Date.parse(last as string)) / 864e5)); expect(p['estado']).toBe(true); }
+    const p = (await call('GET', '/administracion/programa/1')).data; expect((await call('POST', '/administracion/programa/guardar', { ...p, diasSinIngreso: 3 })).status).toBe(422);
+    expect((await call('POST', '/administracion/programa/guardar', { ...p, diasSinIngreso: 30 })).status).toBe(200); expect((await list({ motivo: 'sin-ingresar' })).recordsFiltered).toBeGreaterThan(away.recordsFiltered);
+    expect((await call('GET', '/participantes/comunicar/descargar-excel?f.motivo=sin-ingresar')).status).toBe(200);
+  });
   it('las cuentas de prueba no se cuentan, pero siguen en Participantes y en su propia ficha', async () => {
     const total = async (path: string, filtros: object = {}) => (await call('POST', `${path}/listar`, { start: 0, length: 100, filtros })).data; const m = new DemoDb('America/Lima', store).today.slice(0, 7);
     const tests = await total('/participantes', { prueba: '1' }); expect(tests.data.map((x: any) => x.id).sort((a: number, b: number) => a - b)).toEqual([12, 118, 205]); expect(tests.recordsTotal).toBe(240);
