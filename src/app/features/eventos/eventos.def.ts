@@ -9,8 +9,9 @@ const MODALIDAD: States = {
 };
 /** Cómo va la inscripción. La calcula el servidor con la hora del programa. */
 const SITUACION: States = {
+  programado: { label: 'Programado', tone: 'neutral', icon: 's:hourglass' },
   abierta: { label: 'Inscripción abierta', tone: 'success', icon: 's:check-circle' }, 'por-sortear': { label: 'Por sortear', tone: 'warning', icon: 's:clock-circle' }, sorteado: { label: 'Sorteado', tone: 'info', icon: 's:star' },
-  agotado: { label: 'Sin entradas', tone: 'neutral', icon: 's:close-circle' }, finalizado: { label: 'Finalizado', tone: 'neutral', icon: 's:calendar' },
+  agotado: { label: 'Sin entradas', tone: 'neutral', icon: 's:close-circle' }, 'en-curso': { label: 'En curso', tone: 'info', icon: 's:map-point' }, finalizado: { label: 'Finalizado', tone: 'neutral', icon: 's:calendar' },
 };
 export const INSCRIPCION: States = {
   'en-sorteo': { label: 'Participa en el sorteo', tone: 'info', icon: 's:clock-circle' }, ganador: { label: 'Ganador', tone: 'success', icon: 's:star' }, 'no-seleccionado': { label: 'No seleccionado', tone: 'neutral', icon: 's:close-circle' },
@@ -42,21 +43,24 @@ export const EVENTOS: ResourceDef = {
     load: () => import('./raffle-dialog.component').then(m => m.RaffleDialogComponent),
   }],
   notices: [
+    { tone: 'info', title: 'Todavía no se publica', when: r => r['situacion'] === 'programado', text: r => `Los participantes lo verán desde el ${String(r['fechaPublicacion']).split('-').reverse().join('/')}.` },
     { tone: 'info', title: 'Listo para sortear', when: r => r['situacion'] === 'por-sortear' && Number(r['candidatos']) > 0, text: r => `La inscripción cerró con ${Number(r['candidatos']) === 1 ? '1 persona' : `${r['candidatos']} personas`} en el sorteo.` },
     { tone: 'warning', title: 'Nadie se inscribió', when: r => r['situacion'] === 'por-sortear' && !Number(r['candidatos']), text: () => 'La inscripción cerró sin participantes. Para reabrirla, cambia la fecha del sorteo.' },
     { tone: 'warning', title: 'Faltan ganadores', when: r => r['situacion'] === 'sorteado' && Number(r['vacantes']) > 0, text: r => `${Number(r['vacantes']) === 1 ? 'Queda 1 lugar libre' : `Quedan ${r['vacantes']} lugares libres`}. ${Number(r['candidatos']) ? 'Puedes sortearlo entre quienes no salieron elegidos.' : 'Ya no hay inscritos para reemplazar.'}` },
   ],
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true, hidden: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'titulo', header: 'Título', sortable: true, cell: { header: 'Evento', image: 'imagen', below: ['lugar'] } }, { id: 'lugar', header: 'Lugar' },
-    { id: 'zona', header: 'Distrito', hidden: true }, { id: 'fechaHora', header: 'Fecha y hora', type: 'datetime', sortable: true }, { id: 'publico', header: 'Público', type: 'state', states: PUBLICO }, { id: 'modalidad', header: 'Modalidad', type: 'state', states: MODALIDAD }, { id: 'situacion', header: 'Situación', type: 'state', states: SITUACION },
+    { id: 'zona', header: 'Distrito', hidden: true }, { id: 'fechaHora', header: 'Fecha y hora', type: 'datetime', sortable: true }, { id: 'fechaFin', header: 'Termina', type: 'datetime', hidden: true, empty: 'Sin hora de fin' }, { id: 'publico', header: 'Público', type: 'state', states: PUBLICO }, { id: 'modalidad', header: 'Modalidad', type: 'state', states: MODALIDAD }, { id: 'situacion', header: 'Situación', type: 'state', states: SITUACION },
     { id: 'inscripciones', header: 'Inscritos', type: 'number', sortable: true, count: { module: 'inscripciones', filter: 'eventoId' } }, { id: 'cupo', header: 'Cupo' }, { id: 'fechaSorteo', header: 'Fecha del sorteo', type: 'datetime', sortable: true, hidden: true, optional: true },
+    { id: 'fechaPublicacion', header: 'Se publica', type: 'date', hidden: true, empty: 'Al guardarlo' }, { id: 'pasaHistorial', header: 'Pasa al historial', type: 'date', hidden: true },
     { id: 'descripcion', header: 'Descripción', type: 'note', hidden: true },
   ],
   detail: {
     groups: [
       { title: 'Evento', icon: 's:calendar', section: 'datos', fields: ['descripcion', 'id'] },
       { title: 'Público', icon: 's:users-group-rounded', section: 'publico', fields: ['publico', 'invitadosTotal', 'segmentosInvitados', 'vinesInvitados', 'participantesInvitados'] },
-      { title: 'Fecha y lugar', icon: 's:map-point', section: 'lugar', fields: ['fechaHora', 'lugar', 'direccion', 'zona', 'comoLlegar', 'ubicacion'] },
+      { title: 'Publicación', icon: 's:eye', section: 'publicacion', fields: ['fechaPublicacion', 'pasaHistorial'] },
+      { title: 'Fecha y lugar', icon: 's:map-point', section: 'lugar', fields: ['fechaHora', 'fechaFin', 'lugar', 'direccion', 'zona', 'comoLlegar', 'ubicacion'] },
       { title: 'Inscripción', icon: 's:ticket', section: 'inscripcion', fields: ['situacion', 'modalidad', 'inscripciones', 'cupo', 'maxAcompanantes', 'formatoEntrada', 'fechaSorteo', 'sorteadoEn', 'sorteadoPor'] },
       { title: 'Términos y condiciones', icon: 's:document', section: 'terminos', fields: ['terminos'] },
     ],
@@ -85,7 +89,7 @@ export const EVENTOS: ResourceDef = {
         { id: 'imagen', label: 'Imagen del evento', type: 'image', space: FOTO, required: true, wide: true },
       ] },
       { id: 'lugar', title: 'Fecha y lugar', step: 'Evento', fields: [
-        { id: 'fechaHora', label: 'Fecha y hora del evento', type: 'datetime', required: true, wide: true, future: true }, { id: 'lugar', label: 'Lugar', type: 'text', required: true, maxLength: 100, wide: true, hint: 'Ej. Explanada del estadio.' },
+        { id: 'fechaHora', label: 'Empieza', type: 'datetime', required: true, wide: true, future: true }, { id: 'fechaFin', label: 'Termina', type: 'datetime', required: true, wide: true, after: 'fechaHora', hint: 'Hasta esa hora se ve como «En curso».' }, { id: 'lugar', label: 'Lugar', type: 'text', required: true, maxLength: 100, wide: true, hint: 'Ej. Explanada del estadio.' },
         { id: 'direccion', label: 'Dirección', type: 'text', maxLength: 160, wide: true, hint: 'Calle y número, o una referencia.' },
         { id: 'ubigeo', label: 'Departamento, provincia y distrito', type: 'ubigeo', required: true, wide: true },
         { id: 'ubicacion', label: 'Ubicación en el mapa', type: 'location', centerFrom: 'ubigeo', wide: true, hint: 'También puedes marcar el punto primero: el distrito se completa solo.' },
@@ -94,6 +98,10 @@ export const EVENTOS: ResourceDef = {
       { id: 'publico', title: 'Público', step: 'Público', fields: [
         { id: 'publico', label: 'Quién puede verlo e inscribirse', type: 'choice', required: true, initial: 'masivo', wide: true, options: [{ value: 'masivo', label: 'Masivo', hint: 'Todos los participantes, de cualquier segmento.' }, { value: 'privado', label: 'Privado', hint: 'Solo los invitados que elijas.' }] },
         { id: 'invitados', label: 'Invitados', type: 'guests', required: true, wide: true, showIf: privado },
+      ] },
+      { id: 'publicacion', title: 'Publicación', description: 'Cuándo aparece y cuándo se archiva, sin activarlo ni desactivarlo a mano.', step: 'Público', fields: [
+        { id: 'fechaPublicacion', label: 'Se publica', type: 'date', before: 'fechaHora', hint: 'Si la dejas vacía, se ve apenas lo guardas.' },
+        { id: 'fechaHistorial', label: 'Pasa al historial', type: 'date', after: 'fechaFin', hint: 'Si la dejas vacía, al día siguiente de terminar.' },
       ] },
       { id: 'inscripcion', title: 'Inscripción', step: 'Inscripción', fields: [
         { id: 'modalidad', label: 'Modalidad', type: 'choice', required: true, wide: true, options: [{ value: 'directo', label: 'Entrada directa', hint: 'La reciben al inscribirse, hasta agotar.' }, { value: 'sorteo', label: 'Sorteo', hint: 'Se inscriben y luego se elige a los ganadores al azar.' }] },
@@ -105,13 +113,22 @@ export const EVENTOS: ResourceDef = {
       ] },
       { id: 'terminos', title: 'Términos y condiciones', step: 'Inscripción', fields: [{ id: 'terminos', label: 'Términos y condiciones', type: 'textarea', maxLength: 2000, wide: true, hint: 'Una condición por línea.' }] },
     ],
-    rules: [{ field: 'fechaSorteo', message: 'El sorteo debe ser antes del evento.', valid: v => v['modalidad'] !== 'sorteo' || !v['fechaHora'] || String(v['fechaSorteo']) < String(v['fechaHora']) }],
+    rules: [
+      { field: 'fechaFin', message: 'Debe terminar después de empezar.', valid: v => !v['fechaHora'] || !v['fechaFin'] || String(v['fechaFin']) > String(v['fechaHora']) },
+      { field: 'fechaPublicacion', message: 'Debe publicarse antes de que cierre la inscripción.', valid: v => { const close = v['modalidad'] === 'sorteo' ? v['fechaSorteo'] : v['fechaHora']; return !v['fechaPublicacion'] || !close || String(v['fechaPublicacion']) < String(close).slice(0, 10); } },
+      { field: 'fechaHistorial', message: 'Debe pasar al historial después de terminar.', valid: v => !v['fechaHistorial'] || !v['fechaFin'] || String(v['fechaHistorial']) > String(v['fechaFin']).slice(0, 10) },
+      { field: 'fechaSorteo', message: 'El sorteo debe ser antes del evento.', valid: v => v['modalidad'] !== 'sorteo' || !v['fechaHora'] || String(v['fechaSorteo']) < String(v['fechaHora']) },
+    ],
   },
   importer: { note: 'Los eventos nuevos quedan como masivos. Para hacerlos privados, edita cada uno y elige a sus invitados.', template: 'formato-carga-evento', keyOf: v => `${v['titulo']}|${v['fecha']}`, guides: [{ label: 'Distritos', lookup: 'distritos' }], columns: [
     { key: 'titulo', title: 'Título', type: 'text', required: true, maxLength: 80, help: 'Nombre del evento.', example: 'Ruta gastronómica' },
     { key: 'descripcion', title: 'Descripción', type: 'text', required: true, maxLength: 1000, help: 'De qué trata.', example: 'Recorrido con cata y cena.' },
     { key: 'fecha', title: 'Fecha', type: 'date', required: true, help: 'AAAA-MM-DD o dd/mm/aaaa.', example: '2027-02-14' },
     { key: 'hora', title: 'Hora', type: 'text', required: true, maxLength: 5, help: 'hh:mm en 24 horas.', example: '19:30' },
+    { key: 'horaFin', title: 'Hora de fin', type: 'text', maxLength: 5, later: true, help: 'hh:mm en 24 horas. Se puede completar después.', example: '22:30' },
+    { key: 'fechaFin', title: 'Fecha de fin', type: 'date', help: 'Solo si termina otro día.', example: '' },
+    { key: 'fechaPublicacion', title: 'Se publica', type: 'date', help: 'Vacío: apenas se guarda.', example: '' },
+    { key: 'fechaHistorial', title: 'Pasa al historial', type: 'date', help: 'Vacío: al día siguiente de terminar.', example: '' },
     { key: 'lugar', title: 'Lugar', type: 'text', required: true, maxLength: 100, help: 'Dónde se realiza.', example: 'Centro de convenciones' },
     { key: 'direccion', title: 'Dirección', type: 'text', maxLength: 160, help: 'Calle y número, o una referencia.', example: 'Av. Principal 123' },
     { key: 'distritoId', title: 'ID distrito', type: 'integer', lookup: 'distritos', required: true, help: 'ID de la lista Distritos (ubigeo).', example: 150122 },

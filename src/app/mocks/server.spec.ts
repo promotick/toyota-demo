@@ -1,7 +1,7 @@
 import { moduleById } from '../core/access/modules';
 import { ALERTS } from '../features/dashboard/dashboard.model';
 import { monthBefore } from '../features/reportes/reporte-mensual.page';
-import { addDays, readXlsx, toXlsx } from '@zonacards/ui/core';
+import { addDays, readXlsx, toXlsx, todayIso } from '@zonacards/ui/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MODULES } from '../core/access/modules';
 import { ProgramConfig } from '../core/config/program-config';
@@ -697,10 +697,18 @@ describe('eventos, inscritos y sorteo', () => {
   });
   it('las fechas nuevas no pueden haber pasado, y las ya guardadas se conservan', async () => {
     await login('Administrador'); const { id: _, ...e } = await get('/beneficios/eventos/6'); const save = (x: object) => post('/beneficios/eventos/actualizar', { ...e, ...x });
-    expect((await save({ fechaHora: '2020-01-01T10:00' })).data.campos.fechaHora).toContain('futuras'); expect((await save({ fechaHora: '2099-01-01T10:00' })).status).toBe(201);
+    expect((await save({ fechaHora: '2020-01-01T10:00' })).data.campos.fechaHora).toContain('futuras'); expect((await save({ fechaHora: '2099-01-01T10:00' })).data.campos.fechaFin).toContain('después de empezar'); expect((await save({ fechaHora: '2099-01-01T10:00', fechaFin: '2099-01-01T12:00' })).status).toBe(201);
     const past = (await post('/beneficios/eventos/listar', { start: 0, length: 50 })).data.data.find((x: any) => x.situacion === 'finalizado'); const old = await get('/beneficios/eventos/' + past.id);
     expect((await post('/beneficios/eventos/actualizar', { ...old, titulo: 'Otro nombre' })).status).toBe(200); expect((await post('/beneficios/eventos/actualizar', { ...old, fechaHora: '2020-01-01T10:00' })).data.campos.fechaHora).toBeTruthy();
     const { id: __, ...b } = await get('/beneficios/1'); expect((await post('/beneficios/guardar', { ...b, sinFin: false, inicioCampania: '2020-01-01', finCampania: '2020-02-01' })).data.campos).toMatchObject({ finCampania: 'Elige hoy o una fecha futura.' });
+  });
+  it('un evento se publica, transcurre y pasa al historial en sus fechas', async () => {
+    await login('Administrador'); const e = await get('/beneficios/eventos/6'); const save = (x: object) => post('/beneficios/eventos/actualizar', { ...e, ...x }); const day = (n: number) => addDays(todayIso('America/Lima'), n);
+    expect((await get('/beneficios/eventos/2')).situacion).toBe('programado'); expect(e.pasaHistorial).toBe(addDays(e.fechaFin.slice(0, 10), 1));
+    expect((await save({ fechaPublicacion: day(3) })).status).toBe(200); expect((await get('/beneficios/eventos/6')).situacion).toBe('programado');
+    expect((await save({ fechaPublicacion: day(0) })).status).toBe(200); expect((await get('/beneficios/eventos/6')).situacion).toBe('abierta');
+    expect((await save({ fechaPublicacion: e.fechaHora.slice(0, 10) })).data.campos.fechaPublicacion).toContain('antes'); expect((await save({ fechaHistorial: e.fechaFin.slice(0, 10) })).data.campos.fechaHistorial).toContain('después'); expect((await save({ fechaFin: null })).data.campos.fechaFin).toBeTruthy();
+    const row = server.db.tables.eventos.find(x => x.id === 6)!; const start = row['fechaHora']; row['fechaHora'] = `${day(-1)}T10:00`; row['fechaFin'] = `${day(1)}T10:00`; expect((await get('/beneficios/eventos/6')).situacion).toBe('en-curso'); row['fechaFin'] = `${day(-1)}T12:00`; expect((await get('/beneficios/eventos/6')).situacion).toBe('finalizado'); row['fechaHora'] = start;
   });
   it('sin permiso de Participantes, las inscripciones llegan sin datos personales', async () => {
     await login('Administrador'); const rol = await get('/seguridad/roles/3'); const { participantes: _, ...permisos } = rol.permisos; await post('/seguridad/roles/guardar', { ...rol, permisos });

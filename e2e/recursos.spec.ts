@@ -1010,3 +1010,7 @@ test('resumen por evento: lleva a sus inscripciones y descarga a sus asistentes'
   await row.getByRole('button', { name: /^Acciones/ }).click(); const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Descargar asistentes' }).click()]); expect(file.suggestedFilename()).toMatch(/asistentes.*encuentro/i);
   const link = row.getByRole('link', { name: /^Inscritos: ver/ }); const n = (await link.innerText()).trim(); await link.click(); await expect(h1(page)).toHaveText('Inscripciones a eventos'); await expect(page).toHaveURL(/f\.eventoId=4/); await expect(page.getByText(new RegExp('^' + n + ' (de \\d+ )?inscripciones')).first()).toBeVisible();
 });
+test('evento: hora de fin y fechas de publicación e historial', async ({ page }) => {
+  await login(page, 'Administrador', '/beneficios/eventos/2/detalle'); await expect(page.getByRole('main')).toContainText('Programado'); await expect(page.getByText('Todavía no se publica')).toBeVisible(); await expect(page.getByRole('main')).toContainText('Pasa al historial'); await expectAccessible(page);
+  await page.goto('/beneficios/eventos/2'); const main = page.getByRole('main'); for (const label of ['Empieza', 'Termina', 'Se publica', 'Pasa al historial']) await expect(main).toContainText(label); await expectAccessible(page);
+});

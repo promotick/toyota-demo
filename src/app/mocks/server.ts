@@ -490,8 +490,8 @@ export class DemoServer {
     const e = this.db.find('eventos', id); if (!e || this.program.modulos.desactivados.includes('inscripciones')) return fail(404, 'El evento no existe o fue retirado.');
     const now = this.db.event(e);
     if (e['modalidad'] !== 'sorteo') return fail(409, 'Este evento no tiene sorteo.');
-    if (now['situacion'] === 'finalizado') return fail(409, 'El evento ya pasó.');
-    if (now['situacion'] === 'abierta') return fail(409, 'La inscripción sigue abierta. Se puede sortear cuando llegue la fecha del sorteo.');
+    if (now['situacion'] === 'finalizado' || now['situacion'] === 'en-curso') return fail(409, 'El evento ya empezó.');
+    if (now['situacion'] === 'abierta' || now['situacion'] === 'programado') return fail(409, 'La inscripción sigue abierta. Se puede sortear cuando llegue la fecha del sorteo.');
     if (!now['vacantes']) return fail(409, 'El sorteo ya se realizó y no quedan lugares libres.');
     const pool = this.db.candidates(e); if (!pool.length) return fail(409, 'No hay personas inscritas para sortear.');
     const again = !!e['sorteadoEn']; const bag = [...pool];
@@ -673,7 +673,7 @@ export class DemoServer {
     const p = this.mergedProblem(module, table, cols, merged, prev, changed); if (p) return p;
     const after = { ...prev, ...next };
     if (table === 'reutilizables' && Number(after['limite']) < Number(prev['usos'])) return at('limite', `Ya se usó ${prev['usos']} veces: no puede ser menor.`);
-    const column = (k: string) => ({ fechaHora: 'fecha', ubigeo: 'distritoId' })[k] ?? k;
+    const column = (k: string) => ({ fechaHora: 'fecha', fechaFin: 'horaFin', ubigeo: 'distritoId' })[k] ?? k;
     if (table === 'eventos') { const lock = Object.entries(this.eventLocks(prev, after))[0]; if (lock) return at(column(lock[0]), lock[1]); }
     // Lo que ya estaba mal o incompleto no impide corregir otro dato.
     const before = bodyProblems(def, prev, this.db.now(), prev); const wrong = Object.entries(bodyProblems(def, after, this.db.now(), prev)).find(([k, m]) => before[k] !== m);
@@ -718,6 +718,8 @@ export class DemoServer {
     if (module === 'beneficios' && touches('marcaId', 'dondeSeUsa') && v['dondeSeUsa'] !== 'linea' && !this.db.hasStore({ marcaId: v['marcaId'], dondeSeUsa: 'locales' })) return { columna: 'Dónde se usa', mensaje: NO_STORE };
     if (module === 'beneficios' && touches('dondeSeUsa', 'lineaDepartamentoIds') && v['lineaDepartamentoIds'] && (v['dondeSeUsa'] ?? 'locales') === 'locales' && (!self || changed?.some(c => c.key === 'lineaDepartamentoIds'))) return { columna: 'ID departamentos en línea', mensaje: NOT_ONLINE };
     if (module === 'eventos' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v['hora']))) return { columna: 'Hora', mensaje: 'Usa hh:mm en 24 horas, ej. 19:30.' };
+    if (module === 'eventos' && v['horaFin'] !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v['horaFin']))) return { columna: 'Hora de fin', mensaje: 'Usa hh:mm en 24 horas, ej. 22:30.' };
+    if (module === 'eventos' && v['fechaFin'] !== undefined && v['horaFin'] === undefined) return { columna: 'Hora de fin', mensaje: 'Escribe a qué hora termina ese día.' };
     if (module === 'eventos' && (v['latitud'] === undefined) !== (v['longitud'] === undefined)) return { columna: v['latitud'] === undefined ? 'Latitud' : 'Longitud', mensaje: 'Escribe la latitud y la longitud, o ninguna.' };
     return null;
   }
@@ -725,7 +727,7 @@ export class DemoServer {
     const problem = this.cellProblem(cols, v) ?? this.mergedProblem(module, table, cols, v); if (problem) return problem;
     // Las mismas reglas del formulario para los datos que ambos comparten.
     const mapped = this.fromImport(module, v); const shared = new Set(cols.filter(c => !c.later || v[c.key] !== undefined).map(c => c.key));
-    const p = Object.entries(bodyProblems(def, mapped, this.db.now())).map(([k, m]) => [k === 'fechaHora' ? 'fecha' : k, m] as const).find(([k]) => shared.has(k));
+    const p = Object.entries(bodyProblems(def, mapped, this.db.now())).map(([k, m]) => [k === 'fechaHora' ? 'fecha' : k === 'fechaFin' ? 'horaFin' : k, m] as const).find(([k]) => shared.has(k));
     return p ? { columna: cols.find(c => c.key === p[0])?.title ?? p[0], mensaje: p[1] } : null;
   }
   /** Dos locales pueden llamarse igual solo si son de marcas distintas. */
@@ -734,7 +736,7 @@ export class DemoServer {
   private toImport(module: string, r: Rec): Record<string, unknown> {
     const point = r['ubicacion'] as { lat: number; lng: number } | null | undefined; const place = { distritoId: r['ubigeo'] ? Number(r['ubigeo']) : undefined, latitud: point?.lat, longitud: point?.lng };
     const own = module === 'locales' ? place
-      : module === 'eventos' ? { ...place, fecha: String(r['fechaHora']).slice(0, 10), hora: String(r['fechaHora']).slice(11, 16), fechaSorteo: r['fechaSorteo'] ? String(r['fechaSorteo']).slice(0, 10) : undefined }
+      : module === 'eventos' ? { ...place, fecha: String(r['fechaHora']).slice(0, 10), hora: String(r['fechaHora']).slice(11, 16), horaFin: r['fechaFin'] ? String(r['fechaFin']).slice(11, 16) : undefined, fechaFin: r['fechaFin'] && String(r['fechaFin']).slice(0, 10) !== String(r['fechaHora']).slice(0, 10) ? String(r['fechaFin']).slice(0, 10) : undefined, fechaSorteo: r['fechaSorteo'] ? String(r['fechaSorteo']).slice(0, 10) : undefined }
       : module === 'beneficios' ? { especial: r['especial'] ? 'si' : 'no', indicaciones: toSteps(r['indicaciones']).join('\n'), stock: r['ilimitado'] ? undefined : r['stock'] } : {};
     const keys = this.defs.get(module)!.importer!.columns.map(c => c.key);
     return Object.fromEntries(keys.map(k => [k, k in own ? (own as Record<string, unknown>)[k] : r[k]]).filter(([, x]) => x !== null && x !== undefined && x !== '' && !(Array.isArray(x) && !x.length)));
@@ -751,7 +753,7 @@ export class DemoServer {
       case 'eventos': {
         const only = (m: string, x: unknown) => (v['modalidad'] === m ? x ?? null : null);
         return {
-          titulo: v['titulo'], descripcion: v['descripcion'], fechaHora: `${v['fecha']}T${v['hora']}`, lugar: v['lugar'], direccion: v['direccion'] ?? null, comoLlegar: null, ubicacion: v['latitud'] === undefined ? null : { lat: v['latitud'], lng: v['longitud'] }, ubigeo: String(v['distritoId']).padStart(6, '0'), publico: 'masivo', invitados: null, modalidad: v['modalidad'],
+          titulo: v['titulo'], descripcion: v['descripcion'], fechaHora: `${v['fecha']}T${v['hora']}`, fechaFin: v['horaFin'] ? `${v['fechaFin'] ?? v['fecha']}T${v['horaFin']}` : null, fechaPublicacion: v['fechaPublicacion'] ?? null, fechaHistorial: v['fechaHistorial'] ?? null, lugar: v['lugar'], direccion: v['direccion'] ?? null, comoLlegar: null, ubicacion: v['latitud'] === undefined ? null : { lat: v['latitud'], lng: v['longitud'] }, ubigeo: String(v['distritoId']).padStart(6, '0'), publico: 'masivo', invitados: null, modalidad: v['modalidad'],
           fechaSorteo: only('sorteo', v['fechaSorteo'] && `${v['fechaSorteo']}T23:59`), ganadores: only('sorteo', v['ganadores']), aforo: only('directo', v['aforo']), maxAcompanantes: v['maxAcompanantes'] ?? 0, formatoEntrada: 'qr',
           terminos: null, sorteadoEn: null, sorteadoPor: null, imagen: null, estado: true,
         };

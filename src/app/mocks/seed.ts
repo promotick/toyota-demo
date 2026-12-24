@@ -66,10 +66,10 @@ const OFFERS: readonly [string, string, number, number, number, string, number |
   ['Latte de cortesía', 'Por tu cumpleaños', 2, 3, 312418, 'regalo', null],
 ];
 /** [título, descripción, foto, días desde hoy, lugar, distrito, inscripción, inscritos]. En sorteo, `dia` es el del sorteo. */
-type EventSeed = readonly [string, string, number, number, string, string, { modalidad: 'sorteo' | 'directo'; dia?: number; ganadores?: number; aforo?: number; maxAcompanantes?: number; formatoEntrada?: string; invitados?: { segmentos: number[]; vines: number[]; participantes: number[] }; sorteado?: boolean }, number];
+type EventSeed = readonly [string, string, number, number, string, string, { modalidad: 'sorteo' | 'directo'; dia?: number; ganadores?: number; aforo?: number; maxAcompanantes?: number; formatoEntrada?: string; invitados?: { segmentos: number[]; vines: number[]; participantes: number[] }; sorteado?: boolean; /** Días que faltan para publicarlo. */ publica?: number }, number];
 const EVENTS: readonly EventSeed[] = [
   ['Concierto al aire libre', 'Una noche con bandas locales y zona preferente para participantes.', 1190297, 26, 'Explanada del estadio', '150101', { modalidad: 'sorteo', dia: 18, ganadores: 20, maxAcompanantes: 1, invitados: { segmentos: [2], vines: [], participantes: [] } }, 46],
-  ['Carrera 10K por la ciudad', 'Inscripción gratuita, polo y medalla para quienes completen la ruta.', 2526878, 41, 'Costa Verde', '150122', { modalidad: 'directo', aforo: 150, maxAcompanantes: 0, formatoEntrada: 'codigo' }, 0],
+  ['Carrera 10K por la ciudad', 'Inscripción gratuita, polo y medalla para quienes completen la ruta.', 2526878, 41, 'Costa Verde', '150122', { modalidad: 'directo', aforo: 150, maxAcompanantes: 0, formatoEntrada: 'codigo', publica: 9 }, 0],
   ['Festival de música', 'Ingreso para dos personas al festival de fin de temporada.', 2263436, 12, 'Parque de exposiciones', '150120', { modalidad: 'sorteo', dia: -1, ganadores: 15, maxAcompanantes: 1 }, 58],
   ['Encuentro de participantes', 'Tarde de networking con activaciones y sorteos.', 2422290, -9, 'Centro de convenciones', '150130', { modalidad: 'directo', aforo: 60, maxAcompanantes: 0 }, 35],
   ['Caminata de montaña', 'Ruta guiada para principiantes, con transporte incluido.', 1271619, -34, 'Lomas de Lúcumo', '150123', { modalidad: 'sorteo', dia: -40, ganadores: 10, maxAcompanantes: 0, sorteado: true }, 24],
@@ -144,7 +144,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   // Una campaña que todavía no empieza.
   beneficios[19]['inicioCampania'] = addDays(today, 12); beneficios[19]['finCampania'] = addDays(today, 100);
   const eventos: Rec[] = EVENTS.map(([titulo, descripcion, foto, d, lugar, ubigeo, x], i) => ({
-    id: i + 1, titulo, descripcion, imagen: img(foto), publico: x.invitados ? 'privado' : 'masivo', invitados: x.invitados ?? null, fechaHora: `${addDays(today, d)}T${pad(9 + i * 2)}:30`, lugar, ubigeo, ...PLACES[i], modalidad: x.modalidad,
+    id: i + 1, titulo, descripcion, imagen: img(foto), publico: x.invitados ? 'privado' : 'masivo', invitados: x.invitados ?? null, fechaHora: `${addDays(today, d)}T${pad(9 + i * 2)}:30`, fechaFin: `${addDays(today, d)}T${pad(Math.min(23, 12 + i * 2))}:30`, fechaPublicacion: x.publica === undefined ? null : addDays(today, x.publica), fechaHistorial: null, lugar, ubigeo, ...PLACES[i], modalidad: x.modalidad,
     fechaSorteo: x.dia === undefined ? null : `${addDays(today, x.dia)}T18:00`, ganadores: x.ganadores ?? null, aforo: x.aforo ?? null, maxAcompanantes: x.maxAcompanantes ?? null, formatoEntrada: x.formatoEntrada ?? 'qr',
     terminos: [x.modalidad === 'sorteo' ? 'La inscripción no garantiza tu entrada: se elige a los ganadores al azar.' : 'Presenta tu entrada en el ingreso.', 'Las entradas son personales e intransferibles.', 'Es indispensable llevar tu documento de identidad.'].join('\n'),
     sorteadoEn: x.sorteado ? `${addDays(today, x.dia!)}T18:20` : null, sorteadoPor: x.sorteado ? DEMO_USERS[1].nombre : null, estado: true,

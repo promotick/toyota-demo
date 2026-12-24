@@ -9,7 +9,7 @@ import { ActivitySummary } from '../shared/resource/resource.model';
 import { missingFields } from '../shared/resource/resource.util';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables, SeedBrand } from './seed';
 
-const KEY = 'demo-db-v34';
+const KEY = 'demo-db-v35';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 /** Distritos del Perú con su provincia y su departamento, por código INEI. */
 const DISTRITOS = (() => {
@@ -155,9 +155,10 @@ export class DemoDb {
   event(e: Rec): Rec {
     const now = this.now(); const mine = this.tables.inscripciones.filter(x => x['eventoId'] === e.id); const raffle = e['modalidad'] === 'sorteo'; const free = Math.max(0, Number(e['aforo']) - this.taken(e.id));
     const winners = mine.filter(x => x['situacion'] === 'ganador').length;
-    const situacion = String(e['fechaHora']) <= now ? 'finalizado' : e['sorteadoEn'] ? 'sorteado' : raffle ? (String(e['fechaSorteo']) <= now ? 'por-sortear' : 'abierta') : e['modalidad'] === 'directo' && !free ? 'agotado' : 'abierta';
+    // Sin hora de fin, termina al empezar.
+    const fin = String(e['fechaFin'] ?? e['fechaHora']); const situacion = fin <= now ? 'finalizado' : String(e['fechaHora']) <= now ? 'en-curso' : e['fechaPublicacion'] && String(e['fechaPublicacion']) > this.today ? 'programado' : e['sorteadoEn'] ? 'sorteado' : raffle ? (String(e['fechaSorteo']) <= now ? 'por-sortear' : 'abierta') : e['modalidad'] === 'directo' && !free ? 'agotado' : 'abierta';
     return {
-      ...e, ...this.audience(e, mine), zona: DISTRITOS.get(String(e['ubigeo']))?.zona ?? null, situacion, inscripciones: mine.length, candidatos: raffle ? this.candidates(e).length : 0, vacantes: raffle ? Math.max(0, Number(e['ganadores']) - winners) : 0,
+      ...e, ...this.audience(e, mine), zona: DISTRITOS.get(String(e['ubigeo']))?.zona ?? null, situacion, pasaHistorial: e['fechaHistorial'] ?? addDays(fin.slice(0, 10), 1), inscripciones: mine.length, candidatos: raffle ? this.candidates(e).length : 0, vacantes: raffle ? Math.max(0, Number(e['ganadores']) - winners) : 0,
       cupo: raffle ? `${e['ganadores']} ${e['ganadores'] === 1 ? 'ganador' : 'ganadores'}` : `Quedan ${free} de ${e['aforo']}`,
     };
   }
@@ -198,7 +199,7 @@ export class DemoDb {
   private eventSummary(e: Rec): Rec {
     const { situacion, publico, modalidad } = this.event(e); const all = this.tables.inscripciones.filter(x => x['eventoId'] === e.id).map(x => this.registration(x)); const mine = all.filter(x => !x['prueba']); const seats = (l: Rec[]) => l.reduce((a, x) => a + Number(x['entradas'] ?? 0), 0);
     const raffle = modalidad === 'sorteo'; const totales = raffle ? Number(e['ganadores']) * (1 + Number(e['maxAcompanantes'] ?? 0)) : Number(e['aforo']);
-    return { id: e.id, eventoId: e.id, titulo: e['titulo'], imagen: e['imagen'], lugar: e['lugar'], fechaHora: e['fechaHora'], situacion, publico, modalidad, inscritos: mine.length, conEntrada: mine.filter(x => x['conEntrada']).length, totales, entregadas: seats(mine), disponibles: raffle ? null : Math.max(0, totales - seats(all)), dePrueba: seats(all) - seats(mine) };
+    return { id: e.id, eventoId: e.id, titulo: e['titulo'], imagen: e['imagen'], lugar: e['lugar'], fechaHora: e['fechaHora'], fechaFin: e['fechaFin'] ?? null, situacion, publico, modalidad, inscritos: mine.length, conEntrada: mine.filter(x => x['conEntrada']).length, totales, entregadas: seats(mine), disponibles: raffle ? null : Math.max(0, totales - seats(all)), dePrueba: seats(all) - seats(mine) };
   }
   private registration(x: Rec): Rec {
     const e = this.find('eventos', x['eventoId']); const p = this.find('participantes', x['participanteId']); const holds = x['situacion'] === 'confirmada' || x['situacion'] === 'ganador';
