@@ -1,27 +1,28 @@
-import { ColumnDef, ResourceDef } from '../../shared/resource/resource.model';
-import { BANNER, BANNER_EXTERIOR } from '../image-specs';
+import { ResourceDef } from '../../shared/resource/resource.model';
+import { ImageSpec } from '../../shared/resource/image-fit';
+import { BANNER_BLOQUE, BANNER_SLIDER } from '../image-specs';
 
-const UBICACION: NonNullable<ColumnDef['states']> = { dentro: { label: 'Dentro de la webview', tone: 'info', icon: 's:smartphone' }, fuera: { label: 'Fuera de la webview', tone: 'neutral', icon: 's:link' } };
-const UBICACIONES = Object.entries(UBICACION).map(([value, x]) => ({ value, label: x.label }));
-
-export const BANNERS: ResourceDef = {
-  module: 'banners', titulo: 'Banners', singular: 'banner', plural: 'banners', nuevo: 'Nuevo banner', icon: 's:gallery', view: 'cards', toggle: true, sort: { id: 'orden', desc: false },
+/** Los dos tipos de banner llevan los mismos datos: cambian su lugar, su medida y su listado. Cada segmento tiene los suyos, en su propio orden. */
+const banners = (d: Pick<ResourceDef, 'module' | 'titulo' | 'nuevo' | 'icon' | 'endpoints'> & { espacio: ImageSpec; lugar: string }): ResourceDef => ({
+  module: d.module, titulo: d.titulo, singular: 'banner', plural: 'banners', nuevo: d.nuevo, icon: d.icon, view: 'cards', toggle: true, sort: { id: 'orden', desc: false, by: 'catalogoId' },
   search: { placeholder: 'Nombre del banner', fields: ['nombre'] },
-  filters: [{ id: 'ubicacion', label: 'Dónde se muestra', type: 'select', options: UBICACIONES }, { id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos' }, { id: 'conImagen', label: 'Imagen', type: 'select', options: [{ value: '1', label: 'Con imagen' }, { value: '0', label: 'Sin imagen' }] }],
+  filters: [{ id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos' }, { id: 'conImagen', label: 'Imagen', type: 'select', options: [{ value: '1', label: 'Con imagen' }, { value: '0', label: 'Sin imagen' }] }],
   images: { missing: { id: 'conImagen', value: '0' } },
-  card: { title: 'nombre', subtitle: 'catalogo', image: 'imagen', fields: [], meta: 'orden', footer: { field: 'url', state: 'ubicacion', label: '', empty: 'Sin enlace' } },
+  card: { title: 'nombre', subtitle: 'catalogo', image: 'imagen', fields: [], meta: 'orden', footer: { field: 'url', label: '', empty: 'Sin enlace' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Banner', image: 'imagen' } }, { id: 'catalogo', header: 'Segmento', ref: { module: 'catalogos', id: 'catalogoId' } },
-    { id: 'ubicacion', header: 'Dónde se muestra', type: 'state', states: UBICACION }, { id: 'orden', header: 'Orden', type: 'number', sortable: true }, { id: 'url', header: 'Enlace', type: 'link' },
+    { id: 'orden', header: 'Orden', type: 'number', sortable: true }, { id: 'url', header: 'Enlace', type: 'link' },
   ],
-  endpoints: { save: '/administracion/banners/actualizar-banner' },
+  endpoints: d.endpoints,
   form: { sections: [{ title: 'Datos del banner', fields: [
-    { id: 'nombre', label: 'Nombre', type: 'text', required: true, maxLength: 60, hint: 'Para reconocerlo en el Admin.' }, { id: 'ubicacion', label: 'Dónde se muestra', type: 'choice', required: true, wide: true, options: [{ value: 'dentro', label: 'Dentro de la webview', hint: 'Imagen 16:7.' }, { value: 'fuera', label: 'Fuera de la webview', hint: 'Imagen 7:5.' }] }, { id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos', required: true },
-    { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 99, required: true, hint: 'Entre los que se muestran en el mismo lugar.' },
+    { id: 'nombre', label: 'Nombre', type: 'text', required: true, maxLength: 60, wide: true, hint: 'Para reconocerlo en el Admin.' }, { id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos', required: true },
+    { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 99, required: true, hint: `${d.lugar}, entre los de su segmento.` },
     { id: 'url', label: 'Enlace', type: 'url', maxLength: 300, wide: true, hint: 'Opcional. Página que se abre al tocar el banner, con https://.' },
-    { id: 'imagen', label: 'Imagen', type: 'image', space: BANNER, spaces: { field: 'ubicacion', by: { dentro: BANNER, fuera: BANNER_EXTERIOR } }, required: true, wide: true },
+    { id: 'imagen', label: 'Imagen', type: 'image', space: d.espacio, required: true, wide: true },
   ] }] },
-};
+});
+export const BANNERS = banners({ module: 'banners', titulo: 'Banners del slider', nuevo: 'Nuevo banner del slider', icon: 's:gallery', espacio: BANNER_SLIDER, lugar: 'Turno en el slider', endpoints: { save: '/administracion/banners/actualizar-banner' } });
+export const BANNERS_BLOQUE = banners({ module: 'banners-bloque', titulo: 'Banners en bloque', nuevo: 'Nuevo banner en bloque', icon: 'l:rows-3', espacio: BANNER_BLOQUE, lugar: 'De arriba hacia abajo' });
 
 /** Pantalla Ayuda de la plataforma. Los términos y condiciones son una pregunta más. */
 export const PREGUNTAS: ResourceDef = {
@@ -46,9 +47,9 @@ export const CATALOGOS: ResourceDef = {
   card: { title: 'nombre', meta: 'beneficios', fields: [] },
   columns: [{ id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true, count: { module: 'beneficios', filter: 'catalogoId' } }],
   related: [
-    { module: 'beneficios', filter: 'catalogoId' }, { module: 'categorias', filter: 'catalogoId' }, { module: 'banners', filter: 'catalogoId', show: { detail: '' } },
+    { module: 'beneficios', filter: 'catalogoId' }, { module: 'categorias', filter: 'catalogoId' }, { module: 'banners', filter: 'catalogoId', show: { detail: '' } }, { module: 'banners-bloque', filter: 'catalogoId', show: { detail: '' } },
     { module: 'participantes', filter: 'catalogoId' }, { module: 'vin', filter: 'catalogoId', show: { detail: '' } },
   ],
-  dependents: [{ module: 'beneficios', filter: 'catalogoId' }, { module: 'banners', filter: 'catalogoId' }],
+  dependents: [{ module: 'beneficios', filter: 'catalogoId' }, { module: 'banners', filter: 'catalogoId' }, { module: 'banners-bloque', filter: 'catalogoId' }],
   form: { sections: [{ title: 'Datos del segmento', fields: [{ id: 'nombre', label: 'Nombre del segmento', type: 'text', required: true, maxLength: 60, wide: true }] }] },
 };

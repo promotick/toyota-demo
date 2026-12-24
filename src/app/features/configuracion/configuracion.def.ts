@@ -15,9 +15,10 @@ const IDENTIDAD: readonly FieldDef[] = [
 const PORTADA: readonly FieldDef[] = [
   { id: 'bienvenida', label: 'Texto de bienvenida', type: 'text', required: true, maxLength: 80, wide: true, hint: 'Va debajo de «¡Hola, nombre!».' },
   { id: 'etiquetaDescuento', label: 'Etiqueta de los descuentos', type: 'choice', options: ESTILOS_ETIQUETA, required: true, initial: 'off', wide: true, hint: 'Cambia en todos los beneficios, salvo los que tienen un texto propio.' },
-  { id: 'verBanners', label: 'Banners', type: 'switch', initial: true, module: 'banners' }, { id: 'verMarcas', label: 'Marcas participantes', type: 'switch', initial: true, module: 'marcas' },
+  { id: 'verBanners', label: 'Slider de banners', type: 'switch', initial: true, module: 'banners' }, { id: 'verBannersBloque', label: 'Banners en bloque', type: 'switch', initial: true, module: 'banners-bloque' },
+  { id: 'verMarcas', label: 'Marcas participantes', type: 'switch', initial: true, module: 'marcas' },
   { id: 'verEventos', label: 'Eventos', type: 'switch', initial: true, module: 'eventos' }, { id: 'verAyuda', label: 'Ayuda', type: 'switch', initial: true, module: 'preguntas' },
-  { id: 'verEspeciales', label: 'Beneficios especiales', type: 'switch', initial: true, wide: true },
+  { id: 'verEspeciales', label: 'Beneficios especiales', type: 'switch', initial: true },
   { id: 'especialesTitulo', label: 'Título de los especiales', type: 'text', required: true, maxLength: 60, showIf: v => v['verEspeciales'] === true },
   { id: 'especialesTexto', label: 'Texto de los especiales', type: 'text', maxLength: 80, showIf: v => v['verEspeciales'] === true },
 ];
@@ -40,6 +41,11 @@ const ACCESO: readonly FieldDef[] = [
   { id: 'intentosMax', label: 'Intentos antes de bloquear', type: 'integer', min: 3, max: 10, required: true, initial: 5, showIf: conDocumento }, { id: 'bloqueoMinutos', label: 'Duración del bloqueo, en minutos', type: 'integer', min: 1, max: 1440, required: true, initial: 15, showIf: conDocumento },
 ];
 
+const DOMINIO = '[a-z0-9-]+(\\.[a-z0-9-]+)+';
+const PRUEBAS: readonly FieldDef[] = [
+  { id: 'dominiosPrueba', label: 'Dominios de correo', type: 'text', maxLength: 200, wide: true, pattern: { regex: new RegExp(`^\\s*${DOMINIO}(\\s*,\\s*${DOMINIO})*\\s*$`, 'i'), message: 'Escribe solo dominios, separados con comas, ej. empresa.com, agencia.pe.' }, hint: 'Lo que va después de la @. Si son varios, sepáralos con comas.' },
+];
+
 /**
  * Lo que la plataforma muestra y aplica, y que se cambia sin publicar una versión nueva. Es un solo registro, siempre con ID 1.
  * No confundir con `config/program.json`, que define este panel.
@@ -53,7 +59,7 @@ export const PROGRAMA: ResourceDef = {
     { id: 'otrosSegmentos', header: 'Beneficios de otros segmentos', type: 'state', states: names(OTROS), module: 'catalogos' },
     { id: 'cuponVigenciaTexto', header: 'Vigencia inicial del cupón' }, { id: 'cuponesActivos', header: 'Cupones activos por persona', type: 'number' }, { id: 'cuponesAlcance', header: 'El límite se cuenta', type: 'state', states: names(ALCANCE) },
     { id: 'cuponPrefijo', header: 'Prefijo del código' }, { id: 'stockBajo', header: 'Avisar pocas unidades desde', type: 'number' },
-    { id: 'ingreso', header: 'Cómo se ingresa', type: 'state', states: names(INGRESO) }, { id: 'sesionMinutos', header: 'Duración de la sesión, en minutos', type: 'number' }, { id: 'intentosMax', header: 'Intentos antes de bloquear', type: 'number' }, { id: 'bloqueoMinutos', header: 'Duración del bloqueo, en minutos', type: 'number' },
+    { id: 'ingreso', header: 'Cómo se ingresa', type: 'state', states: names(INGRESO) }, { id: 'sesionMinutos', header: 'Duración de la sesión, en minutos', type: 'number' }, { id: 'intentosMax', header: 'Intentos antes de bloquear', type: 'number' }, { id: 'bloqueoMinutos', header: 'Duración del bloqueo, en minutos', type: 'number' }, { id: 'dominiosPrueba', header: 'Dominios de cuentas de prueba' },
   ],
   detail: { groups: [
     { title: 'Identidad', icon: 's:gallery', fields: ['nombre', 'color'] },
@@ -61,6 +67,7 @@ export const PROGRAMA: ResourceDef = {
     { title: 'Segmentos', icon: 's:users-group-rounded', fields: ['otrosSegmentos'] },
     { title: 'Cupones', icon: 's:ticket', fields: ['cuponVigenciaTexto', 'cuponesActivos', 'cuponesAlcance', 'cuponPrefijo', 'stockBajo'] },
     { title: 'Acceso', icon: 's:shield-keyhole', fields: ['ingreso', 'sesionMinutos', 'intentosMax', 'bloqueoMinutos'] },
+    { title: 'Cuentas de prueba', icon: 's:users-group-rounded', fields: ['dominiosPrueba'] },
   ] },
   form: {
     page: true,
@@ -71,6 +78,7 @@ export const PROGRAMA: ResourceDef = {
       { title: 'Segmentos', description: 'Qué ve cada participante de los segmentos que no son el suyo.', fields: SEGMENTOS },
       { title: 'Cupones', fields: CUPONES },
       { title: 'Acceso', description: 'Cómo entran los participantes a la plataforma, no a este panel.', fields: ACCESO },
+      { title: 'Cuentas de prueba', description: 'Los participantes con estos correos no se cuentan en el Dashboard ni en los reportes. Siguen en Participantes y pueden usar la plataforma.', fields: PRUEBAS },
     ],
     rules: [{ field: 'cuponVigencia', message: 'En días, como máximo 365.', valid: v => v['cuponVigenciaUnidad'] !== 'dias' || Number(v['cuponVigencia']) <= 365 }],
   },

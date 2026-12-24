@@ -17,15 +17,6 @@
     } @else if (mobileActions().length) { <zc-menu class="md:hidden" label="Más acciones" triggerVariant="outline" [items]="mobileActions()" (select)="onMobileAction($event)" /> }
   </zc-page-header>
 
-  @if (views().length > 1) {
-    <nav [attr.aria-label]="'Vistas de ' + def().titulo" class="flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-border bg-surface-2 p-1 [scrollbar-width:none]">
-      @for (v of views(); track v.module) {
-        <a class="flex min-h-9 shrink-0 items-center rounded-full border border-transparent px-4 text-body-sm text-muted no-underline transition-colors hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus aria-[current=page]:border-border-strong aria-[current=page]:bg-surface aria-[current=page]:font-medium aria-[current=page]:text-fg aria-[current=page]:shadow-xs"
-          [routerLink]="v.link" [queryParams]="v.query" [attr.aria-current]="v.module === def().module ? 'page' : null">{{ v.label }}</a>
-      }
-    </nav>
-  }
-
   <zc-filter-bar [searchLabel]="'Buscar ' + def().plural" [searchPlaceholder]="def().search.placeholder" [query]="search()" (queryChange)="onSearch($event)"
     [chips]="chips()" [moreCount]="moreActive()" [resultText]="countText()" (removeChip)="removeChip($event)" (clearAll)="clearFilters()">
     @if (mainFilters().length) {

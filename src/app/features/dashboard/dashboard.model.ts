@@ -8,7 +8,7 @@ export interface DailyData extends DailySeries { dias: number[]; anterior: Daily
 export interface Ranked { nombre: string; canjes: number }
 export interface TopBenefit { id: number; titulo: string; marca: string; canjes: number }
 export interface Breakdown {
-  embudo: { registrados: number; visitaron: number; canjearon: number };
+  embudo: { registrados: number; completos: number; visitaron: number; canjearon: number };
   beneficios: TopBenefit[]; categorias: Ranked[]; catalogos: Ranked[];
 }
 export interface Alert { tipo: string; total: number }

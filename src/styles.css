@@ -71,3 +71,21 @@ div:has(> [zcOverlayFooter] > :nth-child(3)) { flex-wrap: wrap; }
 /* Pie de una ventana: el sistema de diseño le da dos márgenes inferiores y gana el de 12 px. Abajo queda el mismo que a los lados. */
 .pb-5:has(> [zcOverlayFooter]) { padding-bottom: 1.5rem; }
 @media (width < 48rem) { .pb-5:has(> [zcOverlayFooter]) { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); } }
+
+/* Reporte en PDF: solo el contenido, con sus colores, sin cortar un bloque entre dos hojas. */
+@page { size: A4; margin: 14mm; }
+@media print {
+  html, body, app-shell { background: #fff !important; }
+  html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  app-shell > header, app-shell zc-sidebar, app-shell > a, zc-toaster { display: none !important; }
+  app-shell > div { display: block !important; }
+  #contenido { max-width: none; padding: 0; }
+  .hoja { break-inside: avoid; }
+  zc-chart button, zc-chart :has(> button) { display: none !important; }
+}
+/* Mientras se prepara, los gráficos toman el ancho útil de la hoja (A4 menos márgenes). */
+html.imprimiendo #contenido { width: 688px; max-width: 688px; padding-inline: 0; }
+html.imprimiendo .columnas { gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.imprimiendo .indicadores { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+html.imprimiendo .indicadores > * { grid-column: span 2; }
+html.imprimiendo .indicadores > :nth-child(-n + 2) { grid-column: span 3; }

@@ -53,7 +53,8 @@ export const MODULES: readonly AppModule[] = [
   { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.cup, nombre: 'Cupones de un solo uso', icon: 's:ticket', acciones: ['ver', 'importar', 'exportar'] },
   { id: 'cupones-unicos', path: '/beneficios/cupones-un-solo-uso', dentroDe: 'precarga', grupo: G.cup, nombre: 'Códigos de un solo uso', icon: 's:ticket', acciones: ['ver', 'exportar', 'anular'] },
 
-  { id: 'banners', path: '/administracion/banners', grupo: G.con, nombre: 'Banners', alta: 'Nuevo banner', icon: 's:gallery', acciones: CRUD },
+  { id: 'banners', path: '/administracion/banners', grupo: G.con, nombre: 'Banners del slider', alta: 'Nuevo banner del slider', icon: 's:gallery', acciones: CRUD },
+  { id: 'banners-bloque', path: '/administracion/banners-bloque', grupo: G.con, nombre: 'Banners en bloque', alta: 'Nuevo banner en bloque', icon: 'l:rows-3', acciones: CRUD },
   { id: 'eventos', path: '/beneficios/eventos', grupo: G.con, nombre: 'Eventos', alta: 'Nuevo evento', icon: 's:calendar', acciones: ALL },
   { id: 'inscripciones', path: '/beneficios/inscripciones', dentroDe: 'eventos', grupo: G.con, nombre: 'Inscritos', icon: 's:checklist-minimalistic', acciones: ['ver', 'exportar', 'anular'] },
   { id: 'invitados', path: '/beneficios/invitados', dentroDe: 'eventos', grupo: G.con, nombre: 'Invitados', icon: 's:users-group-rounded', acciones: ['ver', 'exportar'] },
@@ -63,12 +64,12 @@ export const MODULES: readonly AppModule[] = [
   { id: 'participantes-carga', path: '/participantes/importar', ruta: '/participantes/lista/importar', dentroDe: 'participantes', grupo: G.par, nombre: 'Carga de participantes', icon: 's:upload-minimalistic', acciones: ['ver', 'importar'] },
   { id: 'vin', path: '/administracion/vin', grupo: G.par, nombre: 'VIN', alta: 'Nuevo VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
 
-  // Dos vistas de una misma pantalla. Cada una tiene su permiso: se pueden mostrar los cupones sin decir de quién son.
+  { id: 'reporte-mensual', path: '/reportes/mensual', grupo: G.rep, nombre: 'Reporte mensual', icon: 's:document', acciones: REPORT },
   { id: 'reporte-canjes', path: '/reportes/canjes', grupo: G.rep, nombre: 'Canjes', icon: 's:ticket-sale', acciones: REPORT },
-  { id: 'reporte-canjeados', path: '/reportes/beneficios-canjeados', dentroDe: 'reporte-canjes', grupo: G.rep, nombre: 'Canjes: participantes', icon: 's:check-circle', acciones: REPORT },
   { id: 'reporte-reutilizables', path: '/reportes/cupones-reutilizables', grupo: G.rep, nombre: 'Reutilizables generados', icon: 's:refresh', acciones: REPORT },
   { id: 'reporte-visitados', path: '/reportes/beneficios-visitados', grupo: G.rep, nombre: 'Beneficios visitados', icon: 's:eye', acciones: REPORT },
-  { id: 'reporte-visitas', path: '/reportes/visitas', grupo: G.rep, nombre: 'Visitas', icon: 's:chart-2', acciones: REPORT },
+  { id: 'reporte-visitas', path: '/reportes/visitas', grupo: G.rep, nombre: 'Ingresos a la plataforma', icon: 's:smartphone', acciones: REPORT },
+  { id: 'reporte-eventos', path: '/reportes/eventos', grupo: G.rep, nombre: 'Inscripciones a eventos', icon: 's:checklist-minimalistic', acciones: REPORT },
   { id: 'reporte-participantes', path: '/reportes/participantes', grupo: G.rep, nombre: 'Registros', icon: 's:user-check', acciones: REPORT },
   { id: 'reporte-intentos', path: '/reportes/intentos', grupo: G.rep, nombre: 'Intentos de ingreso', icon: 's:shield-warning', acciones: REPORT },
 

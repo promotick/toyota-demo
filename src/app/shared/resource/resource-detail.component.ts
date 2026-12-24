@@ -14,7 +14,7 @@ import { ResourceApi } from './resource-api.service';
 import { ResourceRelatedComponent } from './resource-related.component';
 import { ratioOf } from './image-fit';
 import { ColumnDef, ResourceDef, Row } from './resource.model';
-import { activeLook, formFields, isEmpty, spaceOf } from './resource.util';
+import { activeLook, formFields, isEmpty } from './resource.util';
 import { StatusBadgeComponent } from './status-badge.component';
 import { ValueComponent } from './value.component';
 
@@ -86,7 +86,7 @@ export class ResourceDetailComponent {
   readonly look = computed(() => activeLook(this.def(), this.row()));
   readonly notices = computed(() => (this.only() ? [] : this.def().notices ?? []).filter(n => n.when(this.row())));
   /** La proporción con la que la verá el participante. */
-  readonly imageRatio = computed(() => { const f = formFields(this.def()).find(x => x.id === this.def().card.image); const s = f && spaceOf(f, this.row()); return s ? ratioOf(s) : 16 / 9; });
+  readonly imageRatio = computed(() => { const f = formFields(this.def()).find(x => x.id === this.def().card.image); const s = f?.space; return s ? ratioOf(s) : 16 / 9; });
   readonly image = computed(() => { const k = this.def().card.image; const v = k ? this.row()[k] : null; return typeof v === 'string' ? v : ''; });
   /** Texto largo o fotos: el dato va debajo de su nombre, a todo el ancho. */
   stacked(c: ColumnDef) { return ['note', 'html', 'steps', 'photos'].includes(c.type ?? ''); }
@@ -102,7 +102,7 @@ export class ResourceDetailComponent {
     const known = [...columns, ...(this.only() || this.record.hasValue() ? detail.extra ?? [] : [])];
     const block = (c: ColumnDef) => c.type === 'map';
     // En la página, la cabecera y las pestañas ya dicen la situación y las cantidades.
-    const hub = this.def().hub; const shown = new Set([hub?.status, ...(hub?.hide ?? []), ...(hub?.counts ?? []).map(c => c.field)]);
+    const hub = this.def().hub; const shown = new Set([hub?.status, ...(hub?.hide ?? []), ...(hub?.counts ?? []).filter(c => hub!.tabs.find(t => t.id === c.tab)?.list.when?.(this.row()) !== false).map(c => c.field)]);
     const only = this.only(); const sections = new Set(this.def().form?.sections.map(s => s.id));
     return detail.groups.filter(g => !only || only.includes(g.title)).map(g => { const all = g.fields.filter(id => !only || !shown.has(id)).flatMap(id => known.find(c => c.id === id) ?? []); return { title: g.title, icon: g.icon, section: g.section && sections.has(g.section) ? g.section : undefined, columns: all.filter(c => !block(c) && !(c.optional && isEmpty(this.values()[c.id]))), blocks: all.filter(block) }; }).filter(g => g.columns.length || g.blocks.length);
   });

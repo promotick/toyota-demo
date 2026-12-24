@@ -11,7 +11,7 @@ export interface ResourceOverride {
   etiquetas?: Record<string, string>;
   /** ids de columnas, filtros o campos que este programa no usa. */
   ocultar?: string[];
-  /** id de campo de imagen → proporción y anchos con los que la plataforma la muestra. Si cambian según otro dato, «campo.valor»: `imagen.fuera`. */
+  /** id de campo de imagen → proporción y anchos con los que la plataforma la muestra. */
   proporciones?: Record<string, ImageSpec>;
 }
 

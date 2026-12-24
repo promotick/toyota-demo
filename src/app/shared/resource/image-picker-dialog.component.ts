@@ -9,9 +9,7 @@ import { ResourceApi } from './resource-api.service';
 import { FieldDef, ResourceDef, ResourceQuery, Row } from './resource.model';
 import { formFields } from './resource.util';
 
-export interface ImageTarget { id: number; campo: string; registro: string; reemplaza: boolean; variante?: string }
-/** El dato del registro del que depende la medida de esa imagen. */
-export const variantOf = (f: FieldDef, r: Row) => (f.spaces ? String(r[f.spaces.field]) : undefined);
+export interface ImageTarget { id: number; campo: string; registro: string; reemplaza: boolean }
 interface Request { nombre: string; url: string | null; answer: (t: ImageTarget | null) => void }
 
 /** Elige a mano a qué registro, y a cuál de sus imágenes, va un archivo. */
@@ -87,7 +85,7 @@ export class ImagePickerDialogComponent {
   pick(campo: string) { this.campo.set(campo); this.missing.set(false); void this.load(); }
   search(v: string) { this.text.set(v); clearTimeout(this.timer); this.timer = setTimeout(() => void this.load(), 250); }
   only(missing: boolean) { this.missing.set(missing); void this.load(); }
-  choose(r: Row) { this.close({ id: r.id, campo: this.campo(), registro: this.name(r), reemplaza: !!r[this.campo()], variante: variantOf(this.fields().find(f => f.id === this.campo())!, r) }); }
+  choose(r: Row) { this.close({ id: r.id, campo: this.campo(), registro: this.name(r), reemplaza: !!r[this.campo()] }); }
   close(t: ImageTarget | null) { if (!this.open()) return; clearTimeout(this.timer); this.open.set(false); this.request()?.answer(t); }
   /** Solo cuenta la última búsqueda. */
   private async load() {

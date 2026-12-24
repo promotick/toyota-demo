@@ -5,11 +5,11 @@ import { DEMO_INVITED, DEMO_USERS } from './demo-users';
 
 export type Rec = Record<string, unknown> & { id: number };
 export interface Tables {
-  catalogos: Rec[]; categorias: Rec[]; marcas: Rec[]; locales: Rec[]; eventos: Rec[]; vin: Rec[]; banners: Rec[]; preguntas: Rec[]; programa: Rec[]; beneficios: Rec[]; inscripciones: Rec[];
-  reutilizables: Rec[]; precarga: Rec[]; lotes: Rec[]; participantes: Rec[]; usuarios: Rec[]; roles: Rec[]; menus: Rec[];
+  catalogos: Rec[]; categorias: Rec[]; marcas: Rec[]; locales: Rec[]; eventos: Rec[]; vin: Rec[]; banners: Rec[]; 'banners-bloque': Rec[]; preguntas: Rec[]; programa: Rec[]; beneficios: Rec[]; inscripciones: Rec[];
+  reutilizables: Rec[]; precarga: Rec[]; lotes: Rec[]; participantes: Rec[]; registros: Rec[]; usuarios: Rec[]; roles: Rec[]; menus: Rec[];
 }
 export interface Visit { p: number; b: number; fecha: string; hora: string; dispositivo: string }
-export interface Redemption extends Visit { cupon: string; consumo: number }
+export interface Redemption extends Visit { cupon: string }
 /** Un cupón reutilizable que un participante generó, lo haya canjeado o no. */
 export interface Generated extends Visit { cuponId: number; codigo: string }
 export interface Events { visitas: Visit[]; canjes: Redemption[]; generados: Generated[]; intentos: Rec[] }
@@ -66,10 +66,10 @@ const OFFERS: readonly [string, string, number, number, number, string, number |
   ['Latte de cortesía', 'Por tu cumpleaños', 2, 3, 312418, 'regalo', null],
 ];
 /** [título, descripción, foto, días desde hoy, lugar, distrito, inscripción, inscritos]. En sorteo, `dia` es el del sorteo. */
-type EventSeed = readonly [string, string, number, number, string, string, { modalidad: 'sorteo' | 'directo' | 'externo'; dia?: number; ganadores?: number; aforo?: number; maxAcompanantes?: number; formatoEntrada?: string; invitados?: { segmentos: number[]; vines: number[]; participantes: number[] }; sorteado?: boolean }, number];
+type EventSeed = readonly [string, string, number, number, string, string, { modalidad: 'sorteo' | 'directo'; dia?: number; ganadores?: number; aforo?: number; maxAcompanantes?: number; formatoEntrada?: string; invitados?: { segmentos: number[]; vines: number[]; participantes: number[] }; sorteado?: boolean }, number];
 const EVENTS: readonly EventSeed[] = [
   ['Concierto al aire libre', 'Una noche con bandas locales y zona preferente para participantes.', 1190297, 26, 'Explanada del estadio', '150101', { modalidad: 'sorteo', dia: 18, ganadores: 20, maxAcompanantes: 1, invitados: { segmentos: [2], vines: [], participantes: [] } }, 46],
-  ['Carrera 10K por la ciudad', 'Inscripción gratuita, polo y medalla para quienes completen la ruta.', 2526878, 41, 'Costa Verde', '150122', { modalidad: 'externo' }, 0],
+  ['Carrera 10K por la ciudad', 'Inscripción gratuita, polo y medalla para quienes completen la ruta.', 2526878, 41, 'Costa Verde', '150122', { modalidad: 'directo', aforo: 150, maxAcompanantes: 0, formatoEntrada: 'codigo' }, 0],
   ['Festival de música', 'Ingreso para dos personas al festival de fin de temporada.', 2263436, 12, 'Parque de exposiciones', '150120', { modalidad: 'sorteo', dia: -1, ganadores: 15, maxAcompanantes: 1 }, 58],
   ['Encuentro de participantes', 'Tarde de networking con activaciones y sorteos.', 2422290, -9, 'Centro de convenciones', '150130', { modalidad: 'directo', aforo: 60, maxAcompanantes: 0 }, 35],
   ['Caminata de montaña', 'Ruta guiada para principiantes, con transporte incluido.', 1271619, -34, 'Lomas de Lúcumo', '150123', { modalidad: 'sorteo', dia: -40, ganadores: 10, maxAcompanantes: 0, sorteado: true }, 24],
@@ -84,7 +84,9 @@ const PLACES = [
 ];
 const NAMES = ['Ariel', 'Noa', 'Cruz', 'Sol', 'Alexis', 'Yael', 'Robin', 'Dani', 'Mar', 'Guadalupe', 'Trinidad', 'Andy', 'René', 'Paz', 'Santi', 'Francis', 'Jael', 'Kim', 'Luz', 'Abril'];
 const SURNAMES = ['Aguilar', 'Benites', 'Campos', 'Duarte', 'Espino', 'Farfán', 'Garrido', 'Huerta', 'Ibarra', 'Jara', 'Luna', 'Mejía', 'Navarro', 'Olaya', 'Palacios', 'Quiroz', 'Rosales', 'Sotelo', 'Tapia', 'Urrutia'];
-const DEVICES = ['Móvil', 'Móvil', 'Móvil', 'Computadora', 'Tablet'];
+/** Cuentas de prueba, por participante: ningún buzón es real. */
+const TEST_EMAILS: Record<number, string> = { 12: 'prueba1@promotick.com', 118: 'prueba2@promotick.com', 205: 'prueba3@plazapoints.com' };
+const DEVICES = ['Android', 'Android', 'iOS', 'Web', 'Web'];
 
 const all = (ids: readonly string[], actions?: readonly Action[]): Permissions =>
   Object.fromEntries(MODULES.filter(m => ids.includes(m.id)).map(m => [m.id, m.acciones.filter(a => !actions || actions.includes(a))]));
@@ -142,18 +144,20 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   // Una campaña que todavía no empieza.
   beneficios[19]['inicioCampania'] = addDays(today, 12); beneficios[19]['finCampania'] = addDays(today, 100);
   const eventos: Rec[] = EVENTS.map(([titulo, descripcion, foto, d, lugar, ubigeo, x], i) => ({
-    id: i + 1, titulo, descripcion, imagen: img(foto), publico: x.invitados ? 'privado' : 'masivo', invitados: x.invitados ?? null, fechaHora: `${addDays(today, d)}T${pad(9 + i * 2)}:30`, lugar, ubigeo, ...PLACES[i], modalidad: x.modalidad, enlace: x.modalidad === 'externo' ? `https://example.com/eventos/${i + 1}` : null,
-    fechaSorteo: x.dia === undefined ? null : `${addDays(today, x.dia)}T18:00`, ganadores: x.ganadores ?? null, aforo: x.aforo ?? null, maxAcompanantes: x.maxAcompanantes ?? null, formatoEntrada: x.modalidad === 'externo' ? null : x.formatoEntrada ?? 'qr',
-    terminos: x.modalidad === 'externo' ? null : [x.modalidad === 'sorteo' ? 'La inscripción no garantiza tu entrada: se elige a los ganadores al azar.' : 'Presenta tu entrada en el ingreso.', 'Las entradas son personales e intransferibles.', 'Es indispensable llevar tu documento de identidad.'].join('\n'),
+    id: i + 1, titulo, descripcion, imagen: img(foto), publico: x.invitados ? 'privado' : 'masivo', invitados: x.invitados ?? null, fechaHora: `${addDays(today, d)}T${pad(9 + i * 2)}:30`, lugar, ubigeo, ...PLACES[i], modalidad: x.modalidad,
+    fechaSorteo: x.dia === undefined ? null : `${addDays(today, x.dia)}T18:00`, ganadores: x.ganadores ?? null, aforo: x.aforo ?? null, maxAcompanantes: x.maxAcompanantes ?? null, formatoEntrada: x.formatoEntrada ?? 'qr',
+    terminos: [x.modalidad === 'sorteo' ? 'La inscripción no garantiza tu entrada: se elige a los ganadores al azar.' : 'Presenta tu entrada en el ingreso.', 'Las entradas son personales e intransferibles.', 'Es indispensable llevar tu documento de identidad.'].join('\n'),
     sorteadoEn: x.sorteado ? `${addDays(today, x.dia!)}T18:20` : null, sorteadoPor: x.sorteado ? DEMO_USERS[1].nombre : null, estado: true,
   }));
-  const banners: Rec[] = ([['Temporada de sabores', 1, 1279330], ['Escápate a la playa', 1, 338504], ['Cuida tu auto', 2, 3807386], ['Noches de cine', 1, 7991579], ['Vive la música', 3, 1190297], ['Bienestar para ti', 2, 3865676], ['Disfruta tus beneficios', 1, 1640777], ['Tu próximo viaje', 2, 338504], ['Días de cine', 1, 7991579]] as const)
-    .map(([nombre, catalogoId, foto], i) => ({ id: i + 1, nombre, catalogoId, ubicacion: i < 6 ? 'dentro' : 'fuera', imagen: img(foto), orden: i < 6 ? i + 1 : i - 5, url: i % 2 === 0 ? `https://example.com/campanias/${i + 1}` : null, estado: i !== 4 }));
+  // El orden empieza de nuevo en cada segmento.
+  const bannerRows = (l: readonly (readonly [string, number, number])[]): Rec[] => l.map(([nombre, catalogoId, foto], i) => ({ id: i + 1, nombre, catalogoId, imagen: img(foto), orden: l.slice(0, i + 1).filter(x => x[1] === catalogoId).length, url: i % 2 === 0 ? `https://example.com/campanias/${i + 1}` : null, estado: i !== 4 }));
+  const banners = bannerRows([['Temporada de sabores', 1, 1279330], ['Escápate a la playa', 1, 338504], ['Cuida tu auto', 2, 3807386], ['Noches de cine', 1, 7991579], ['Vive la música', 3, 1190297], ['Bienestar para ti', 2, 3865676]]);
+  const bloques = bannerRows([['Disfruta tus beneficios', 1, 1640777], ['Tu próximo viaje', 2, 338504], ['Días de cine', 1, 7991579], ['Sabores de la semana', 2, 1279330]]);
   const preguntas: Rec[] = faq(nombre, cliente).map(([pregunta, respuesta], i) => ({ id: i + 1, pregunta, respuesta, orden: i + 1, estado: true }));
   const programa: Rec[] = [{
-    id: 1, nombre, color: '#EB0A1E', imagenLogo: null, bienvenida: `Beneficios exclusivos para clientes ${cliente}`, etiquetaDescuento: 'off', verBanners: true, verMarcas: true, verEspeciales: true, verEventos: true, verAyuda: true,
+    id: 1, nombre, color: '#EB0A1E', imagenLogo: null, bienvenida: `Beneficios exclusivos para clientes ${cliente}`, etiquetaDescuento: 'off', verBanners: true, verBannersBloque: true, verMarcas: true, verEspeciales: true, verEventos: true, verAyuda: true,
     especialesTitulo: 'Beneficios especiales para ti', especialesTexto: 'Seleccionados exclusivamente para ti', otrosSegmentos: 'ocultar', cuponVigencia: 3, cuponVigenciaUnidad: 'horas', cuponesActivos: 1, cuponesAlcance: 'total',
-    cuponPrefijo: nombre.replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase() + (nombre.startsWith('Toyota') ? 'Y' : 'B'), stockBajo: 20, ingreso: 'app', sesionMinutos: 120, intentosMax: null, bloqueoMinutos: null,
+    cuponPrefijo: nombre.replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase() + (nombre.startsWith('Toyota') ? 'Y' : 'B'), stockBajo: 20, ingreso: 'app', sesionMinutos: 120, intentosMax: null, bloqueoMinutos: null, dominiosPrueba: 'promotick.com, plazapoints.com',
   }];
   const VCH = 'ABCDEFGHJKLMNPRSTUVWXYZ0123456789';
   const vin: Rec[] = Array.from({ length: 160 }, (_, i) => ({ id: i + 1, vin: 'DEMO' + Array.from({ length: 8 }, () => pick([...VCH])).join('').replace(/O/g, '0') + pad(i + 1, 5), catalogoId: 1 + (i % 3), estado: i % 23 !== 0 }))
@@ -165,10 +169,12 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
     // Más registros en los meses recientes.
     const fechaRegistro = addDays(today, -Math.floor(r() ** 1.5 * 300));
     return {
-      id: i + 1, nroDocumento: pad(i + 1, 8), tipoDocumento: i % 17 === 0 ? 'CE' : 'DNI', nombres, apellidoPaterno, usuario, email: `${usuario}@example.com`, movil: `900${pad(i + 1, 6)}`,
+      id: i + 1, nroDocumento: pad(i + 1, 8), tipoDocumento: i % 17 === 0 ? 'CE' : 'DNI', nombres, apellidoPaterno, usuario, email: TEST_EMAILS[i + 1] ?? `${usuario}@example.com`, movil: `900${pad(i + 1, 6)}`,
       vin: vin[i]['vin'], aceptaTyc: true, aceptaDatos: i % 6 !== 0, fechaRegistro, catalogoId: 1 + (i % 3), estado: i % 19 !== 0,
     };
   });
+  // Dejaron su correo y no completaron el VIN: todavía no son participantes. Salen de otra semilla.
+  const half = rng(505); const registros: Rec[] = Array.from({ length: 170 }, (_, i) => ({ id: i + 1, email: i === 4 ? 'prueba4@promotick.com' : `registro${pad(i + 1, 3)}@example.com`, fechaRegistro: addDays(today, -Math.floor(half() ** 1.5 * 300)) }));
   // Personas distintas en cada evento. Los números salen de una fórmula y no de `r()`: así el resto de la semilla no cambia.
   const inscripciones: Rec[] = EVENTS.flatMap(([, , , d, , , x, n], e) => Array.from({ length: n }, (_, k) => {
     const acompanantes = (k * 7 + e) % ((x.maxAcompanantes ?? 0) + 1); const last = Math.min(-1, d - 1, (x.dia ?? 0) - 1);
@@ -183,7 +189,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   for (const x of [seAnula(6, 'confirmada'), seAnula(7, 'ganador')]) Object.assign(x, { situacion: 'anulada', motivo: 'Avisó que no podrá asistir.' });
   const coupons = (flag: string, n: number) => beneficios.filter(b => b[flag]).flatMap(b => Array.from({ length: n }, (_, k) => ({ b, k })));
   const reutilizables: Rec[] = coupons('reutilizable', 2).map(({ b, k }, i) => ({ id: i + 1, codigo: `USO-${pad(b.id, 3)}-${k ? 'PLUS' : 'BASE'}`, beneficioId: b.id, usos: [0, i === 3 ? 92 : 0, i === 5 ? 97 : 0, int(3, 70)].find(Boolean), limite: 100 }));
-  const precarga: Rec[] = coupons('precargado', 30).map(({ b, k }, i) => ({ id: i + 1, codigo: `PRE-${pad(b.id, 3)}-${pad(k + 1, 4)}`, beneficioId: b.id, situacion: k < 9 ? 'canjeado' : 'disponible' }));
+  const precarga: Rec[] = coupons('precargado', 30).filter(({ b, k }) => b.id !== 21 || k < 10).map(({ b, k }, i) => ({ id: i + 1, codigo: `PRE-${pad(b.id, 3)}-${pad(k + 1, 4)}`, beneficioId: b.id, situacion: k < 9 && b['canjeable'] ? 'canjeado' : 'disponible' }));
   // Cada Excel de cupones es un lote. Uno por beneficio y, al final, una ampliación que trae cupones de varios.
   const lotes: Rec[] = []; const addLote = (tabla: string, archivo: string, dias: number) => { lotes.push({ id: lotes.length + 1, tabla, archivo, fecha: `${addDays(today, -dias)}T10:${pad(10 + lotes.length)}` }); return lotes.length; };
   for (const [tabla, rows, propios] of [['precarga', precarga, 20], ['reutilizables', reutilizables, 1]] as const) {
@@ -206,12 +212,12 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   usuarios.push({ id: 4, nombre: 'Jael Montes', correo: 'jael.montes@example.com', rolId: 2, estado: false, ultimoIngreso: `${addDays(today, -96)}T16:42` });
   usuarios.push({ id: 5, ...DEMO_INVITED, rolId: 3, estado: true, ultimoIngreso: null, invitadoEn: `${addDays(today, -2)}T11:20`, invitadoPor: DEMO_USERS[0].nombre });
   const menus: Rec[] = MODULES.map((m, i) => ({ id: i + 1, modulo: m.id, nombre: m.nombre, grupo: m.grupo, orden: (i + 1) * 10, url: m.path, estado: true }));
-  return { catalogos, categorias, marcas, locales, eventos, vin, banners, preguntas, programa, beneficios, inscripciones, reutilizables, precarga, lotes, participantes, usuarios, roles, menus };
+  return { catalogos, categorias, marcas, locales, eventos, vin, banners, 'banners-bloque': bloques, preguntas, programa, beneficios, inscripciones, reutilizables, precarga, lotes, participantes, registros, usuarios, roles, menus };
 }
 
 /** Beneficio que dejó de canjearse. */
 const QUIET = 14;
-/** Visitas y canjes de los últimos 6 meses. Dashboard, participantes y reportes salen de aquí: las cifras cuadran entre pantallas. */
+/** Visitas y canjes desde el primer registro: pocos al inicio y, en los últimos 6 meses, el volumen normal. Dashboard, participantes y reportes salen de aquí: las cifras cuadran entre pantallas. */
 /** `now`: hora actual, HH:MM. Hoy solo tiene lo que ya ocurrió. */
 export function seedEvents(t: Tables, today: string, now = '24:00'): Events {
   const r = rng(777); const pick = <X>(a: readonly X[]) => a[Math.floor(r() * a.length)];
@@ -229,17 +235,37 @@ export function seedEvents(t: Tables, today: string, now = '24:00'): Events {
       // Fuera de su campaña, un beneficio no se ve ni se canjea.
       if (fecha < (b['inicioCampania'] as string) || (!!b['finCampania'] && fecha > (b['finCampania'] as string))) continue;
       vistos.push(v);
-      if (b['canjeable'] && r() < 0.24 && !(b.id === QUIET && fecha > addDays(today, -45))) usados.push({ ...v, consumo: Math.round((30 + r() * 220) * 100) / 100 });
+      if (b['canjeable'] && r() < 0.24 && !(b.id === QUIET && fecha > addDays(today, -45))) { r(); usados.push(v); } // el número que sobra mantiene igual el resto de la semilla
     }
     // Por hora: así los números de cupón siguen el orden real y no cambian durante el día.
     const until = <X extends Visit>(list: X[]) => list.filter(x => fecha < today || x.hora <= now).sort((x, y) => x.hora.localeCompare(y.hora));
     visitas.push(...until(vistos));
     for (const c of until(usados)) canjes.push({ ...c, cupon: `CUP-${pad(canjes.length + 1, 6)}` });
   });
+  const recent = canjes.slice(); const old = seedLaunch(t, from);
+  visitas.unshift(...old.visitas); canjes.unshift(...old.canjes.map(c => ({ ...c, cupon: '' }))); canjes.forEach((c, i) => { c.cupon = `CUP-${pad(i + 1, 6)}`; });
+  // Un código cargado por Excel y ya canjeado es el de un canje: los últimos de su beneficio hasta ayer, para que no cambien durante el día. Así se sabe quién lo usó.
+  const codes = new Map<number, string[]>(); for (const c of t.precarga) if (c['situacion'] === 'canjeado') { const b = Number(c['beneficioId']); codes.set(b, [...(codes.get(b) ?? []), String(c['codigo'])]); }
+  for (const [b, list] of codes) canjes.filter(c => c.b === b && c.fecha < today).slice(-list.length).forEach((c, i) => { c.cupon = list[i]; });
   const intentos = t.participantes.slice(0, 60).map((p, i) => ({ id: i + 1, usuario: p['usuario'], fallidos: Math.floor(r() ** 3 * 9), exitosos: 1 + Math.floor(r() * 30) }));
   // Usuarios que no son de nadie: mal escritos o alguien probando cuentas.
   for (const [usuario, fallidos] of [['admin', 7], ['participante06o', 3], ['partcipante012', 2]] as const) intentos.push({ id: intentos.length + 1, usuario, fallidos, exitosos: 0 });
-  return { visitas, canjes, generados: seedGenerated(t, canjes, from, today, now), intentos };
+  return { visitas, canjes, generados: seedGenerated(t, recent, from, today, now), intentos };
+}
+
+/** Los primeros meses del programa, antes de `until`. Tiene su propia semilla: así lo reciente no cambia. */
+function seedLaunch(t: Tables, until: string) {
+  const r = rng(909); const visitas: Visit[] = []; const canjes: Omit<Redemption, 'cupon'>[] = [];
+  const first = t.participantes.map(p => p['fechaRegistro'] as string).sort()[0];
+  for (let fecha = first; fecha < until; fecha = addDays(fecha, 1)) {
+    const pool = t.participantes.filter(p => (p['fechaRegistro'] as string) <= fecha);
+    const live = t.beneficios.slice(0, 26).filter(b => (b['inicioCampania'] as string) <= fecha && (!b['finCampania'] || (b['finCampania'] as string) >= fecha));
+    const day: Visit[] = [];
+    for (let k = Math.round((1 + pool.length / 18) * (0.5 + r())); live.length && k > 0; k--) day.push({ p: pool[Math.floor(r() * pool.length)].id, b: live[Math.floor(r() * live.length)].id, fecha, hora: `${pad(8 + Math.floor(r() * 14))}:${pad(Math.floor(r() * 60))}`, dispositivo: DEVICES[Math.floor(r() * DEVICES.length)] });
+    day.sort((a, b) => a.hora.localeCompare(b.hora)); visitas.push(...day);
+    for (const v of day) if (live.find(b => b.id === v.b)!['canjeable'] && r() < 0.2) { r(); canjes.push(v); }
+  }
+  return { visitas, canjes };
 }
 
 /** Tantos como los usos de cada cupón. Los canjes del beneficio salen de aquí: primero se genera y después se canjea. */

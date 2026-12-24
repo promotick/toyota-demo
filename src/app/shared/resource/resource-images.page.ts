@@ -17,10 +17,10 @@ import { errorMessage } from '../../core/http/app-error';
 import { RemoteImageComponent } from '../ui/remote-image.component';
 import { ImageSpec, fileFit, px, specText } from './image-fit';
 import { imageKind } from './image-kind';
-import { ImagePickerDialogComponent, ImageTarget, variantOf } from './image-picker-dialog.component';
+import { ImagePickerDialogComponent, ImageTarget } from './image-picker-dialog.component';
 import { ResourceApi } from './resource-api.service';
 import { FieldDef, ImageSuggestion, ResourceDef, Row } from './resource.model';
-import { applyProgram, formFields, spaceOf } from './resource.util';
+import { applyProgram, formFields } from './resource.util';
 import { warnOnUnload } from './resource-memory';
 import { MAX_IMAGES, zipImages } from './zip-images';
 
@@ -46,7 +46,7 @@ interface Shot { key: number; nombre: string; file: File | null; archive: File |
           <div class="overflow-hidden rounded-md border border-border">
             <table class="w-full border-collapse text-left text-body-sm" aria-labelledby="nombres">
               <thead class="bg-surface-2"><tr class="border-b border-border text-muted">
-                <th scope="col" class="px-3 py-2.5 font-medium sm:px-4">Archivo</th><th scope="col" class="border-l border-border px-3 py-2.5 font-medium sm:px-4">{{ byPlace() ? 'Dónde se muestra' : 'Para qué es' }}</th>
+                <th scope="col" class="px-3 py-2.5 font-medium sm:px-4">Archivo</th><th scope="col" class="border-l border-border px-3 py-2.5 font-medium sm:px-4">Para qué es</th>
                 <th scope="col" class="border-l border-border px-3 py-2.5 font-medium sm:px-4">Medida ideal</th><th scope="col" class="hidden border-l border-border px-4 py-2.5 font-medium sm:table-cell">Proporción</th>
               </tr></thead>
               <tbody>
@@ -62,7 +62,6 @@ interface Shot { key: number; nombre: string; file: File | null; archive: File |
             </table>
           </div>
         </div>
-        @if (byPlace()) { <p class="text-caption text-muted">El archivo se llama igual: la medida depende de dónde se muestra cada {{ def().singular }}.</p> }
         <zc-file-upload [label]="'Subir imágenes de ' + def().plural" [title]="'Arrastra imágenes o un ' + formats" [accept]="accept" [maxMb]="files.comprimidoMaxMb" [multiple]="true"
           [hint]="'JPG, PNG o WebP de hasta ' + files.imagenMaxMb + ' MB, o ' + formats + ' de hasta ' + files.comprimidoMaxMb + ' MB.'" [items]="items()" (itemsChange)="onItems($event)" (added)="upload($event)" />
       </section>
@@ -90,7 +89,7 @@ interface Shot { key: number; nombre: string; file: File | null; archive: File |
                       <app-image class="size-14 shrink-0 rounded-md" [src]="s.url" />
                       <div class="min-w-0 flex-1 basis-40">
                         <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm font-medium"><span class="min-w-0 [overflow-wrap:anywhere]">{{ s.target ? s.target.registro : s.nombre }}</span>@if (s.target && s.por) { <zc-badge tone="neutral">{{ s.por === 'id' ? 'Por ID' : 'Por nombre' }}</zc-badge> }</p>
-                        @if (s.target; as t) { <p class="num text-caption text-muted [overflow-wrap:anywhere]">ID {{ t.id }}{{ many() ? ' · ' + label(t.campo) : '' }}{{ placeOf(t) ? ' · ' + placeOf(t) : '' }} · {{ s.nombre }}</p> }
+                        @if (s.target; as t) { <p class="num text-caption text-muted [overflow-wrap:anywhere]">ID {{ t.id }}{{ many() ? ' · ' + label(t.campo) : '' }} · {{ s.nombre }}</p> }
                         @if (why(s); as w) { <p class="text-caption" [class]="!s.target && s.ideas.length ? 'text-muted' : 'text-danger'">{{ w }}</p> }
                         @if (s.target?.reemplaza || s.note) { <p class="text-caption text-muted">{{ [s.target?.reemplaza ? 'Reemplaza la imagen actual.' : '', s.note].join(' ').trim() }}</p> }
                       </div>
@@ -173,15 +172,11 @@ export class ResourceImagesPage implements HasUnsavedChanges {
   readonly many = computed(() => this.fields().length > 1);
   readonly label = (campo: string) => this.fields().find(f => f.id === campo)?.label ?? '';
   /** «Fuera de la webview», para la medida que depende de otro campo. */
-  readonly variant = (f: FieldDef, v: unknown) => formFields(this.def()).find(x => x.id === f.spaces?.field)?.options?.find(o => o.value === v)?.label ?? '';
-  private readonly spaceFor = (t: ImageTarget) => { const f = this.fields().find(x => x.id === t.campo); return f && spaceOf(f, { [f.spaces?.field ?? '']: t.variante }); };
-  readonly placeOf = (t: ImageTarget) => { const f = this.fields().find(x => x.id === t.campo); return f?.spaces ? this.variant(f, t.variante) : ''; };
-  /** La medida depende del registro: una fila por lugar. */
-  readonly byPlace = computed(() => this.fields().some(f => f.spaces));
+  private readonly spaceFor = (t: ImageTarget) => this.fields().find(x => x.id === t.campo)?.space;
   readonly size = (s: ImageSpec) => px(s, s.ideal);
-  readonly names = computed(() => this.fields().flatMap(f => {
+  readonly names = computed(() => this.fields().map(f => {
     const x = this.def().images!.suffixes?.[f.id]; const end = `${x ? '-' + x : ''}.jpg`; const file = '125' + end; const named = 'nombre' + end;
-    return f.spaces ? Object.entries(f.spaces.by).map(([k, space]) => ({ file, named, label: this.variant(f, k), space: space as ImageSpec | undefined })) : [{ file, named, label: f.label, space: f.space }];
+    return { file, named, label: f.label, space: f.space };
   }));
   readonly listLink = computed(() => routeOf(moduleById(this.def().module)));
   readonly canExport = computed(() => this.session.can(this.def().module, 'exportar'));
@@ -236,7 +231,7 @@ export class ResourceImagesPage implements HasUnsavedChanges {
   async picked(el: HTMLInputElement) {
     const file = el.files?.[0]; const r = this.waiting; el.value = ''; if (!file || !r) return;
     this.done.set(null); this.failure.set('');
-    await this.add([this.shot(file.name, file)], () => { const f = this.fields()[0]; return { target: { id: r.id, campo: f.id, registro: this.name(r), reemplaza: false, variante: variantOf(f, r) }, motivo: '' }; });
+    await this.add([this.shot(file.name, file)], () => { const f = this.fields()[0]; return { target: { id: r.id, campo: f.id, registro: this.name(r), reemplaza: false }, motivo: '' }; });
   }
 
   // ---- Subir y asignar ----
@@ -261,7 +256,7 @@ export class ResourceImagesPage implements HasUnsavedChanges {
       if (list.length > room) this.failure.set(`Se pueden revisar hasta ${MAX_IMAGES} imágenes a la vez. ${this.images(list.length - Math.max(0, room))} no se ${list.length - room === 1 ? 'agregó' : 'agregaron'}.`);
       const some = list.slice(0, Math.max(0, room)); if (!some.length) return;
       const { resultados } = await this.api.matchImages(this.def(), some.map(s => s.nombre));
-      await this.add(some, (_, i) => { const m = resultados[i]; return { target: m.id === null || !m.campo ? null : { id: m.id, campo: m.campo, registro: m.registro, reemplaza: m.reemplaza, variante: m.variante }, motivo: m.motivo, por: m.por ?? '', ideas: m.sugerencias }; });
+      await this.add(some, (_, i) => { const m = resultados[i]; return { target: m.id === null || !m.campo ? null : { id: m.id, campo: m.campo, registro: m.registro, reemplaza: m.reemplaza }, motivo: m.motivo, por: m.por ?? '', ideas: m.sugerencias }; });
     } catch (e) { this.failure.set(errorMessage(e)); } finally { this.reading.update(n => n - 1); }
   }
   private async add(list: Shot[], to: (s: Shot, i: number) => Pick<Shot, 'target' | 'motivo'> & Partial<Pick<Shot, 'por' | 'ideas'>>) {
@@ -277,7 +272,7 @@ export class ResourceImagesPage implements HasUnsavedChanges {
   private async fit(s: Shot): Promise<Shot> { const f = s.file && s.target ? await fileFit(this.spaceFor(s.target), s.file) : {}; return { ...s, unfit: f.problem ?? '', note: f.note ?? '' }; }
   private put(s: Shot) { this.shots.update(l => l.map(x => (x.key === s.key ? s : x))); }
   async assign(s: Shot) { this.picking.set(s.key); const t = await this.picker().ask(s.nombre, s.url, s.target?.campo); if (t) await this.send(s, t); }
-  choose(s: Shot, i: ImageSuggestion) { return this.send(s, { id: i.id, campo: i.campo, registro: i.registro, reemplaza: i.reemplaza, variante: i.variante }); }
+  choose(s: Shot, i: ImageSuggestion) { return this.send(s, { id: i.id, campo: i.campo, registro: i.registro, reemplaza: i.reemplaza }); }
   private async send(s: Shot, target: ImageTarget) { this.put(await this.fit({ ...s, target, motivo: '', por: '', ideas: [] })); }
   private release(s: Shot) { if (s.url) URL.revokeObjectURL(s.url); }
   remove(s: Shot) { this.release(s); this.shots.update(l => l.filter(x => x.key !== s.key)); }

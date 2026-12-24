@@ -2,7 +2,7 @@ import { AbstractControl, FormControl, FormGroup, ValidationErrors, ValidatorFn 
 import { contrastRatio, isHex, isIsoDate, zcValidators } from '@zonacards/ui/core';
 import { latLngOk, phoneOk } from './field-values';
 import { FieldDef, Guests, ResourceDef, Row } from './resource.model';
-import { formFields, isEmpty, isFile, spaceOf } from './resource.util';
+import { formFields, isEmpty, isFile } from './resource.util';
 import { Photo, htmlLength, htmlText } from './rich-text';
 
 /** El texto viaja en el error y zc-field lo muestra tal cual (clave «server» del sistema de diseño). */
@@ -69,8 +69,8 @@ export function isWebUrl(v: unknown): boolean {
   try { return ['http:', 'https:'].includes(new URL(String(v)).protocol) && /^https?:\/\//i.test(String(v)); } catch { return false; }
 }
 
-/** El campo con su obligatoriedad y su medida resueltas para esos valores. */
-export const resolved = (f: FieldDef, v: Record<string, unknown>): FieldDef => (f.requiredIf || f.spaces ? { ...f, ...(f.requiredIf ? { required: f.requiredIf(v) } : {}), space: spaceOf(f, v) } : f);
+/** El campo con su obligatoriedad resuelta para esos valores. */
+export const resolved = (f: FieldDef, v: Record<string, unknown>): FieldDef => (f.requiredIf ? { ...f, required: f.requiredIf(v) } : f);
 const validatorOf = (f: FieldDef, when?: () => When): ValidatorFn => (c: AbstractControl) => { const p = fieldProblem(resolved(f, (c.parent as ResourceForm | null)?.getRawValue() ?? {}), c.value, when?.()); return p ? fail(p) : null; };
 
 export function initialValue(f: FieldDef): unknown {

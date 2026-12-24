@@ -37,7 +37,7 @@ export const MARCAS: ResourceDef = {
   card: { title: 'nombre', subtitle: 'categoria', thumb: 'imagen', fields: ['locales', 'beneficios'], footer: { status: true, field: 'departamentos', empty: 'Sin locales activos' } },
   columns: [
     { id: 'id', header: 'ID', type: 'number', sortable: true }, { id: 'nombre', header: 'Nombre', sortable: true, cell: { header: 'Marca', image: 'imagen' } },
-    { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'categoria', header: 'Categoría', sortable: true, ref: { module: 'categorias', id: 'categoriaId' } }, { id: 'web', header: 'Página web', type: 'link' }, { id: 'orden', header: 'Orden', type: 'number', sortable: true, empty: 'Al final' }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true, count: { module: 'beneficios', filter: 'marcaId' } },
+    { id: 'imagen', header: 'Imagen', type: 'image' }, { id: 'categoria', header: 'Categoría', sortable: true, ref: { module: 'categorias', id: 'categoriaId' } }, { id: 'web', header: 'Página web', type: 'link' }, { id: 'orden', header: 'Orden', type: 'number', sortable: true, empty: 'Sin orden' }, { id: 'beneficios', header: 'Beneficios', type: 'number', sortable: true, count: { module: 'beneficios', filter: 'marcaId' } },
     { id: 'locales', header: 'Locales', type: 'number', sortable: true, count: { module: 'locales', filter: 'marcaId' } },
     { id: 'departamentos', header: 'Departamentos con locales', type: 'list', hidden: true }, { id: 'apareceEn', header: 'Departamentos donde aparece', type: 'list', empty: 'Ninguno', hidden: true },
   ],
@@ -62,7 +62,7 @@ export const MARCAS: ResourceDef = {
   endpoints: { save: '/beneficios/marcas/actualizar' },
   form: { sections: [{ id: 'datos', title: 'Datos de la marca', fields: [
     { id: 'nombre', label: 'Nombre de marca', type: 'text', required: true, maxLength: 60, wide: true },
-    { id: 'categoriaId', label: 'Categoría', type: 'select', lookup: 'categorias', required: true }, { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 999, hint: 'La portada muestra las 9 primeras. Vacío: al final.' },
+    { id: 'categoriaId', label: 'Categoría', type: 'select', lookup: 'categorias', required: true }, { id: 'orden', label: 'Orden', type: 'integer', min: 1, max: 999, hint: 'La portada muestra las 9 primeras. Sin número, van después, de la A a la Z.' },
     { id: 'web', label: 'Página web', type: 'url', maxLength: 300, wide: true, hint: 'Se muestra en los beneficios de la marca.' },
     { id: 'imagen', label: 'Imagen', type: 'image', space: LOGO_MARCA, hint: 'Se muestra en un círculo: deja aire en las esquinas.' },
   ] }] },
@@ -70,7 +70,7 @@ export const MARCAS: ResourceDef = {
     { key: 'nombre', title: 'Nombre marca', type: 'text', required: true, maxLength: 60, help: 'Nombre único.', example: 'Café Central' },
     { key: 'categoriaId', title: 'ID categoría', type: 'integer', lookup: 'categorias', required: true, help: 'ID de la lista Categorías.', example: 2 },
     { key: 'web', title: 'Página web', type: 'text', maxLength: 300, help: 'Dirección https://', example: 'https://ejemplo.com' },
-    { key: 'orden', title: 'Orden', type: 'integer', min: 1, help: 'Posición en la portada. Vacío: al final.', example: 1 },
+    { key: 'orden', title: 'Orden', type: 'integer', min: 1, help: 'Posición en la portada. Vacío: va después de las numeradas, de la A a la Z.', example: 1 },
   ] },
 };
 
@@ -110,7 +110,7 @@ export const LOCALES: ResourceDef = {
       { title: 'Dirección', step: 'Dirección', fields: [
         { id: 'ubigeo', label: 'Departamento, provincia y distrito', type: 'ubigeo', required: true, wide: true },
         { id: 'direccion', label: 'Dirección completa', type: 'text', required: true, maxLength: 160, wide: true },
-        { id: 'ubicacion', label: 'Ubicación en el mapa', type: 'location', centerFrom: 'ubigeo', required: true, wide: true },
+        { id: 'ubicacion', label: 'Ubicación en el mapa', type: 'location', centerFrom: 'ubigeo', required: true, wide: true, hint: 'También puedes marcar el punto primero: el distrito se completa solo.' },
       ] },
     ],
   },

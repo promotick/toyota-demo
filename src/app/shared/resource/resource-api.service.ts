@@ -77,7 +77,7 @@ export class ResourceApi {
   /** Con `ids` descarga solo esos registros, en el orden del listado. */
   exportXlsx(def: ResourceDef, q: ResourceQuery, ids?: readonly number[]) {
     const params = ids ? { orden: toExportParams(q)['orden'], ids: ids.join(',') } : toExportParams(q);
-    return this.download(endpointsOf(def, this.base).exportXlsx, [def.titulo, def.views?.find(v => v.module === def.module)?.label.toLowerCase()].filter(Boolean).join(' '), params);
+    return this.download(endpointsOf(def, this.base).exportXlsx, def.titulo, params);
   }
   /** Los registros actuales, con su ID y en el formato de importar. `params` son la búsqueda y los filtros del listado. */
   currentXlsx(def: ResourceDef, params: Record<string, string>) { return this.download(endpointsOf(def, this.base).currentXlsx, `${def.plural} para actualizar`, params); }

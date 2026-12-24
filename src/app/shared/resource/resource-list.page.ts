@@ -491,15 +491,10 @@ export class ResourceListPage {
     ...(this.def().uploads ?? []).filter(u => this.session.can(u.module, 'importar')).map(u => ({ id: routeOf(moduleById(u.module)), label: u.label, icon: moduleById(u.module).icon })),
   ]);
   readonly shortcuts = computed(() => (this.def().shortcuts ?? []).filter(s => this.session.can(s.module)).map(s => ({ link: routeOf(moduleById(s.module)), label: s.label, icon: moduleById(s.module).icon })));
-  /** Un listado que se abre desde otro (Inscritos, desde Eventos) dice de dónde cuelga y permite volver. Las vistas ya se cambian con sus pestañas. */
+  /** Un listado que se abre desde otro (Inscritos, desde Eventos) dice de dónde cuelga y permite volver. */
   readonly crumbs = computed<Crumb[]>(() => {
-    const parent = moduleById(this.def().module).dentroDe; if (!parent || this.views().length || !this.session.can(parent)) return [];
+    const parent = moduleById(this.def().module).dentroDe; if (!parent || !this.session.can(parent)) return [];
     const m = moduleById(parent); return [{ label: 'Inicio', link: '/' }, { label: this.program.recursos?.[parent]?.titulo ?? m.nombre, link: routeOf(m) }, { label: this.def().titulo }];
-  });
-  /** Vistas del mismo listado que la persona puede abrir. Llevan la búsqueda y los filtros; el orden y las columnas son de cada una. */
-  readonly views = computed(() => {
-    const p = this.params(); const query = Object.fromEntries(p.keys.filter(k => k === 'q' || k === 'comparar' || k.startsWith('f.')).map(k => [k, p.get(k)]));
-    return (this.def().views ?? []).filter(v => this.session.can(v.module)).map(v => ({ ...v, link: routeOf(moduleById(v.module)), query }));
   });
   private fail(title: string, e: unknown) { this.toast.error(title, { text: errorMessage(e) + (e instanceof AppError && e.reference ? ` Ref. ${e.reference}` : '') }); }
 }

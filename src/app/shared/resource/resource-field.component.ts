@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, Signal, afterNextRender, computed, effect, inject, input, resource, runInInjectionContext, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { AbstractControl, FormControl, ReactiveFormsModule } from '@angular/forms';
 import { PhoneValue, fieldError, isIsoDate } from '@zonacards/ui/core';
 import { ButtonDirective } from '@zonacards/ui/button';
 import { ColorFieldComponent } from '@zonacards/ui/color';
@@ -20,6 +20,7 @@ import { SwitchComponent } from '@zonacards/ui/switch';
 import { UbigeoSelectComponent, loadUbigeo } from '@zonacards/ui/ubigeo';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
+import { matchPin } from './district-match';
 import { LatLng, parsePhone, phoneText } from './field-values';
 import { GalleryFieldComponent } from './gallery-field.component';
 import { GuestsFieldComponent } from './guests-field.component';
@@ -31,8 +32,8 @@ import { htmlLength } from './rich-text';
 import { StepsFieldComponent } from './steps-field.component';
 
 let seq = 0;
-/** Más lejos que esto (en grados, unos 50 km), el punto marcado ya no es del distrito elegido. */
-const FAR = 0.5;
+/** Un aviso con la acción que lo resuelve. */
+interface Follow { text: string; label?: string; act?: () => void }
 
 /** Un campo del formulario: el tipo de su definición elige el control del sistema de diseño. */
 @Component({
@@ -64,9 +65,17 @@ const FAR = 0.5;
     } @else if (f.type === 'ubigeo') {
       <div [id]="ownId" tabindex="-1" role="group" class="outline-none" [attr.aria-label]="f.label"><zc-ubigeo-select [required]="!!f.required" [error]="error()" [value]="$any(current())" (valueChange)="put($event)" /></div>
     } @else if (f.type === 'location') {
-      <div [id]="ownId" tabindex="-1" role="group" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [class]="typing() ? '' : '[&>zc-location-picker>div:not(:has(>button))]:hidden'" [attr.aria-label]="f.label">
-        <!-- El mapa solo lee su centro al dibujarse: al elegir otro distrito se dibuja de nuevo. -->
-        @for (k of [centerKey()]; track k) { <zc-location-picker [label]="f.label" [center]="center()" [value]="$any(current())" (valueChange)="put($event)" /> }
+      <div [id]="ownId" tabindex="-1" role="group" (focusout)="leftCoords($event)" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [class]="typing() ? '' : '[&>zc-location-picker>div:not(:has(>button))]:hidden'" [attr.aria-label]="f.label">
+        <!-- El mapa solo lee su centro al dibujarse: al elegir otro distrito se dibuja de nuevo. Con el pin puesto no: se perdería lo que la persona está mirando. -->
+        @for (k of [mapKey()]; track k) { <zc-location-picker [label]="f.label" [center]="center()" [value]="$any(current())" (valueChange)="pinned($event)" /> }
+        @if (hint() && !current()) { <p class="text-body-sm text-muted">{{ hint() }}</p> }
+        <div role="status">
+          @if (follow(); as n) {
+            <div class="flex min-w-0 items-start gap-2 rounded-md bg-surface-2 p-3 text-body-sm"><zc-icon name="s:info-circle" [size]="20" class="shrink-0" />
+              <p class="min-w-0">{{ n.text }} @if (n.act; as act) { <button type="button" class="min-h-6 cursor-pointer font-medium underline underline-offset-2" (click)="act()">{{ n.label }}</button> }</p>
+            </div>
+          }
+        </div>
         <!-- El pin ya da el dato: escribirlo queda para pegar un punto exacto o para quien no usa el mapa con el mouse. -->
         @if (!typing()) { <button type="button" class="min-h-6 cursor-pointer justify-self-start text-body-sm font-medium text-fg underline underline-offset-2" (click)="typeCoords()">Escribir coordenadas</button> }
         @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
@@ -168,13 +177,59 @@ export class ResourceFieldComponent implements OnInit {
   readonly typing = signal(false);
   /** El enlace desaparece al usarse: el foco pasa a la latitud. */
   typeCoords() { this.typing.set(true); afterNextRender(() => document.getElementById(this.ownId)?.querySelector<HTMLElement>('zc-location-picker input')?.focus(), { injector: this.injector }); }
-  private readonly district = resource({ params: () => (this.field().type === 'location' && this.parent() ? String(this.parent()) : undefined), loader: async ({ params }) => (await loadUbigeo()).district(params) ?? null });
-  readonly center = computed<[number, number]>(() => { const d = this.district.hasValue() ? this.district.value() : null; return d?.lat && d.lng ? [d.lat, d.lng] : [-12.0464, -77.0428]; });
-  readonly centerKey = computed(() => this.center().join());
+  private readonly tree = resource({ params: () => (this.field().type === 'location' && this.field().centerFrom ? true : undefined), loader: () => loadUbigeo() });
+  private readonly geo = computed(() => (this.tree.hasValue() ? this.tree.value() : null));
+  readonly center = computed<[number, number]>(() => { const d = this.geo()?.district(String(this.parent() ?? '')); return d?.lat && d.lng ? [d.lat, d.lng] : [-12.0464, -77.0428]; });
+  readonly mapKey = signal('');
+
+  // El distrito y el pin dicen lo mismo de dos formas. Manda lo último que se cambió: el otro lo sigue, se avisa y se puede deshacer.
+  readonly follow = signal<Follow | null>(null);
+  private source: AbstractControl | null = null;
+  /** Último distrito elegido y el que puso este campo. */
+  private last: string | null = null;
+  private own: string | null = null;
+  /** Pareja que la persona decidió conservar. */
+  private kept = '';
+  /** Punto que había antes de escribir coordenadas: a medio escribir no se compara. */
+  private before: LatLng | null | undefined;
+  /** «Arequipa», y no «Arequipa, Arequipa, Arequipa». */
+  private nameOf(code: string) { return [...new Set(this.geo()!.label(code).split(', '))].join(', '); }
+  private pair(p: LatLng | null, code: string | null) { return JSON.stringify([p, code]); }
+  private setPlace(code: string | null, pin: LatLng | null) {
+    this.own = this.last = code; this.kept = this.pair(pin, code); this.put(pin); this.source!.setValue(code); this.source!.markAsDirty();
+  }
+  private restore(code: string | null, pin: LatLng | null) { this.setPlace(code, pin); this.follow.set(null); this.mapKey.update(k => k + '·'); }
+  pinned(p: LatLng | null) {
+    const before = this.current() as LatLng | null; this.put(p);
+    const now = document.activeElement; if (now instanceof HTMLInputElement && document.getElementById(this.ownId)?.contains(now)) { if (this.before === undefined) this.before = before; return; }
+    this.followPin(before);
+  }
+  /** De Latitud a Longitud todavía se está escribiendo el mismo punto. */
+  leftCoords(e: FocusEvent) { const to = e.relatedTarget; if (this.before === undefined || (to instanceof HTMLInputElement && (e.currentTarget as HTMLElement).contains(to))) return; const before = this.before; this.before = undefined; this.followPin(before); }
+  private followPin(before: LatLng | null) {
+    const p = this.current() as LatLng | null; const geo = this.geo(); this.follow.set(null); if (!p || !geo || !this.source) return;
+    const code = (this.source.value as string | null) || null; const { fit, nearest } = matchPin(p, code, geo.file.distritos);
+    if (fit === 'nowhere') this.follow.set({ text: 'El pin quedó lejos de cualquier distrito. Revisa el punto.' });
+    else if (fit === 'near') this.follow.set({ text: `El pin parece estar en ${nearest!.nombre}, no en ${geo.district(code)?.nombre}.`, label: `Cambiar a ${nearest!.nombre}`, act: () => { this.setPlace(nearest!.codigo, p); this.follow.set(null); } });
+    else if (fit === 'away') {
+      this.setPlace(nearest!.codigo, p); const name = this.nameOf(nearest!.codigo);
+      this.follow.set({ text: code ? `Cambiamos el distrito a ${name}, donde está el pin. Revisa también la dirección.` : `Completamos el distrito con el pin: ${name}. Revísalo.`, label: 'Deshacer', act: () => this.restore(code, before) });
+    }
+  }
+  private followDistrict(code: string | null) {
+    const geo = this.geo()!; const p = this.current() as LatLng | null; const last = this.last; if (code) this.last = code;
+    if (!this.source?.dirty || code === this.own) return; this.own = null; this.follow.set(null);
+    if (!code || !p || this.kept === this.pair(p, code)) return;
+    const { fit, nearest } = matchPin(p, code, geo.file.distritos); if (fit !== 'near' && fit !== 'away') return;
+    this.put(null);
+    this.follow.set({ text: `Quitamos el pin, que estaba en ${this.nameOf(nearest!.codigo)}. Márcalo en ${geo.district(code)?.nombre}.`, ...(fit === 'near' ? { label: 'Conservar el pin', act: () => this.restore(code, p) } : last ? { label: 'Deshacer', act: () => this.restore(last, p) } : {}) });
+  }
 
   constructor() {
-    // Otro distrito: un punto que quedó lejos ya no sirve.
-    effect(() => { this.centerKey(); if (!this.district.hasValue()) return; const [lat, lng] = this.center(); untracked(() => { const p = this.current() as LatLng | null; if (p && Math.hypot(p.lat - lat, p.lng - lng) > FAR) this.put(null); }); });
+    effect(() => {
+      const code = (this.parent() as string | null) || null; const center = this.center().join(); if (!this.geo()) return;
+      untracked(() => { this.followDistrict(code); if (!this.current()) this.mapKey.set(center); });
+    });
     // Otra marca: se quitan los locales que no son suyos.
     effect(() => {
       if (!this.field().dependsOn || !this.lookup.hasValue() || this.lookup.isLoading()) return; const ids = new Set(this.options().map(o => o.value));
@@ -223,6 +278,6 @@ export class ResourceFieldComponent implements OnInit {
       const read = (v: unknown) => this.edges.update(e => ({ ...e, [side]: v })); read(other.value); other.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(read);
     }
     const from = c.parent?.get(this.field().dependsOn ?? this.field().centerFrom ?? '');
-    if (from) { this.parent.set(from.value); from.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(v => this.parent.set(v)); }
+    if (from) { this.source = from; this.parent.set(from.value); from.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(v => this.parent.set(v)); }
   }
 }

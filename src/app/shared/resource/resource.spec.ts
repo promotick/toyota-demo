@@ -126,14 +126,6 @@ describe('acciones de la búsqueda global', () => {
   });
 });
 
-describe('vistas de un mismo listado', () => {
-  it('comparten filtros y título, y cada módulo existe', () => {
-    for (const d of RESOURCES.filter(r => r.views)) for (const v of d.views!) {
-      const o = RESOURCES.find(r => r.module === v.module)!; expect(o.titulo).toBe(d.titulo); for (const f of o.filters!) { const same = d.filters!.find(x => x.id === f.id); if (same) expect(same).toEqual(f); } expect(o.views).toBe(d.views);
-    }
-  });
-});
-
 describe('totales de los reportes', () => {
   it('todos los reportes tienen, usan columnas que existen y siguen a la configuración', () => {
     for (const d of RESOURCES.filter(r => r.module.startsWith('reporte-'))) {
@@ -141,7 +133,7 @@ describe('totales de los reportes', () => {
       for (const t of d.totals!) expect(t.op === 'count' || !!t.field, d.module).toBe(true);
       expect(new Set(d.columns.map(c => c.id)).size).toBe(d.columns.length); expect(d.columns.every(Boolean)).toBe(true);
     }
-    const off = applyProgram(canjes, { ...(toyota as unknown as ProgramConfig), recursos: { 'reporte-canjes': { ocultar: ['montoCupon'], etiquetas: { 'total.registros': 'Compras' } } } } as unknown as ProgramConfig);
+    const off = applyProgram(canjes, { ...(toyota as unknown as ProgramConfig), recursos: { 'reporte-canjes': { ocultar: ['promocionId'], etiquetas: { 'total.registros': 'Compras' } } } } as unknown as ProgramConfig);
     expect(off.totals!.map(t => t.label)).toEqual(['Compras', 'Participantes que canjearon']);
   });
 });

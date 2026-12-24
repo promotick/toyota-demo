@@ -140,7 +140,7 @@ export class ResourceFormComponent implements OnInit {
       if (on && c.disabled) c.enable({ emitEvent: false }); else if (!on && c.enabled) c.disable({ emitEvent: false });
     }
     for (const id of new Set([...(this.def().form?.rules ?? []).map(r => r.field), ...formFields(this.def()).filter(f => f.requiredIf).map(f => f.id)])) this.form.controls[id]?.updateValueAndValidity({ emitEvent: false });
-    const key = (l: readonly FormSection[]) => l.map(s => s.title + s.fields.map(f => f.id + (f.required ? '*' : '') + (f.off ? '-' : '') + (f.spaces ? f.space?.proporcion : ''))).join('|');
+    const key = (l: readonly FormSection[]) => l.map(s => s.title + s.fields.map(f => f.id + (f.required ? '*' : '') + (f.off ? '-' : ''))).join('|');
     if (key(next) !== key(this.sections())) this.sections.set(next);
   }
   readonly preview = signal<Type<unknown> | null>(null);

@@ -46,7 +46,7 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
     form: def.form && {
       ...def.form,
       sections: def.form.sections
-        .map(s => ({ ...s, fields: s.fields.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label), space: o.proporciones?.[f.id] ?? f.space, ...(f.spaces ? { spaces: { ...f.spaces, by: Object.fromEntries(Object.entries(f.spaces.by).map(([k, s]) => [k, o.proporciones?.[`${f.id}.${k}`] ?? s])) } } : {}) })) }))
+        .map(s => ({ ...s, fields: s.fields.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label), space: o.proporciones?.[f.id] ?? f.space })) }))
         .filter(s => s.fields.length),
     },
   };
@@ -154,8 +154,6 @@ export const visibleFields = (def: ResourceDef, v: Record<string, unknown>) => f
 export const isManaged = (def: ResourceDef) => !!(def.form || def.toggle || def.importer || def.cancel);
 /** Se sube aparte, después de guardar los datos. */
 export const isFile = (f: { type: string }) => f.type === 'image' || f.type === 'gallery';
-/** La medida de una imagen para esos valores del registro. */
-export const spaceOf = (f: FieldDef, v: Record<string, unknown>) => (f.spaces && f.spaces.by[String(v[f.spaces.field])]) ?? f.space;
 export const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
 
 /** Campos obligatorios del formulario que un registro ya guardado no tiene: pasa con lo que llega por Excel. */

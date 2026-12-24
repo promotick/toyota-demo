@@ -1,4 +1,4 @@
-import { BulkError, MIME, processMatrix, readXlsx, toXlsx } from '@zonacards/ui/core';
+import { BulkError, MIME, isIsoDate, processMatrix, readXlsx, toXlsx } from '@zonacards/ui/core';
 import { Action, AppModule, moduleById, moduleForUrl } from '../core/access/modules';
 import { Permissions, Session } from '../core/auth/session.models';
 import { ProgramConfig } from '../core/config/program-config';
@@ -10,7 +10,7 @@ import { imageKind } from '../shared/resource/image-kind';
 import { nameMatcher } from '../shared/resource/image-match';
 import { ColumnDef, DependentDef, FieldDef, FilterDef, ImageAssignment, ImageMatch, ImportChange, ImportColumn, ImportRowError, RelatedGroup, RelatedItem, ResourceDef, TotalDef } from '../shared/resource/resource.model';
 import { Photo, htmlText, toSteps } from '../shared/resource/rich-text';
-import { applyProgram, formFields, isEmpty, isFile, parseRange, relatedFilters, spaceOf } from '../shared/resource/resource.util';
+import { applyProgram, formFields, isEmpty, isFile, parseRange, relatedFilters } from '../shared/resource/resource.util';
 import { MAX_IMAGES, isImageName } from '../shared/resource/zip-images';
 import { idColumn } from '../shared/resource/import-columns';
 import { listArchive } from './archive';
@@ -48,6 +48,7 @@ const NO_STORE = 'La marca no tiene locales activos: elige «En línea», o regi
 /** Acción que exige un endpoint según su nombre. Un endpoint que no se reconoce se rechaza. */
 export function requiredAction(method: string, tail: string, hasId: boolean): Action | null {
   if (method === 'POST' && /^listar/.test(tail)) return 'ver';
+  if (method === 'GET' && /^\d{4}-\d{2}-\d{2}$/.test(tail)) return 'ver';
   if (method === 'GET' && /^\d+(\/(actividad|relacionados))?$/.test(tail)) return 'ver';
   if (method === 'GET' && (tail === 'descargar-excel-error' || tail === 'descargar-excel-actualizar')) return 'importar';
   if (method === 'GET' && /^descargar-/.test(tail)) return 'exportar';
@@ -148,6 +149,13 @@ export class DemoServer {
   }
 
   // ---- Recursos ----
+  private monthly(req: Request, corte: string, url: URL) {
+    const comparar = url.searchParams.get('comparar') ?? '';
+    if (req.method !== 'GET' || !isIsoDate(corte)) return fail(404, 'La dirección no existe.');
+    if (corte > this.db.today) return fail(400, 'La fecha de corte no puede ser futura.');
+    if (!isIsoDate(comparar) || comparar >= corte) return fail(400, 'La fecha con la que se compara debe ser anterior a la de corte.');
+    return json(this.db.monthlyReport(corte, comparar));
+  }
   private async resource(mod: AppModule, tail: string, req: Request, url: URL, user: Rec, scenario: string | null): Promise<Response> {
     const type = req.headers.get('content-type') ?? '';
     const isForm = type.includes('multipart/form-data');
@@ -158,6 +166,7 @@ export class DemoServer {
     // Las imágenes de un registro recién creado y los invitados de un evento nuevo van con el permiso de crear.
     if (!can.includes(action) && !(['cargar-imagenes', 'contar-invitados', 'leer-invitados'].includes(tail) && can.includes('crear'))) return fail(403, 'Tu rol no permite esta acción.');
 
+    if (mod.id === 'reporte-mensual') return this.monthly(req, tail, url);
     const def = this.defs.get(mod.id);
     if (!def) return fail(404, 'La dirección no existe.');
     const table = this.db.tableOf(mod.id);
@@ -168,7 +177,7 @@ export class DemoServer {
       const found = this.query(def, rows, b.busqueda ?? '', b.filtros ?? {}, b.orden ?? { campo: def.sort.id, desc: def.sort.desc });
       const start = Math.max(0, Number(b.start) || 0); const length = Math.min(100, Math.max(1, Number(b.length) || 25));
       const data = found.slice(start, start + length).map(({ invitados: _, ...r }) => r);
-      return json({ data, recordsTotal: rows.length, recordsFiltered: found.length, ...(def.totals ? { totales: this.totals(def.totals, found) } : {}) });
+      return json({ data, recordsTotal: this.counted(def, rows, b.filtros ?? {}).length, recordsFiltered: found.length, ...(def.totals ? { totales: this.totals(def.totals, found) } : {}) });
     }
     if (tail === 'descargar-excel-error') return this.errorsXlsx(this.lastErrors.get(mod.id) ?? []);
     if (tail === 'descargar-excel') {
@@ -231,8 +240,10 @@ export class DemoServer {
     const rows = this.db.rows(module);
     if (this.permissions(user)['participantes']?.includes('ver')) return rows;
     if (module === 'vin') return rows.map(r => ({ ...r, participante: null, participanteId: null }));
-    if (module === 'invitados') return rows.map(r => ({ ...r, participante: `Participante ${r['participanteId']}`, documento: null }));
-    if (module === 'inscripciones') return rows.map(r => ({ ...r, participante: null, documento: null, email: null }));
+    if (module === 'invitados' || module === 'reporte-reutilizables') return rows.map(r => ({ ...r, participante: `Participante ${r['participanteId']}`, documento: null }));
+    if (module === 'cupones-unicos') return rows.map(r => ({ ...r, participante: null, participanteId: null, documento: null }));
+    if (module === 'reporte-canjes') return rows.map(r => ({ ...r, participante: null, documento: null, usuario: null, nombres: null, apellidos: null, email: null }));
+    if (module === 'inscripciones' || module === 'reporte-eventos') return rows.map(r => ({ ...r, participante: null, documento: null, email: null }));
     if (module === 'reporte-intentos') return rows.map(r => ({ ...r, participante: r['participanteId'] ? r['usuario'] : null, participanteId: null, documento: null }));
     return !module.startsWith('reporte-') ? rows : rows.map(r => ('participante' in r ? { ...r, participante: null } : r));
   }
@@ -257,7 +268,7 @@ export class DemoServer {
   /** Los 5 primeros registros ligados de cada módulo que la persona puede ver, y cuántos hay en total. */
   private related(def: ResourceDef, r: Rec, user: Rec): RelatedGroup[] {
     const sees = (id: string) => this.sees(user, id);
-    return (def.related ?? []).filter(g => sees(g.module)).map(g => {
+    return (def.related ?? []).filter(g => sees(g.module) && (!g.when || g.when(r))).map(g => {
       const d = this.defs.get(g.module)!; const s = g.show ?? {};
       const found = this.query(d, this.rowsFor(g.module, user), '', relatedFilters(g, r, this.db.today), { campo: d.sort.id, desc: d.sort.desc });
       const registros = found.slice(0, 5).map((x): RelatedItem => ({
@@ -284,7 +295,10 @@ export class DemoServer {
   /** Fechas en crudo no: el detalle es un texto para leer. */
   private detail(d: ResourceDef, r: Rec) { const c = d.columns.find(x => x.id === d.card.subtitle); return c && !['date', 'datetime'].includes(c.type ?? '') ? String(this.cell(c, r[c.id])) : ''; }
 
-  private query(def: ResourceDef, rows: Rec[], q: string, filters: Record<string, string>, sort: { campo: string; desc: boolean }): Rec[] {
+  /** Un reporte no cuenta las cuentas de prueba, salvo que se pida una persona o un cupón en particular. */
+  private counted(def: ResourceDef, rows: Rec[], filters: Record<string, string>) { return !def.module.startsWith('reporte-') || filters['participanteId'] || filters['cuponId'] ? rows : rows.filter(r => !r['prueba']); }
+  private query(def: ResourceDef, all: Rec[], q: string, filters: Record<string, string>, sort: { campo: string; desc: boolean }): Rec[] {
+    const rows = this.counted(def, all, filters);
     const words = strip(q).split(/\s+/).filter(Boolean);
     const html = new Set(def.columns.filter(c => c.type === 'html').map(c => c.id));
     const active = (def.filters ?? []).filter(f => filters[f.id]);
@@ -297,7 +311,13 @@ export class DemoServer {
     const out = rows.filter(r => { if (!active.every(f => match(f, r))) return false; if (!words.length) return true; const hay = strip(def.search.fields.map(k => (html.has(k) ? htmlText(r[k]) : r[k])).join(' ')); return words.every(w => hay.includes(w)); });
     const key = def.columns.some(c => c.id === sort.campo && c.sortable) ? sort.campo : def.sort.id;
     const dir = sort.desc ? -1 : 1;
-    return out.sort((a, b) => { const x = a[key]; const y = b[key]; const place = key === 'orden' ? String(a['ubicacion'] ?? '').localeCompare(String(b['ubicacion'] ?? '')) : 0; if (place) return place; const n = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'es'); return n * dir || (b.id - a.id); });
+    // Lo que no tiene el dato va siempre al final, de la A a la Z, sin importar el sentido.
+    const none = (v: unknown) => v === null || v === undefined || v === ''; const by = key === def.sort.id ? def.sort.by : undefined;
+    return out.sort((a, b) => {
+      if (by && a[by] !== b[by]) return Number(a[by]) - Number(b[by]);
+      const x = a[key]; const y = b[key]; if (none(x) || none(y)) return Number(none(x)) - Number(none(y)) || this.nameOf(def, a).localeCompare(this.nameOf(def, b), 'es') || b.id - a.id;
+      const n = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'es'); return n * dir || b.id - a.id;
+    });
   }
   private totals(defs: readonly TotalDef[], rows: Rec[]) {
     const of = (t: TotalDef) => (t.op === 'count' ? rows.length : t.op === 'distinct' ? new Set(rows.map(r => r[t.field!])).size : Math.round(rows.reduce((a, r) => a + Number(r[t.field!] ?? 0), 0) * 100) / 100);
@@ -381,6 +401,7 @@ export class DemoServer {
       if (![data[f.id]].flat().every(x => ids.has(x as number))) problems[f.id] = 'Elige una opción de la lista.';
     }
     if ((table === 'locales' || table === 'eventos') && !problems['ubigeo'] && !this.db.district(data['ubigeo'])) problems['ubigeo'] = 'Elige un distrito de la lista.';
+    if ((table === 'locales' || table === 'eventos') && !problems['ubigeo'] && !problems['ubicacion']) { const other = this.db.pinElsewhere(data['ubigeo'], data['ubicacion']); if (other) problems['ubicacion'] = `El pin está en ${other}. Muévelo o cambia el distrito.`; }
     const uniq = UNIQUE[def.module];
     if (uniq && fields.some(f => f.id === uniq) && !problems[uniq] && this.db.tables[table].some(x => x !== prev && strip(x[uniq]) === strip(data[uniq]))) problems[uniq] = `Ya existe otro registro con ese dato.`;
     if (table === 'beneficios' && ['dondeSeUsa', 'marcaId', 'localIds'].some(k => !prev || JSON.stringify(prev[k] ?? null) !== JSON.stringify(data[k] ?? null)) && !problems['dondeSeUsa'] && !problems['marcaId'] && data['dondeSeUsa'] !== 'linea' && !this.db.hasStore(data)) problems[(data['localIds'] as unknown[] | null)?.length ? 'localIds' : 'dondeSeUsa'] ??= (data['localIds'] as unknown[] | null)?.length ? 'Ninguno de los locales elegidos está activo.' : NO_STORE;
@@ -489,7 +510,7 @@ export class DemoServer {
       if (!(file instanceof Blob)) continue;
       if (file.size > max * 1024 * 1024) return fail(413, `${f.label}: pesa más de ${max} MB.`);
       if (!(await imageKind(file))) return fail(422, 'Revisa las imágenes.', { [f.id]: 'El archivo no es una imagen JPG, PNG o WebP válida.' });
-      const fit = await fileFit(spaceOf(f, r), file); if (fit.problem) return fail(422, 'Revisa las imágenes.', { [f.id]: fit.problem });
+      const fit = await fileFit(f.space, file); if (fit.problem) return fail(422, 'Revisa las imágenes.', { [f.id]: fit.problem });
       next[f.id] = await toDataUrl(file);
     }
     for (const f of formFields(def).filter(x => x.type === 'gallery')) {
@@ -525,7 +546,7 @@ export class DemoServer {
     const fields = formFields(def).filter(f => f.type === 'image'); const rows = new Map(this.db.rows(module).map(r => [r.id, r]));
     const sub = (r: Rec) => { const v = def.card.subtitle ? r[def.card.subtitle] : ''; return typeof v === 'string' && !/^\d{4}-/.test(v) ? v : ''; };
     const match = nameMatcher({ records: [...rows.values()].map(r => ({ id: r.id, titulo: this.nameOf(def, r), apoyo: sub(r) })), campo: fields[0].id, suffixes: def.images?.suffixes ?? {}, singular: def.singular });
-    const to = (id: number, campo: string) => { const r = rows.get(id)!; const f = fields.find(x => x.id === campo)!; return { id, campo, registro: this.nameOf(def, r), reemplaza: !!r[campo], ...(f.spaces ? { variante: String(r[f.spaces.field]) } : {}) }; };
+    const to = (id: number, campo: string) => { const r = rows.get(id)!; const f = fields.find(x => x.id === campo)!; return { id, campo, registro: this.nameOf(def, r), reemplaza: !!r[campo] }; };
     return nombres.map(nombre => {
       const m = match(nombre); const base = { nombre, motivo: m.motivo, por: m.por, sugerencias: m.sugerencias.map(id => ({ ...to(id, m.campo), detalle: sub(rows.get(id)!) })) };
       return m.id === null ? { ...base, id: null, campo: null, registro: '', reemplaza: false } : { ...base, ...to(m.id, m.campo) };
@@ -688,6 +709,10 @@ export class DemoServer {
       if (mensaje) return { columna: 'VIN', mensaje };
     }
     if (module === 'locales' && touches('nombre', 'marcaId') && this.sameStore(v, self)) return { columna: cols.find(c => c.key === 'nombre')?.title ?? '', mensaje: SAME_STORE };
+    if (v['latitud'] !== undefined && v['longitud'] !== undefined && touches('distritoId', 'latitud', 'longitud')) {
+      const other = this.db.pinElsewhere(String(v['distritoId']).padStart(6, '0'), { lat: Number(v['latitud']), lng: Number(v['longitud']) });
+      if (other) return { columna: cols.find(c => c.key === 'distritoId')?.title ?? '', mensaje: `Las coordenadas están en ${other}, no en ese distrito.` };
+    }
     if (module === 'beneficios' && touches('marcaId', 'dondeSeUsa') && v['dondeSeUsa'] !== 'linea' && !this.db.hasStore({ marcaId: v['marcaId'], dondeSeUsa: 'locales' })) return { columna: 'Dónde se usa', mensaje: NO_STORE };
     if (module === 'beneficios' && touches('dondeSeUsa', 'lineaDepartamentoIds') && v['lineaDepartamentoIds'] && (v['dondeSeUsa'] ?? 'locales') === 'locales' && (!self || changed?.some(c => c.key === 'lineaDepartamentoIds'))) return { columna: 'ID departamentos en línea', mensaje: NOT_ONLINE };
     if (module === 'eventos' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v['hora']))) return { columna: 'Hora', mensaje: 'Usa hh:mm en 24 horas, ej. 19:30.' };
@@ -722,10 +747,10 @@ export class DemoServer {
       }
       case 'vin': return { ...v, vin: String(v['vin']).toUpperCase(), estado: true };
       case 'eventos': {
-        const own = v['modalidad'] !== 'externo'; const only = (m: string, x: unknown) => (v['modalidad'] === m ? x ?? null : null);
+        const only = (m: string, x: unknown) => (v['modalidad'] === m ? x ?? null : null);
         return {
-          titulo: v['titulo'], descripcion: v['descripcion'], fechaHora: `${v['fecha']}T${v['hora']}`, lugar: v['lugar'], direccion: v['direccion'] ?? null, comoLlegar: null, ubicacion: v['latitud'] === undefined ? null : { lat: v['latitud'], lng: v['longitud'] }, ubigeo: String(v['distritoId']).padStart(6, '0'), publico: 'masivo', invitados: null, modalidad: v['modalidad'], enlace: only('externo', v['enlace']),
-          fechaSorteo: only('sorteo', v['fechaSorteo'] && `${v['fechaSorteo']}T23:59`), ganadores: only('sorteo', v['ganadores']), aforo: only('directo', v['aforo']), maxAcompanantes: own ? v['maxAcompanantes'] ?? 0 : null, formatoEntrada: own ? 'qr' : null,
+          titulo: v['titulo'], descripcion: v['descripcion'], fechaHora: `${v['fecha']}T${v['hora']}`, lugar: v['lugar'], direccion: v['direccion'] ?? null, comoLlegar: null, ubicacion: v['latitud'] === undefined ? null : { lat: v['latitud'], lng: v['longitud'] }, ubigeo: String(v['distritoId']).padStart(6, '0'), publico: 'masivo', invitados: null, modalidad: v['modalidad'],
+          fechaSorteo: only('sorteo', v['fechaSorteo'] && `${v['fechaSorteo']}T23:59`), ganadores: only('sorteo', v['ganadores']), aforo: only('directo', v['aforo']), maxAcompanantes: v['maxAcompanantes'] ?? 0, formatoEntrada: 'qr',
           terminos: null, sorteadoEn: null, sorteadoPor: null, imagen: null, estado: true,
         };
       }

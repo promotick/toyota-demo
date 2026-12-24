@@ -16,16 +16,17 @@ export const COLUMNAS_PARTICIPANTE: readonly ColumnDef[] = [
 export const PARTICIPANTES: ResourceDef = {
   module: 'participantes', titulo: 'Participantes', singular: 'participante', plural: 'participantes', icon: 's:users-group-rounded', view: 'table', toggle: true, sort: { id: 'id', desc: true },
   search: { placeholder: 'Nombre, documento o email', fields: ['nombres', 'apellidoPaterno', 'nroDocumento', 'usuario', 'email'] },
-  filters: [{ id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos' }, { id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }],
+  filters: [{ id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos' }, { id: 'estado', label: 'Estado', type: 'select', options: [{ value: '1', label: 'Activo' }, { value: '0', label: 'Inactivo' }] }, { id: 'prueba', label: 'Cuenta de prueba', type: 'select', options: [{ value: '1', label: 'Sí' }, { value: '0', label: 'No' }] }],
   card: { title: 'nombres', titleExtra: 'apellidoPaterno', initials: true, subtitle: 'email', fields: ['visitas', 'canjes'], footer: { status: true, field: 'nroDocumento', label: 'Doc.', empty: 'Sin documento' } },
   uploads: [{ module: 'participantes-carga', label: 'Importar Excel' }],
-  columns: COLUMNAS_PARTICIPANTE,
+  // Las de prueba no se cuentan en los reportes: sus dominios se eligen en Configuración del programa.
+  columns: [...COLUMNAS_PARTICIPANTE, { id: 'prueba', header: 'Cuenta de prueba', type: 'boolean', hidden: true }],
   // El año y el mes de cada última visita o canje son para el reporte; aquí la pestaña Actividad da la fecha exacta.
-  related: [{ module: 'reporte-canjeados', filter: 'participanteId', title: 'Beneficios canjeados en los últimos 12 meses', months: 12, show: { title: 'promocion', detail: 'marca', date: 'fecha', link: { module: 'beneficios', id: 'promocionId' } } }, { module: 'reporte-visitados', filter: 'participanteId', title: 'Beneficios visitados en los últimos 12 meses', months: 12, show: { title: 'promocion', detail: 'mes', link: { module: 'beneficios', id: 'promocionId' } } }, { module: 'inscripciones', filter: 'participanteId', title: 'Eventos en los que se inscribió', show: { title: 'evento', detail: 'situacion', date: 'fecha' } }],
+  related: [{ module: 'reporte-canjes', filter: 'participanteId', title: 'Beneficios canjeados en los últimos 12 meses', months: 12, show: { title: 'promocion', detail: 'marca', date: 'fecha', link: { module: 'beneficios', id: 'promocionId' } } }, { module: 'reporte-visitados', filter: 'participanteId', title: 'Beneficios visitados en los últimos 12 meses', months: 12, show: { title: 'promocion', detail: 'mes', link: { module: 'beneficios', id: 'promocionId' } } }, { module: 'inscripciones', filter: 'participanteId', title: 'Eventos en los que se inscribió', show: { title: 'evento', detail: 'situacion', date: 'fecha' } }],
   hub: {
     initials: true, facts: ['email', 'catalogo'], counts: [], hide: ['visitas', 'canjes', 'estadoTexto'],
     tabs: [
-      { id: 'canjes', label: 'Canjes', list: { module: 'reporte-canjeados', columns: ['promocion', 'categoria', 'cupon', 'fecha'] } },
+      { id: 'canjes', label: 'Canjes', list: { module: 'reporte-canjes', columns: ['promocion', 'categoria', 'cupon', 'fecha'] } },
       { id: 'visitas', label: 'Visitas', list: { module: 'reporte-visitados', columns: ['promocion', 'categoria', 'visitas', 'mes'] } },
       { id: 'eventos', label: 'Eventos', list: { module: 'inscripciones', title: 'Eventos en los que se inscribió', columns: ['evento', 'codigo', 'situacion', 'acompanantes', 'fecha'], filter: 'situacion' } },
     ],
@@ -33,7 +34,7 @@ export const PARTICIPANTES: ResourceDef = {
   detail: { activity: true, groups: [
     { title: 'Contacto', icon: 's:user-rounded', fields: ['email', 'movil', 'tipoDocumento', 'nroDocumento', 'vin'] },
     { title: 'Uso del programa', icon: 's:chart-2', fields: ['catalogo', 'visitas', 'categoriaVisita', 'marcaVisita', 'canjes', 'categoriaCanje', 'marcaCanje'] },
-    { title: 'Registro', icon: 's:user-check', fields: ['estadoTexto', 'fechaRegistro', 'usuario', 'id', 'aceptaTyc', 'aceptaDatos'] },
+    { title: 'Registro', icon: 's:user-check', fields: ['estadoTexto', 'fechaRegistro', 'usuario', 'id', 'aceptaTyc', 'aceptaDatos', 'prueba'] },
   ] },
 };
 

@@ -1,6 +1,7 @@
 import { moduleById } from '../core/access/modules';
 import { ALERTS } from '../features/dashboard/dashboard.model';
-import { readXlsx, toXlsx } from '@zonacards/ui/core';
+import { monthBefore } from '../features/reportes/reporte-mensual.page';
+import { addDays, readXlsx, toXlsx } from '@zonacards/ui/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MODULES } from '../core/access/modules';
 import { ProgramConfig } from '../core/config/program-config';
@@ -11,6 +12,9 @@ import { DEMO_INVITED, DEMO_STRANGER, DEMO_USERS, readCodes } from './demo-users
 import { seedEvents, seedTables } from './seed';
 import { DemoServer } from './server';
 import { RESOURCES } from '../features/registry';
+
+/** Participantes con correo de un dominio de prueba en la semilla. */
+const TEST_IDS = ['12', '118', '205'];
 
 const program = toyota as unknown as ProgramConfig;
 class Mem { private m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); } removeItem(k: string) { this.m.delete(k); } }
@@ -90,7 +94,7 @@ describe('permisos en el servidor', () => {
   for (const u of DEMO_USERS) {
     it(`${u.rol}: cada módulo se lista solo con permiso de ver`, async () => {
       const s = (await login(u.rol)).data;
-      for (const m of MODULES.filter(x => x.acciones.includes('ver') && x.id !== 'participantes-carga')) {
+      for (const m of MODULES.filter(x => x.acciones.includes('ver') && !['participantes-carga', 'reporte-mensual'].includes(x.id))) {
         const r = await call('POST', `${m.path}/${m.id === 'categorias' ? 'listar-categorias' : 'listar'}`, { start: 0, length: 5 });
         expect([m.id, r.status]).toEqual([m.id, s.permisos[m.id]?.includes('ver') ? 200 : 403]);
       }
@@ -147,16 +151,48 @@ describe('datos', () => {
     expect(sum(d.categorias.map((x: any) => x.canjes))).toBe(t.beneficios); expect(sum(d.catalogos.map((x: any) => x.canjes))).toBe(t.beneficios);
     expect(d.embudo.visitaron).toBe(t.activos); expect(d.embudo.canjearon).toBeLessThanOrEqual(d.embudo.visitaron); expect(d.embudo.visitaron).toBeLessThanOrEqual(d.embudo.registrados);
   });
+  it('el reporte mensual cuadra con los listados y con el Dashboard', async () => {
+    const today = new DemoDb('America/Lima', store).today; const before = `${Number(today.slice(0, 4)) - 1}-12-31`; const sum = (l: any[], k: string) => l.reduce((a, x) => a + x[k], 0);
+    const r = (await call('GET', `/reportes/mensual/${today}?comparar=${addDays(today, -30)}`)).data;
+    const list = async (p: string) => (await call('POST', `/reportes/${p}/listar`, { length: 1, filtros: { periodo: `${r.desde}~${today}` } })).data.totales;
+    const canjes = await list('canjes'); const visitas = await list('beneficios-visitados');
+    expect([r.cupones, r.canjearon]).toEqual([canjes.registros, canjes.participantes]); expect(r.visitaron).toBe(visitas.participantes);
+    for (const k of ['categorias', 'segmentos', 'marcas']) { expect(sum(r[k], 'canjes')).toBe(r.cupones); expect(sum(r[k], 'visitas')).toBe(sum(r.meses, 'visitas')); }
+    expect(sum(r.meses, 'registros')).toBe(r.registrados); expect(r.meses.at(-1).acumulado).toBe(r.registrados); expect(r.meses.slice(-6).every((m: any) => m.visitas > 0)).toBe(true);
+    expect(r.registrados).toBeGreaterThan(r.completos); expect(r.completos).toBeGreaterThanOrEqual(r.visitaron); expect(r.visitaron).toBeGreaterThanOrEqual(r.canjearon); expect(r.anterior.registrados).toBeLessThan(r.registrados);
+    const e = (await call('GET', `/obtenerDetalleDashboard/${today.slice(0, 7)}`)).data.embudo; expect([e.registrados, e.completos]).toEqual([r.registrados, r.completos]);
+    expect((await call('GET', `/reportes/mensual/${addDays(today, 1)}?comparar=${before}`)).status).toBe(400); expect((await call('GET', `/reportes/mensual/${today}?comparar=${today}`)).status).toBe(400);
+  });
+  it('sin elegir fecha, el reporte se compara con el mismo día del mes anterior', () => {
+    expect(['2026-12-24', '2026-03-31', '2026-01-15', '2028-03-30'].map(monthBefore)).toEqual(['2026-11-24', '2026-02-28', '2025-12-15', '2028-02-29']);
+  });
   it('los totales de cada reporte salen de todo el resultado filtrado y cuadran entre reportes', async () => {
     const m = new DemoDb('America/Lima', store).today.slice(0, 7); const periodo = `${m}-01~${m}-31`;
     const list = async (path: string, filtros: object = { periodo }, length = 1) => (await call('POST', `/reportes/${path}/listar`, { start: 0, length, filtros })).data;
     const dash = (await call('GET', `/obtenerDashboard/${m}`)).data;
-    const [canjes, canjeados, visitados, visitas] = await Promise.all(['canjes', 'beneficios-canjeados', 'beneficios-visitados', 'visitas'].map(p => list(p)));
+    const [canjes, visitados, visitas] = await Promise.all(['canjes', 'beneficios-visitados', 'visitas'].map(p => list(p)));
     expect(canjes.data.length).toBe(1);
-    expect([canjes, canjeados].map(x => x.totales.registros)).toEqual([dash.beneficios, dash.beneficios]); expect(canjes.totales.participantes).toBe(canjeados.totales.participantes);
-    const todos = (await list('canjes', { periodo }, 500)).data as any[]; expect(canjes.totales.montoCupon).toBeCloseTo(todos.reduce((a, r) => a + r.montoCupon, 0), 2);
+    expect(canjes.totales.registros).toBe(dash.beneficios);
     expect([visitados.totales.visitas, visitas.totales.accesos]).toEqual([dash.visitas, dash.visitas]); expect(visitas.totales.participantes).toBe(dash.activos);
     expect((await call('POST', '/beneficios/lista/listar', { start: 0, length: 1 })).data?.totales).toBeUndefined();
+  });
+  it('los reportes cubren lo que daba el Admin anterior: tipo, hora, dispositivo y eventos', async () => {
+    const list = async (path: string, filtros: object = {}, length = 100) => (await call('POST', `/reportes/${path}/listar`, { start: 0, length, filtros })).data;
+    const canjes = await list('canjes', { tipoBeneficio: '2x1' }); expect(canjes.recordsFiltered).toBeGreaterThan(0); expect(canjes.recordsFiltered).toBeLessThan(canjes.recordsTotal); expect(canjes.data.every((x: any) => x.tipoBeneficioTexto === '2x1' && /^\d\d:\d\d$/.test(x.hora) && x.usuario)).toBe(true);
+    const all = await list('visitas', {}, 1000); const keys = all.data.map((x: any) => `${x.participanteId}|${x.fecha}|${x.dispositivo}`); expect(new Set(keys).size).toBe(keys.length);
+    const parts = await Promise.all(['Android', 'iOS', 'Web'].map(dispositivo => list('visitas', { dispositivo }, 1))); expect(parts.reduce((n, x) => n + x.totales.accesos, 0)).toBe(all.totales.accesos);
+    const eventos = await list('eventos'); const base = (await call('POST', '/beneficios/inscripciones/listar', { start: 0, length: 1 })).data; const test = (await Promise.all(TEST_IDS.map(participanteId => list('eventos', { participanteId })))).map(x => x.totales);
+    expect(test.reduce((n, x) => n + x.registros, eventos.totales.registros)).toBe(base.recordsTotal); expect(test.reduce((n, x) => n + x.entradas, eventos.totales.entradas)).toBe(base.totales.entradas);
+    expect((await call('POST', '/reportes/beneficios-canjeados/listar', {})).status).toBe(404);
+  });
+  it('las cuentas de prueba no se cuentan, pero siguen en Participantes y en su propia ficha', async () => {
+    const total = async (path: string, filtros: object = {}) => (await call('POST', `${path}/listar`, { start: 0, length: 100, filtros })).data; const m = new DemoDb('America/Lima', store).today.slice(0, 7);
+    const tests = await total('/participantes', { prueba: '1' }); expect(tests.data.map((x: any) => x.id).sort((a: number, b: number) => a - b)).toEqual([12, 118, 205]); expect(tests.recordsTotal).toBe(240);
+    const before = await Promise.all(['participantes', 'canjes', 'visitas', 'beneficios-visitados', 'cupones-reutilizables', 'eventos', 'intentos'].map(p => total('/reportes/' + p))); expect(before[0].recordsTotal).toBe(237); expect(before.flatMap(x => x.data).some((x: any) => x.prueba)).toBe(false);
+    expect((await total('/reportes/canjes', { participanteId: '12' })).recordsFiltered).toBe(tests.data.find((x: any) => x.id === 12).canjes); expect(tests.data.find((x: any) => x.id === 12).canjes).toBeGreaterThan(0);
+    const dash = (await call('GET', `/obtenerDashboard/${m}`)).data; const p = (await call('GET', '/administracion/programa/1')).data;
+    expect((await call('POST', '/administracion/programa/guardar', { ...p, dominiosPrueba: 'https://promotick.com' })).status).toBe(422); expect((await call('POST', '/administracion/programa/guardar', { ...p, dominiosPrueba: null })).status).toBe(200);
+    expect((await total('/reportes/participantes')).recordsTotal).toBe(240); expect((await total('/reportes/canjes')).recordsTotal).toBeGreaterThan(before[1].recordsTotal); expect((await call('GET', `/obtenerDashboard/${m}`)).data.visitas).toBeGreaterThan(dash.visitas);
   });
   it('cada aviso tiene el mismo número que el listado que abre y respeta el rol', async () => {
     const alerts = (await call('GET', '/obtenerAvisosDashboard')).data as { tipo: string; total: number }[];
@@ -188,7 +224,7 @@ describe('datos', () => {
   it('imágenes: cada módulo filtra los registros que no tienen', async () => {
     for (const d of RESOURCES.filter(x => x.images)) {
       const m = d.images!.missing; const rows = (await call('POST', `${moduleById(d.module).path}/${d.module === 'categorias' ? 'listar-categorias' : 'listar'}`, { start: 0, length: 500, filtros: { [m.id]: m.value } })).data;
-      expect(rows.data.every((x: any) => !x.imagen)).toBe(true); expect(rows.recordsFiltered, d.module).toBe(({ beneficios: 2, marcas: 2, categorias: 1, banners: 0, eventos: 0 } as Record<string, number>)[d.module]);
+      expect(rows.data.every((x: any) => !x.imagen)).toBe(true); expect(rows.recordsFiltered, d.module).toBe(({ beneficios: 2, marcas: 2, categorias: 1, banners: 0, 'banners-bloque': 0, eventos: 0 } as Record<string, number>)[d.module]);
     }
   });
   it('un RAR se revisa y se guarda con sus asignaciones; el que se repite o no está se rechaza', async () => {
@@ -269,7 +305,8 @@ describe('datos', () => {
     const list = async (filtros: object, start = 0) => (await call('POST', '/reportes/cupones-reutilizables/listar', { start, length: 100, filtros })).data; const total = await list({}); let suma = 0;
     const cupones = (await call('POST', '/beneficios/beneficios-reutilizables/listar', { length: 100 })).data.data as any[]; const beneficios = new Map((await call('POST', '/beneficios/listar', { length: 100 })).data.data.map((b: any) => [b.id, b])) as Map<number, any>;
     for (const c of cupones) { const g = await list({ cuponId: String(c.id) }); expect([c.codigo, g.recordsFiltered]).toEqual([c.codigo, c.usos]); suma += c.usos; for (const x of g.data) { const b = beneficios.get(c.beneficioId); expect(x).toMatchObject({ codigo: c.codigo, promocionId: b.id, marca: b.marca }); expect(x.participante && x.documento && x.fecha >= b.inicioCampania && (b.sinFin || x.fecha <= b.finCampania)).toBe(true); } }
-    expect(total.recordsTotal).toBe(suma); expect(total.totales.registros).toBe(suma); expect((await call('GET', '/reportes/cupones-reutilizables/descargar-excel')).status).toBe(200);
+    const test = (await Promise.all(TEST_IDS.map(participanteId => list({ participanteId })))).reduce((n, x) => n + x.recordsFiltered, 0);
+    expect(total.recordsTotal).toBe(suma - test); expect(total.totales.registros).toBe(suma - test); expect((await call('GET', '/reportes/cupones-reutilizables/descargar-excel')).status).toBe(200);
   });
   it('un beneficio importado queda activo y se encuentra por lo que le falta', async () => {
     const f = new FormData(); const head = ['Título *', 'ID segmento *', 'ID categoría *', 'ID marca *', 'Dónde se usa', 'Tipo beneficio *', 'Inicio campaña *', 'Fin campaña *', 'Condiciones'];
@@ -477,9 +514,34 @@ describe('segmentos, VIN, banners e invitados', () => {
   it('el encabezado anterior «ID catálogo» se sigue leyendo', async () => {
     expect((await send('/administracion/vin/subir-excel', [['VIN', 'ID catálogo'], ['JTDBR32E720123456', 2]])).data).toMatchObject({ creados: 1, conError: 0 });
   });
-  it('los banners se ordenan dentro de su lugar y su medida depende de él', async () => {
-    const all = (await list('/administracion/banners')).data; expect(all.map((b: any) => [b.ubicacion, b.orden])).toEqual([...[1, 2, 3, 4, 5, 6].map(n => ['dentro', n]), ...[1, 2, 3].map(n => ['fuera', n])]);
-    const m = await call('POST', '/administracion/banners/asignar-imagenes', { archivos: ['1.jpg', '9.jpg'] }); expect(m.data.resultados.map((x: any) => x.variante)).toEqual(['dentro', 'fuera']);
+  it('hay dos módulos de banners y cada segmento tiene su propio orden', async () => {
+    for (const [base, n] of [['/administracion/banners', 6], ['/administracion/banners-bloque', 4]] as const) {
+      const all = (await list(base)).data as any[]; expect(all).toHaveLength(n); expect(all.every(b => !('ubicacion' in b))).toBe(true);
+      expect(all.map(b => [b.catalogoId, b.orden])).toEqual([...all].map(b => [b.catalogoId, b.orden]).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
+      for (const s of new Set(all.map(b => b.catalogoId))) expect(all.filter(b => b.catalogoId === s).map(b => b.orden)).toEqual(all.filter(b => b.catalogoId === s).map((_, i) => i + 1));
+    }
+  });
+  it('las marcas sin orden van después de las numeradas, de la A a la Z, en los dos sentidos', async () => {
+    const m = server.db.tables.marcas; m.forEach((x, i) => { x['orden'] = i < 3 ? i + 1 : null; });
+    for (const desc of [false, true]) {
+      const rows = (await call('POST', '/beneficios/marcas/listar', { start: 0, length: 100, orden: { campo: 'orden', desc } })).data.data as any[];
+      expect(rows.slice(0, 3).map(x => x.orden)).toEqual(desc ? [3, 2, 1] : [1, 2, 3]); const rest = rows.slice(3).map(x => x.nombre); expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b, 'es')));
+    }
+  });
+  it('cada cupón de un solo uso canjeado dice quién lo canjeó, y es el mismo canje del reporte', async () => {
+    const all = (await list('/beneficios/cupones-un-solo-uso')).data as any[]; const used = all.filter(c => c.situacion === 'canjeado'); expect(used.length).toBeGreaterThan(20);
+    expect(used.filter(c => !c.participante || !c.documento || !c.fechaCanje)).toEqual([]); expect(all.filter(c => c.situacion !== 'canjeado' && c.participante)).toEqual([]);
+    const x = used[0]; const hit = (await call('POST', '/reportes/canjes/listar', { start: 0, length: 5, busqueda: x.codigo })).data.data; expect(hit).toHaveLength(1); expect(hit[0]).toMatchObject({ participanteId: x.participanteId, promocionId: x.beneficioId });
+  });
+  it('ningún módulo habla de montos descontados ni del código identificador', async () => {
+    for (const d of RESOURCES.filter(x => x.module.startsWith('reporte-'))) expect(JSON.stringify([d.columns, d.totals, d.card])).not.toMatch(/monto|identificador/i);
+    expect(Object.keys((await call('GET', '/reportes/canjes/1')).data).filter(k => /monto|identificador|consumo/i.test(k))).toEqual([]);
+  });
+  it('el pin y el distrito no se contradicen: ni en el formulario ni en el Excel', async () => {
+    const l = (await call('GET', '/beneficios/locales/1')).data; const save = (x: object) => call('POST', '/beneficios/locales/actualizar', { ...l, ...x });
+    const bad = await save({ ubigeo: '150122', ubicacion: { lat: -16.399, lng: -71.535 } }); expect(bad.status).toBe(422); expect(bad.data.campos.ubicacion).toContain('Arequipa'); expect((await save({})).status).toBe(200);
+    const x = await send('/beneficios/locales/subir-excel', [['Nombre', 'ID marca', 'Dirección', 'ID distrito', 'Latitud', 'Longitud'], ['Local lejano', 1, 'Calle 1', 150122, '-16.399', '-71.535']]);
+    expect(x.data.errores.map((e: any) => e.mensaje).join()).toContain('Arequipa');
   });
   it('los invitados se combinan sin repetir personas', async () => {
     const count = async (invitados: unknown, eventoId?: number) => (await call('POST', '/beneficios/eventos/contar-invitados', { invitados, eventoId })).data;
@@ -489,8 +551,9 @@ describe('segmentos, VIN, banners e invitados', () => {
     expect((await count({ segmentos: [], vines: [], participantes: [out.id] }, 1)).inscritosFuera).toBeGreaterThan(30);
   });
   it('un evento privado exige invitados, y su lista cuadra con el total', async () => {
-    const e = (await call('GET', '/beneficios/eventos/1')).data; expect(e.publico).toBe('privado'); expect((await list('/beneficios/invitados', { eventoId: '1' })).recordsFiltered).toBe(e.invitadosTotal);
-    expect((await list('/beneficios/invitados', { eventoId: '1', inscrito: '1' })).recordsFiltered).toBeGreaterThan(0); expect((await call('POST', '/beneficios/eventos/contar-invitados', { invitados: e.invitados, eventoId: 1 })).data).toMatchObject({ total: e.invitadosTotal, inscritosFuera: 0 });
+    const e = (await call('GET', '/beneficios/eventos/1')).data; expect(e.publico).toBe('privado'); expect((await list('/beneficios/invitados', { eventoId: '1' })).recordsFiltered).toBe(e.personasTotal); expect(e.personasTotal).toBeGreaterThanOrEqual(e.invitadosTotal);
+    const total = async (f: object) => (await list('/beneficios/invitados', { eventoId: '1', ...f })).recordsFiltered; expect(await total({ situacion: 'en-sorteo' })).toBe(e.inscripciones); expect(await total({ origen: 'ninguno' })).toBe(e.personasTotal - e.invitadosTotal);
+    expect((await list('/beneficios/invitados', { eventoId: '1', situacion: 'en-sorteo' })).recordsFiltered).toBeGreaterThan(0); expect((await call('POST', '/beneficios/eventos/contar-invitados', { invitados: e.invitados, eventoId: 1 })).data).toMatchObject({ total: e.invitadosTotal, inscritosFuera: 0 });
     const none = await call('POST', '/beneficios/eventos/actualizar', { ...e, invitados: { segmentos: [], vines: [], participantes: [] } }); expect([none.status, Object.keys(none.data.campos)]).toEqual([422, ['invitados']]);
     expect((await call('POST', '/beneficios/eventos/actualizar', { ...e, invitados: { segmentos: [], vines: [9999], participantes: [] } })).status).toBe(422);
     expect((await call('POST', '/beneficios/eventos/actualizar', { ...e, publico: 'masivo' })).status).toBe(200); expect(server.db.find('eventos', 1)!['invitados']).toBeNull(); expect((await list('/beneficios/invitados', { eventoId: '1' })).recordsFiltered).toBe(0);
@@ -610,7 +673,7 @@ describe('eventos, inscritos y sorteo', () => {
   });
   it('protege lo que ya no se puede cambiar', async () => {
     await login('Administrador'); const save = async (id: number, x: object) => (await post('/beneficios/eventos/actualizar', { ...(await get(`/beneficios/eventos/${id}`)), ...x }));
-    expect((await save(1, { modalidad: 'externo', enlace: 'https://example.com/a' })).data.campos.modalidad).toContain('inscritas'); expect((await save(6, { aforo: 1 })).data.campos.aforo).toContain('entregaron');
+    expect((await save(1, { modalidad: 'directo', aforo: 50 })).data.campos.modalidad).toContain('inscritas'); expect((await save(6, { aforo: 1 })).data.campos.aforo).toContain('entregaron');
     expect((await save(7, { ganadores: 2 })).data.campos.ganadores).toBeTruthy(); expect((await save(7, { fechaSorteo: '2026-01-01T10:00' })).data.campos.fechaSorteo).toBeTruthy();
     expect((await save(1, { fechaSorteo: '2099-01-01T10:00' })).data.campos.fechaSorteo).toContain('antes del evento'); expect((await save(1, { ganadores: 25 })).status).toBe(200);
   });
@@ -624,7 +687,7 @@ describe('eventos, inscritos y sorteo', () => {
   it('sin permiso de Participantes, las inscripciones llegan sin datos personales', async () => {
     await login('Administrador'); const rol = await get('/seguridad/roles/3'); const { participantes: _, ...permisos } = rol.permisos; await post('/seguridad/roles/guardar', { ...rol, permisos });
     await login('Consulta'); const [x] = await people(1); expect(x.codigo).toBeTruthy(); expect([x.participante, x.documento, x.email]).toEqual([null, null, null]);
-    expect((await get('/beneficios/eventos/1/relacionados'))[0].registros[0].detalle).toBe('');
+    expect((await get('/beneficios/eventos/3/relacionados'))[0].registros[0].detalle).toBe('');
   });
 });
 

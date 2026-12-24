@@ -21,6 +21,7 @@ export const routes: Routes = [
       // Direcciones del Admin anterior.
       { path: 'beneficios/carga-imagenes', pathMatch: 'full', redirectTo: 'beneficios/lista/imagenes' },
       { path: 'participantes/importar', pathMatch: 'full', redirectTo: 'participantes/lista/importar' },
+      { path: 'reportes/beneficios-canjeados', pathMatch: 'full', redirectTo: 'reportes/canjes' },
       { path: 'participantes', pathMatch: 'full', redirectTo: 'participantes/lista' },
       { path: '', loadChildren: () => import('./features/domain.routes').then(m => m.DOMAIN_ROUTES) },
     ],

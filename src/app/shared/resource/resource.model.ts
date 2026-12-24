@@ -56,6 +56,8 @@ export interface RelatedDef {
   from?: string;
   title?: string;
   months?: number;
+  /** Si no se cumple, ese registro no lleva este grupo. */
+  when?: (r: Row) => boolean;
   show?: { title?: string; detail?: string; date?: string; link?: { module: string; id: string } };
 }
 
@@ -148,8 +150,6 @@ export interface FieldDef {
   off?: boolean;
   /** En `image` y `gallery`: el espacio donde se mostrará. */
   space?: ImageSpec;
-  /** En `image`: el espacio según el valor de otro campo de opciones. `space` es el de los demás valores. */
-  spaces?: { field: string; by: Readonly<Record<string, ImageSpec>> };
   /** Ocupa las dos columnas. */
   wide?: boolean;
   /** Solo lectura al editar (identificadores). */
@@ -203,8 +203,8 @@ export interface CompleteDef { note: string; filter: { id: string; value: string
  */
 export interface ImagesDef { missing: { id: string; value: string }; suffixes?: Readonly<Record<string, string>> }
 /** A qué registro y campo va un archivo según su nombre. Sin `id`, `motivo` dice por qué no se pudo asignar. */
-export interface ImageMatch { nombre: string; id: number | null; campo: string | null; registro: string; reemplaza: boolean; motivo: string; /** Cómo se reconoció. */ por: 'id' | 'nombre' | null; /** Sin `id`: los que más se parecen, hasta tres. */ sugerencias: ImageSuggestion[]; /** Valor del campo del que depende su medida (`FieldDef.spaces`). */ variante?: string }
-export interface ImageSuggestion { id: number; campo: string; registro: string; /** Marca o segmento. */ detalle: string; reemplaza: boolean; variante?: string }
+export interface ImageMatch { nombre: string; id: number | null; campo: string | null; registro: string; reemplaza: boolean; motivo: string; /** Cómo se reconoció. */ por: 'id' | 'nombre' | null; /** Sin `id`: los que más se parecen, hasta tres. */ sugerencias: ImageSuggestion[]; }
+export interface ImageSuggestion { id: number; campo: string; registro: string; /** Marca o segmento. */ detalle: string; reemplaza: boolean }
 export interface ImageAssignment { nombre: string; id: number; campo: string }
 
 export interface ResourceEndpoints {
@@ -290,7 +290,7 @@ export interface HubTab {
     title?: string;
     /** Filtro de ese módulo, con opciones fijas, que se ofrece aquí. */
     filter?: string;
-    /** Si no se cumple, el registro no lleva este listado: un evento con inscripción en otra página. */
+    /** Si no se cumple, el registro no lleva este listado: los invitados de un evento masivo. */
     when?: (r: Row) => boolean;
     /** Alta desde aquí: `field` llega con este registro. Con `form` se abre en el panel; sin él, en la página de ese módulo. */
     create?: { field: string; form?: () => ResourceDef };
@@ -317,14 +317,13 @@ export interface ResourceDef {
   search: { placeholder: string; fields: readonly string[]; global?: readonly string[] };
   filters?: readonly FilterDef[];
   totals?: readonly TotalDef[];
-  sort: { id: string; desc: boolean };
+  /** `by`: con ese orden, los registros van antes por este dato. El orden de un banner solo cuenta dentro de su segmento. */
+  sort: { id: string; desc: boolean; by?: string };
   detail?: DetailDef;
   hub?: HubDef;
   /** Pestaña «Relacionados» de la ficha. */
   related?: readonly RelatedDef[];
   dependents?: readonly DependentDef[];
-  /** Módulos que son la misma pantalla con otras columnas: se cambia entre ellos sin perder los filtros. Incluye a este. */
-  views?: readonly { module: string; label: string }[];
   /** Se pueden cargar imágenes de muchos registros a la vez. Pide el permiso de editar. */
   images?: ImagesDef;
   /** Cargas que son un módulo aparte y se abren desde este listado. */

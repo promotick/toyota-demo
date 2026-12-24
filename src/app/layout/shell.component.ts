@@ -57,7 +57,7 @@ export class ShellComponent {
   private readonly router = inject(Router);
 
   private readonly url = toSignal(this.router.events.pipe(filter(e => e instanceof NavigationEnd), map(e => e.urlAfterRedirects)), { initialValue: this.router.url });
-  /** Al ver otra vista del mismo módulo (Canjes: montos), su opción apunta a ella: así sigue marcada en el menú. */
+  /** Al ver otra vista del mismo módulo (Canjes: participantes), su opción apunta a ella: así sigue marcada en el menú. */
   private linkOf(id: string) {
     const own = routeOf(moduleById(id)); const now = moduleForUrl(this.url());
     return now?.dentroDe === id && !routeOf(now).startsWith(own + '/') ? routeOf(now) : own;

@@ -19,6 +19,7 @@ import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
 import { AppError } from '../../core/http/app-error';
+import { FunnelComponent, FunnelStep } from '../../shared/ui/funnel.component';
 import { ALERTS, Alert, Breakdown, DailyData, DashboardData, METRICS, Metric, change, rate } from './dashboard.model';
 
 /** Día que el mes anterior no tuvo (29, 30 o 31): vacío en el gráfico, la tabla y la descarga, en vez de un 0 que no es cierto. */
@@ -27,7 +28,7 @@ const NO_DAY = '' as unknown as number;
 /** Resumen del mes: qué cambió, qué atender y por qué. Cada bloque pide sus datos: si uno falla, los demás siguen. Mes e indicador viven en la URL. */
 @Component({
   selector: 'app-dashboard',
-  imports: [NgTemplateOutlet, RouterLink, ButtonDirective, ChartComponent, FieldComponent, IconComponent, KpiComponent, PageHeaderComponent, SegmentedComponent, SelectComponent, SkeletonComponent, StateComponent],
+  imports: [ButtonDirective, ChartComponent, FieldComponent, FunnelComponent, IconComponent, KpiComponent, NgTemplateOutlet, PageHeaderComponent, RouterLink, SegmentedComponent, SelectComponent, SkeletonComponent, StateComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -70,20 +71,12 @@ const NO_DAY = '' as unknown as number;
       <div class="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <div class="flex min-w-0 flex-col gap-6">
           <section class="grid min-w-0 content-start gap-4 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="embudo" [attr.aria-busy]="detail.isLoading() || null">
-            <div><h2 id="embudo" class="text-title-sm font-semibold">{{ funnelTitle() }}</h2><p class="text-body-sm text-muted">Del registro al canje, en personas</p></div>
+            <div><h2 id="embudo" class="text-title-sm font-semibold">{{ funnelTitle() }}</h2><p class="text-body-sm text-muted">En personas. Registros acumulados; visitas y canjes, solo del mes</p></div>
             @if (detail.error(); as e) {
               <p class="text-body-sm text-muted">No se pudo cargar. Ref. {{ refOf(e) }}</p>
               <button zcButton variant="outline" size="sm" class="justify-self-start" (click)="detail.reload()">Reintentar</button>
             } @else if (funnel(); as steps) {
-              <ol class="m-0 grid list-none gap-4 p-0">
-                @for (s of steps; track s.label) {
-                  <li class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1.5 text-body-sm">
-                    <span><span class="font-medium">{{ s.label }}</span> @if (s.note) { <span class="ml-1.5 text-caption text-muted">{{ s.note }}</span> }</span>
-                    <strong class="num font-semibold">{{ fmt.number(s.value) }}</strong>
-                    <span class="col-span-2 h-3 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"><span class="block h-full rounded-full bg-(--chart-1)" [style.width.%]="s.width"></span></span>
-                  </li>
-                }
-              </ol>
+              <app-funnel [steps]="steps" />
             } @else { <zc-skeleton variant="block" class="h-[160px]" /> }
           </section>
           @defer (on viewport) {
@@ -203,14 +196,14 @@ export class DashboardPage {
 
   // Detalle del mes
   private readonly parts = computed(() => (this.detail.hasValue() ? this.detail.value() : null));
-  /** Barras desde cero y no un embudo dibujado: así el largo es la proporción real. */
-  readonly funnel = computed(() => {
+  readonly funnel = computed<FunnelStep[] | null>(() => {
     const e = this.parts()?.embudo; if (!e) return null;
-    const width = (n: number) => (e.registrados ? (n / e.registrados) * 100 : 0); const pct = (a: number, b: number) => this.fmt.percent(Math.round(rate(a, b)));
+    const pct = (a: number, b: number) => this.fmt.percent(Math.round(rate(a, b)));
     return [
-      { label: 'Registrados', value: e.registrados, width: width(e.registrados), note: '' },
-      { label: 'Visitaron', value: e.visitaron, width: width(e.visitaron), note: `${pct(e.visitaron, e.registrados)} de los registrados` },
-      { label: 'Canjearon', value: e.canjearon, width: width(e.canjearon), note: `${pct(e.canjearon, e.visitaron)} de quienes visitaron` },
+      { label: 'Dejaron su correo', value: e.registrados },
+      { label: 'Completaron el VIN', value: e.completos, note: `${pct(e.completos, e.registrados)} de los correos` },
+      { label: 'Visitaron un beneficio', value: e.visitaron, note: `${pct(e.visitaron, e.completos)} de los registros completos` },
+      { label: 'Canjearon un cupón', value: e.canjearon, note: `${pct(e.canjearon, e.visitaron)} de quienes visitaron` },
     ];
   });
   readonly funnelTitle = computed(() => { const e = this.parts()?.embudo; return e?.visitaron ? `El ${this.fmt.percent(Math.round(rate(e.canjearon, e.visitaron)))} de quienes visitaron canjeó un beneficio` : 'De la visita al canje'; });
