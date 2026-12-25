@@ -1,6 +1,7 @@
 import { moduleById } from '../core/access/modules';
 import { ALERTS } from '../features/dashboard/dashboard.model';
 import { monthBefore } from '../features/reportes/reporte-mensual.page';
+import { niceStep } from '../features/reportes/sheet-chart.component';
 import { addDays, readXlsx, toXlsx, todayIso } from '@zonacards/ui/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MODULES } from '../core/access/modules';
@@ -162,6 +163,16 @@ describe('datos', () => {
     expect(r.registrados).toBeGreaterThan(r.completos); expect(r.completos).toBeGreaterThanOrEqual(r.visitaron); expect(r.visitaron).toBeGreaterThanOrEqual(r.canjearon); expect(r.anterior.registrados).toBeLessThan(r.registrados);
     const e = (await call('GET', `/obtenerDetalleDashboard/${today.slice(0, 7)}`)).data.embudo; expect([e.registrados, e.completos]).toEqual([r.registrados, r.completos]);
     expect((await call('GET', `/reportes/mensual/${addDays(today, 1)}?comparar=${before}`)).status).toBe(400); expect((await call('GET', `/reportes/mensual/${today}?comparar=${today}`)).status).toBe(400);
+  });
+  it('las recomendaciones son por mes, se limpian y no pisan las de otra persona', async () => {
+    const today = new DemoDb('America/Lima', store).today; const mes = today.slice(0, 7); const send = (x: object) => call('POST', '/reportes/mensual/recomendaciones', { mes, ...x }); const read = async (corte: string) => (await call('GET', `/reportes/mensual/${corte}?comparar=2020-01-01`)).data;
+    const r = await read(today); expect(r.recomendaciones.mes).toBe(mes); expect(r.recomendacionesPrevias.mes < mes).toBe(true); expect((await read(`${mes}-01`)).recomendaciones).toEqual(r.recomendaciones);
+    const saved = (await send({ texto: '<p onclick="x()">Hola</p><script>x()</script>', version: 1 })).data.recomendaciones; expect(saved.texto).toContain('Hola'); expect(saved.texto).not.toMatch(/onclick|script/); expect(saved.version).toBe(2);
+    expect((await send({ texto: '<p>Otra</p>', version: 1 })).status).toBe(409); expect((await send({ texto: `<p>${'a'.repeat(5001)}</p>`, version: 2 })).status).toBe(422); expect((await send({ mes: '2099-01', texto: 'a' })).status).toBe(400);
+    expect((await send({ texto: '<p><br></p>', version: 2 })).data.recomendaciones).toBeNull(); expect((await read(today)).recomendaciones).toBeNull(); expect((await send({ texto: '<p>De nuevo</p>', version: 0 })).status).toBe(200);
+  });
+  it('los gráficos del PDF eligen una escala redonda que cubre el máximo', () => {
+    expect([0, 3, 482, 406, 72, 1000, 9100].map(niceStep)).toEqual([1, 1, 125, 125, 20, 250, 2500]);
   });
   it('sin elegir fecha, el reporte se compara con el mismo día del mes anterior', () => {
     expect(['2026-12-24', '2026-03-31', '2026-01-15', '2028-03-30'].map(monthBefore)).toEqual(['2026-11-24', '2026-02-28', '2025-12-15', '2028-02-29']);

@@ -20,6 +20,8 @@ export interface ProgramConfig {
   id: string;
   nombre: string;
   cliente: string;
+  /** Quién emite los reportes para el cliente: sale en el pie del PDF. Sin emisor, el pie lleva el nombre del programa. */
+  emisor?: string;
   /** monocromo: se pinta con el color de texto del tema (claro u oscuro). srcOscuro: versión para tema oscuro si no es monocromo. */
   logo: { src: string; ancho: number; alto: number; monocromo: boolean; srcOscuro?: string };
   favicon: string;
@@ -57,6 +59,7 @@ export function programConfigErrors(c: unknown): string[] {
   need(str(c['id']) && /^[a-z0-9-]+$/.test(c['id']), 'id', 'minúsculas, números y guiones');
   need(str(c['nombre']), 'nombre', 'texto obligatorio');
   need(str(c['cliente']), 'cliente', 'texto obligatorio');
+  need(c['emisor'] === undefined || str(c['emisor']), 'emisor', 'texto, o no incluirlo');
   const logo = obj(c['logo']) ? c['logo'] : {};
   need(assetOk(logo['src']), 'logo.src', 'ruta relativa a public/');
   need(pos(logo['ancho']) && pos(logo['alto']), 'logo.ancho / logo.alto', 'números mayores a cero');

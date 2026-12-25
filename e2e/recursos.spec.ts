@@ -1014,3 +1014,21 @@ test('evento: hora de fin y fechas de publicación e historial', async ({ page }
   await login(page, 'Administrador', '/beneficios/eventos/2/detalle'); await expect(page.getByRole('main')).toContainText('Programado'); await expect(page.getByText('Todavía no se publica')).toBeVisible(); await expect(page.getByRole('main')).toContainText('Pasa al historial'); await expectAccessible(page);
   await page.goto('/beneficios/eventos/2'); const main = page.getByRole('main'); for (const label of ['Empieza', 'Termina', 'Se publica', 'Pasa al historial']) await expect(main).toContainText(label); await expectAccessible(page);
 });
+test('recomendaciones del reporte mensual: se escriben ahí mismo, avisan antes de perderse y Consulta solo las lee', async ({ page }) => {
+  await login(page, 'Marketing', '/reportes/mensual'); const box = page.getByRole('region', { name: 'Recomendaciones' }); const editor = box.getByRole('textbox'); await expect(box).toContainText('Recordar el registro pendiente');
+  await box.getByRole('button', { name: 'Editar recomendaciones' }).click(); await expect(editor).toBeFocused(); await expectAccessible(page);
+  await editor.fill('Texto a medias'); await box.getByRole('button', { name: 'Cancelar' }).click(); await page.getByRole('button', { name: 'Seguir editando' }).click(); await expect(editor).toContainText('Texto a medias');
+  await editor.fill(''); await box.getByRole('button', { name: 'Guardar recomendaciones' }).click(); await expect(box).toContainText('Aún no hay texto para este mes');
+  await box.getByRole('button', { name: 'Escribir recomendaciones' }).click(); await box.getByRole('button', { name: /^Empezar con las de/ }).click(); await expect(editor).toContainText('Recordar el registro pendiente');
+  await editor.fill('Plan nuevo del mes'); await box.getByRole('button', { name: 'Guardar recomendaciones' }).click(); await expect(box.getByRole('button', { name: 'Editar recomendaciones' })).toBeFocused(); await page.reload(); await expect(box).toContainText('Plan nuevo del mes');
+});
+test('recomendaciones: Consulta las lee sin poder editarlas', async ({ page }) => {
+  await login(page, 'Consulta', '/reportes/mensual'); const box = page.getByRole('region', { name: 'Recomendaciones' }); await expect(box).toContainText('Recordar el registro pendiente'); await expect(box.getByRole('button')).toHaveCount(0);
+});
+test('el PDF del reporte es un documento aparte que solo existe al imprimir', async ({ page }) => {
+  await login(page, 'Marketing', '/reportes/mensual'); const sheet = page.locator('app-report-sheet'); await expect(page.getByRole('region', { name: 'Recomendaciones' })).toBeVisible(); await expect(sheet).toHaveCount(0);
+  await page.getByRole('button', { name: 'Editar recomendaciones' }).click(); await page.getByRole('region', { name: 'Recomendaciones' }).getByRole('textbox').fill('Sin guardar');
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); await page.emulateMedia({ media: 'print' }); await expect(sheet).toBeVisible(); await expect(sheet).toContainText('Recordar el registro pendiente'); await expect(sheet).not.toContainText('Sin guardar');
+  await expect(page.locator('h1:visible')).toHaveCount(1); await expect(sheet.locator('svg polyline')).toHaveCount(4); await expect(page.getByRole('button', { name: 'Guardar recomendaciones' })).toBeHidden(); expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--pie'))).toContain('Generado por Promotick para Toyota · Corte al');
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint'))); await page.emulateMedia({ media: 'screen' }); await expect(sheet).toHaveCount(0); await expect(page.getByRole('region', { name: 'Recomendaciones' }).getByRole('textbox')).toContainText('Sin guardar');
+});

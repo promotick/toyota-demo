@@ -9,7 +9,9 @@ import { fileFit } from '../shared/resource/image-fit';
 import { imageKind } from '../shared/resource/image-kind';
 import { nameMatcher } from '../shared/resource/image-match';
 import { ColumnDef, DependentDef, FieldDef, FilterDef, ImageAssignment, ImageMatch, ImportChange, ImportColumn, ImportRowError, RelatedGroup, RelatedItem, ResourceDef, TotalDef } from '../shared/resource/resource.model';
-import { Photo, htmlText, toSteps } from '../shared/resource/rich-text';
+import { sanitizeRichText } from '@zonacards/ui/rich-text';
+import { MAX_RECOMMENDATIONS } from '../features/reportes/reporte-mensual.model';
+import { Photo, htmlLength, htmlText, toSteps } from '../shared/resource/rich-text';
 import { applyProgram, formFields, isEmpty, isFile, parseRange, relatedFilters } from '../shared/resource/resource.util';
 import { MAX_IMAGES, isImageName } from '../shared/resource/zip-images';
 import { idColumn } from '../shared/resource/import-columns';
@@ -54,6 +56,7 @@ export function requiredAction(method: string, tail: string, hasId: boolean): Ac
   if (method === 'GET' && /^descargar-/.test(tail)) return 'exportar';
   if (method === 'POST' && tail === 'subir-excel') return 'importar';
   if (method === 'POST' && (tail === 'actualizar-estado' || tail === 'actualizar-estados' || tail === 'impacto-estado' || ['cargar-imagenes', 'asignar-imagenes', 'revisar-comprimido', 'cargar-comprimido', 'contar-invitados', 'leer-invitados'].includes(tail))) return 'editar';
+  if (method === 'POST' && tail === 'recomendaciones') return 'editar';
   if (method === 'POST' && (tail === 'anular' || tail === 'anular-lote')) return 'anular';
   if (method === 'POST' && /^\d+\/sortear$/.test(tail)) return 'editar';
   if ((method === 'GET' && /^\d+\/invitacion$/.test(tail)) || (method === 'POST' && /^\d+\/invitar$/.test(tail))) return 'editar';
@@ -149,6 +152,17 @@ export class DemoServer {
   }
 
   // ---- Recursos ----
+  private recommend(b: Record<string, unknown>, user: Rec) {
+    const mes = String(b['mes'] ?? ''); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || mes > this.db.today.slice(0, 7) || mes < this.db.launch().slice(0, 7)) return fail(400, 'El mes no es válido.');
+    // El editor ya limpia lo que se pega, pero el servidor no confía en eso.
+    const clean = sanitizeRichText(String(b['texto'] ?? '')); const texto = htmlText(clean) ? clean : '';
+    if (htmlLength(texto) > MAX_RECOMMENDATIONS) return fail(422, `Usa como máximo ${MAX_RECOMMENDATIONS} caracteres.`);
+    const rows = this.db.tables.recomendaciones; const prev = rows.find(r => r['mes'] === mes); const seen = prev?.['texto'] ? Number(prev['version']) : 0;
+    if (Number(b['version'] ?? 0) !== seen) return fail(409, `${prev?.['actualizadoPor']} cambió las recomendaciones mientras escribías. Copia tu texto y vuelve a abrir el reporte.`);
+    const next = { mes, texto, version: Number(prev?.['version'] ?? 0) + 1, actualizadoEn: this.db.now(), actualizadoPor: user['nombre'] };
+    if (prev) Object.assign(prev, next); else rows.push({ id: this.db.nextId('recomendaciones'), ...next });
+    this.db.save(); return json({ recomendaciones: this.db.recommendations(mes).recomendaciones });
+  }
   private monthly(req: Request, corte: string, url: URL) {
     const comparar = url.searchParams.get('comparar') ?? '';
     if (req.method !== 'GET' || !isIsoDate(corte)) return fail(404, 'La dirección no existe.');
@@ -166,7 +180,7 @@ export class DemoServer {
     // Las imágenes de un registro recién creado y los invitados de un evento nuevo van con el permiso de crear.
     if (!can.includes(action) && !(['cargar-imagenes', 'contar-invitados', 'leer-invitados'].includes(tail) && can.includes('crear'))) return fail(403, 'Tu rol no permite esta acción.');
 
-    if (mod.id === 'reporte-mensual') return this.monthly(req, tail, url);
+    if (mod.id === 'reporte-mensual') return tail === 'recomendaciones' ? this.recommend(body, user) : this.monthly(req, tail, url);
     const def = this.defs.get(mod.id);
     if (!def) return fail(404, 'La dirección no existe.');
     const table = this.db.tableOf(mod.id);

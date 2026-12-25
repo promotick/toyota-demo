@@ -2,6 +2,7 @@
   "id": "toyota",
   "nombre": "Toyota Beneficios",
   "cliente": "Toyota",
+  "emisor": "Promotick",
   "logo": { "src": "brand/toyota/logo.svg", "ancho": 608.52, "alto": 110.67, "monocromo": true },
   "favicon": "brand/toyota/favicon.svg",
   "marca": null,

@@ -72,20 +72,32 @@ div:has(> [zcOverlayFooter] > :nth-child(3)) { flex-wrap: wrap; }
 .pb-5:has(> [zcOverlayFooter]) { padding-bottom: 1.5rem; }
 @media (width < 48rem) { .pb-5:has(> [zcOverlayFooter]) { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); } }
 
-/* Reporte en PDF: solo el contenido, con sus colores, sin cortar un bloque entre dos hojas. */
-@page { size: A4; margin: 14mm; }
+/* Al imprimir: solo el contenido, con sus colores, sin cortar un bloque entre dos hojas. El pie lo pone cada pantalla en --pie; sin él, no sale. */
+@page {
+  size: A4; margin: 14mm 14mm 18mm;
+  @bottom-left { content: var(--pie, ""); font: 8pt "Figtree Variable", sans-serif; color: #595959; }
+  @bottom-right { content: counter(page) " de " counter(pages); font: 8pt "Figtree Variable", sans-serif; color: #595959; }
+}
 @media print {
   html, body, app-shell { background: #fff !important; }
   html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   app-shell > header, app-shell zc-sidebar, app-shell > a, zc-toaster { display: none !important; }
   app-shell > div { display: block !important; }
   #contenido { max-width: none; padding: 0; }
-  .hoja { break-inside: avoid; }
-  zc-chart button, zc-chart :has(> button) { display: none !important; }
+  .hoja, .app-prose li { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
 }
-/* Mientras se prepara, los gráficos toman el ancho útil de la hoja (A4 menos márgenes). */
-html.imprimiendo #contenido { width: 688px; max-width: 688px; padding-inline: 0; }
-html.imprimiendo .columnas { gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-html.imprimiendo .indicadores { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-html.imprimiendo .indicadores > * { grid-column: span 2; }
-html.imprimiendo .indicadores > :nth-child(-n + 2) { grid-column: span 3; }
+/* Documento A4: los mismos tokens de texto, con la escala de una hoja y no la de una pantalla. */
+.documento {
+  --fs-caption: 10.5px; --lh-caption: 1.4; --fs-body-sm: 12px; --lh-body-sm: 1.45; --fs-title-sm: 14px; --lh-title-sm: 1.3; --fs-title: 20px; --lh-title: 1.25; --fs-display-sm: 22px; --lh-display-sm: 1.15;
+}
+.documento app-funnel ol { gap: 9px; }
+.documento app-interest > p { margin-bottom: 8px; }
+.documento app-interest ul { gap: 7px; }
+.documento app-interest li { row-gap: 3px; }
+.documento app-interest li > [aria-hidden] { gap: 2px; }
+.documento app-interest li > [aria-hidden] > span { height: 5px; }
+.documento .en-fila ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 24px; }
+.documento .en-fila li { grid-template-columns: minmax(0, 1fr); }
+.documento .en-fila li > * { grid-column: 1; text-align: left; }
+.documento app-funnel li > [aria-hidden] { height: 8px; }

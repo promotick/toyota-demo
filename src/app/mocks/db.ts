@@ -9,7 +9,7 @@ import { ActivitySummary } from '../shared/resource/resource.model';
 import { missingFields } from '../shared/resource/resource.util';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables, SeedBrand } from './seed';
 
-const KEY = 'demo-db-v35';
+const KEY = 'demo-db-v36';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 /** Distritos del Perú con su provincia y su departamento, por código INEI. */
 const DISTRITOS = (() => {
@@ -344,6 +344,10 @@ export class DemoDb {
     const p = this.real.participantes.filter(x => (x['fechaRegistro'] as string) <= until);
     return { registrados: p.length + this.real.registros.filter(x => (x['fechaRegistro'] as string) <= until).length, completos: p.filter(x => x['vin']).length };
   }
+  recommendations(mes: string) {
+    const out = (r?: Rec) => (r ? { mes: String(r['mes']), texto: String(r['texto']), version: Number(r['version']), actualizadoEn: String(r['actualizadoEn']), actualizadoPor: String(r['actualizadoPor']) } : null); const l = this.tables.recomendaciones.filter(r => r['texto']);
+    return { recomendaciones: out(l.find(r => r['mes'] === mes)), recomendacionesPrevias: out(l.filter(r => String(r['mes']) < mes).sort((a, b) => String(b['mes']).localeCompare(String(a['mes'])))[0]) };
+  }
   /** Primer registro del programa. */
   launch() { return [...this.real.participantes, ...this.real.registros].map(x => x['fechaRegistro'] as string).sort()[0] ?? this.today; }
   /** Todo desde el inicio del programa hasta la fecha de corte, comparado con otro corte. */
@@ -361,7 +365,7 @@ export class DemoDb {
     for (let m = `${desde.slice(0, 7)}-01`; m <= corte; m = addMonths(m, 1)) { const mes = m.slice(0, 7); const n = count(registros, mes); acumulado += n; meses.push({ mes, registros: n, visitas: count(vistas, mes), canjes: count(usos, mes), acumulado }); }
     const top = new Map<number, number>(); for (const x of c) top.set(x.b, (top.get(x.b) ?? 0) + 1);
     return {
-      desde, ...cut(corte), anterior: cut(comparar), meses, categorias: group(x => this.promo(x.b).categoria ?? 'Sin categoría'), marcas: group(x => this.promo(x.b).marca ?? 'Sin marca'),
+      desde, ...cut(corte), anterior: cut(comparar), meses, ...this.recommendations(corte.slice(0, 7)), categorias: group(x => this.promo(x.b).categoria ?? 'Sin categoría'), marcas: group(x => this.promo(x.b).marca ?? 'Sin marca'),
       segmentos: group(x => this.name('catalogos', this.find('participantes', x.p)?.['catalogoId']) ?? 'Sin segmento'),
       beneficios: [...top].map(([id, canjes]) => ({ id, titulo: this.promo(id).promocion as string, marca: this.promo(id).marca as string, canjes })).sort((a, b) => b.canjes - a.canjes || a.titulo.localeCompare(b.titulo, 'es')).slice(0, 10),
     };

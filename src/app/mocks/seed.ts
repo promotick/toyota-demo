@@ -6,7 +6,7 @@ import { DEMO_INVITED, DEMO_USERS } from './demo-users';
 export type Rec = Record<string, unknown> & { id: number };
 export interface Tables {
   catalogos: Rec[]; categorias: Rec[]; marcas: Rec[]; locales: Rec[]; eventos: Rec[]; vin: Rec[]; banners: Rec[]; 'banners-bloque': Rec[]; preguntas: Rec[]; programa: Rec[]; beneficios: Rec[]; inscripciones: Rec[];
-  reutilizables: Rec[]; precarga: Rec[]; lotes: Rec[]; participantes: Rec[]; registros: Rec[]; usuarios: Rec[]; roles: Rec[]; menus: Rec[];
+  reutilizables: Rec[]; precarga: Rec[]; lotes: Rec[]; participantes: Rec[]; registros: Rec[]; usuarios: Rec[]; roles: Rec[]; menus: Rec[]; /** Texto del reporte mensual, uno por mes. */ recomendaciones: Rec[];
 }
 export interface Visit { p: number; b: number; fecha: string; hora: string; dispositivo: string }
 export interface Redemption extends Visit { cupon: string }
@@ -86,6 +86,7 @@ const NAMES = ['Ariel', 'Noa', 'Cruz', 'Sol', 'Alexis', 'Yael', 'Robin', 'Dani',
 const SURNAMES = ['Aguilar', 'Benites', 'Campos', 'Duarte', 'Espino', 'Farfán', 'Garrido', 'Huerta', 'Ibarra', 'Jara', 'Luna', 'Mejía', 'Navarro', 'Olaya', 'Palacios', 'Quiroz', 'Rosales', 'Sotelo', 'Tapia', 'Urrutia'];
 /** Cuentas de prueba, por participante: ningún buzón es real. */
 const TEST_EMAILS: Record<number, string> = { 12: 'prueba1@promotick.com', 118: 'prueba2@promotick.com', 205: 'prueba3@plazapoints.com' };
+const RECOMENDACIONES = '<p>La base crece, pero muchas personas no pasan del registro. Lo que más ayuda es <strong>comunicar de forma constante</strong> con los canales que la marca ya tiene.</p><h3>1. Recordar el registro pendiente</h3><ul><li>Escribir a quienes dejaron su correo y no completaron el VIN, con la indicación de dónde encontrarlo.</li><li>Repetir el mensaje a quienes no lo abran, con otro asunto.</li></ul><h3>2. Dar a conocer los beneficios</h3><ul><li>Enviar un correo al mes con las novedades y las marcas más visitadas.</li><li>Publicar en redes descuentos concretos.</li></ul><h3>3. Reactivar a quienes dejaron de entrar</h3><ul><li>Enviar una campaña cada tres meses con beneficios nuevos.</li></ul>';
 const DEVICES = ['Android', 'Android', 'iOS', 'Web', 'Web'];
 
 const all = (ids: readonly string[], actions?: readonly Action[]): Permissions =>
@@ -212,7 +213,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   usuarios.push({ id: 4, nombre: 'Jael Montes', correo: 'jael.montes@example.com', rolId: 2, estado: false, ultimoIngreso: `${addDays(today, -96)}T16:42` });
   usuarios.push({ id: 5, ...DEMO_INVITED, rolId: 3, estado: true, ultimoIngreso: null, invitadoEn: `${addDays(today, -2)}T11:20`, invitadoPor: DEMO_USERS[0].nombre });
   const menus: Rec[] = MODULES.map((m, i) => ({ id: i + 1, modulo: m.id, nombre: m.nombre, grupo: m.grupo, orden: (i + 1) * 10, url: m.path, estado: true }));
-  return { catalogos, categorias, marcas, locales, eventos, vin, banners, 'banners-bloque': bloques, preguntas, programa, beneficios, inscripciones, reutilizables, precarga, lotes, participantes, registros, usuarios, roles, menus };
+  return { catalogos, categorias, marcas, locales, eventos, vin, banners, 'banners-bloque': bloques, preguntas, programa, beneficios, inscripciones, reutilizables, precarga, lotes, participantes, registros, usuarios, roles, menus, recomendaciones: [addMonths(`${today.slice(0, 7)}-01`, -1), today].map((d, i) => ({ id: i + 1, mes: d.slice(0, 7), texto: RECOMENDACIONES, version: 1, actualizadoEn: `${i ? today : addDays(`${today.slice(0, 7)}-01`, -1)}T09:20`, actualizadoPor: DEMO_USERS[1].nombre })) };
 }
 
 /** Participantes que dejaron de ingresar hace más de dos meses. */

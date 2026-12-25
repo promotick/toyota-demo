@@ -65,7 +65,7 @@ export const MODULES: readonly AppModule[] = [
   { id: 'reporte-comunicar', path: '/participantes/comunicar', grupo: G.par, nombre: 'Listas para comunicar', icon: 's:plain', acciones: REPORT },
   { id: 'vin', path: '/administracion/vin', grupo: G.par, nombre: 'VIN', alta: 'Nuevo VIN', icon: 's:qr-code', activeIcon: 's:qr-code-bold', acciones: ALL },
 
-  { id: 'reporte-mensual', path: '/reportes/mensual', grupo: G.rep, nombre: 'Reporte mensual', icon: 's:document', acciones: REPORT },
+  { id: 'reporte-mensual', path: '/reportes/mensual', grupo: G.rep, nombre: 'Reporte mensual', icon: 's:document', acciones: ['ver', 'editar', 'exportar'] },
   { id: 'reporte-canjes', path: '/reportes/canjes', grupo: G.rep, nombre: 'Canjes', icon: 's:ticket-sale', acciones: REPORT },
   { id: 'reporte-reutilizables', path: '/reportes/cupones-reutilizables', grupo: G.rep, nombre: 'Reutilizables generados', icon: 's:refresh', acciones: REPORT },
   { id: 'reporte-visitados', path: '/reportes/beneficios-visitados', grupo: G.rep, nombre: 'Beneficios visitados', icon: 's:eye', acciones: REPORT },

@@ -23,7 +23,7 @@ export const DOMAIN_ROUTES: Routes = [
     loadComponent: () => import('./configuracion/program-settings.page').then(m => m.ProgramSettingsPage),
   },
   {
-    path: 'reportes/mensual', title: 'Reporte mensual', canMatch: [moduleEnabled('reporte-mensual')],
+    path: 'reportes/mensual', title: 'Reporte mensual', canMatch: [moduleEnabled('reporte-mensual')], canDeactivate: [unsavedChangesGuard],
     loadComponent: () => import('./reportes/reporte-mensual.page').then(m => m.MonthlyReportPage),
   },
   ...[BANNERS, BANNERS_BLOQUE, PREGUNTAS, CATALOGOS, BENEFICIOS, REUTILIZABLES, PRECARGA, CUPONES_UNICOS, CATEGORIAS, MARCAS, LOCALES, EVENTOS, INSCRIPCIONES, INVITADOS, VIN, PARTICIPANTES, ...Object.values(REPORTES), USUARIOS, ROLES, MENUS].flatMap(resourceRoutes),

@@ -1,5 +1,5 @@
 import { httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
+import { ApplicationRef, ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonDirective } from '@zonacards/ui/button';
@@ -13,15 +13,17 @@ import { PageHeaderComponent } from '@zonacards/ui/page-header';
 import { SegmentedComponent } from '@zonacards/ui/segmented';
 import { SkeletonComponent } from '@zonacards/ui/skeleton';
 import { StateComponent } from '@zonacards/ui/state';
+import type { HasUnsavedChanges } from '@zonacards/ui/unsaved';
 import { moduleById } from '../../core/access/modules';
 import { SessionService } from '../../core/auth/session.service';
 import { PROGRAM } from '../../core/config/program-config';
 import { FormatService } from '../../core/format/format.service';
 import { AppError } from '../../core/http/app-error';
 import { FunnelComponent, FunnelStep } from '../../shared/ui/funnel.component';
-import { LogoComponent } from '../../shared/ui/logo.component';
 import { change, rate } from '../dashboard/dashboard.model';
 import { InterestComponent } from './interest.component';
+import { RecommendationsComponent } from './recommendations.component';
+import { ReportSheetComponent, SheetView } from './report-sheet.component';
 import { CutMetric, MonthlyReport } from './reporte-mensual.model';
 
 const MODULE = 'reporte-mensual';
@@ -39,16 +41,16 @@ export const monthBefore = (iso: string) => { const [y, m, d] = iso.split('-').m
 /** El reporte que se envía al cliente: todo lo acumulado hasta una fecha, comparado con otro corte. Las dos fechas viven en la URL. */
 @Component({
   selector: 'app-monthly-report-page',
-  imports: [ButtonDirective, ChartComponent, DateFieldComponent, FieldComponent, FunnelComponent, IconComponent, InterestComponent, KpiComponent, LogoComponent, PageHeaderComponent, SegmentedComponent, SkeletonComponent, StateComponent],
+  imports: [ButtonDirective, ChartComponent, DateFieldComponent, FieldComponent, FunnelComponent, IconComponent, InterestComponent, KpiComponent, PageHeaderComponent, RecommendationsComponent, ReportSheetComponent, SegmentedComponent, SkeletonComponent, StateComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <div class="hidden print:block"><app-logo class="h-6" /></div>
+    @if (sheet(); as v) { <app-report-sheet [report]="report()!" [view]="v" /> }
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-6" [class.print:hidden]="sheet()">
       <zc-page-header title="Reporte mensual" [subtitle]="period()">
-        @if (canExport) { <button zcButton variant="outline" class="print:hidden" [disabled]="!report()" (click)="print()"><zc-icon name="s:download-minimalistic" [size]="16" />Guardar en PDF</button> }
+        @if (canExport) { <button zcButton variant="outline" [disabled]="!report()" (click)="print()"><zc-icon name="s:download-minimalistic" [size]="16" />Guardar en PDF</button> }
       </zc-page-header>
 
-      <div class="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[repeat(2,minmax(0,240px))] print:hidden">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[repeat(2,minmax(0,240px))]">
         <zc-field label="Fecha de corte" [error]="cutError()"><zc-date-field [max]="today" [timeZone]="zone" [value]="cutDraft()" (valueChange)="setCut($any($event))" /></zc-field>
         <zc-field label="Comparar con" [error]="beforeError()"><zc-date-field [max]="today" [timeZone]="zone" [value]="beforeDraft()" (valueChange)="setBefore($any($event))" /></zc-field>
       </div>
@@ -58,52 +60,43 @@ export const monthBefore = (iso: string) => { const [y, m, d] = iso.split('-').m
           <button zcButton variant="outline" (click)="data.reload()"><zc-icon name="s:refresh" [size]="16" />Reintentar</button>
         </zc-state>
       } @else if (report(); as r) {
-        <section class="indicadores hoja grid grid-cols-2 gap-4 sm:grid-cols-6 xl:grid-cols-5" aria-label="Indicadores acumulados" [attr.aria-busy]="data.isLoading() || null">
+        <section class="grid grid-cols-2 gap-4 sm:grid-cols-6 xl:grid-cols-5" aria-label="Indicadores acumulados" [attr.aria-busy]="data.isLoading() || null">
           @for (k of kpis(); track k.id) { <zc-kpi class="first:max-sm:col-span-2 sm:max-xl:col-span-2 sm:max-xl:nth-[-n+2]:col-span-3 [&_.text-caption]:flex-wrap [&_.text-caption]:whitespace-nowrap" [label]="k.label" [value]="k.value" [delta]="k.delta" [deltaLabel]="k.before" [icon]="k.icon" /> }
         </section>
 
-        <section class="hoja min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="recorrido">
+        <section class="min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="recorrido">
           <h2 id="recorrido" class="text-title-sm font-semibold">{{ funnelTitle() }}</h2>
           <p class="mb-4 text-body-sm text-muted">Del correo al canje, en personas. Entre paréntesis, el porcentaje al {{ fmt.date(r.anterior.fecha) }}</p>
           <app-funnel [steps]="funnel()" />
         </section>
 
         @defer (on immediate) {
-          <div class="columnas grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
-            <zc-chart class="hoja" kind="line" [title]="activityTitle()" [subtitle]="'Actividad por mes' + partial()" [data]="activity()" categoryLabel="Mes" [format]="format" />
-            <zc-chart class="hoja" kind="line" [title]="'La base llegó a ' + fmt.number(r.registrados) + ' correos'" [subtitle]="'Registros acumulados al cierre de cada mes' + partial()" [data]="base()" categoryLabel="Mes" [format]="format" />
+          <div class="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
+            <zc-chart kind="line" [title]="activityTitle()" [subtitle]="'Actividad por mes' + partial()" [data]="activity()" categoryLabel="Mes" [format]="format" />
+            <zc-chart kind="line" [title]="'La base llegó a ' + fmt.number(r.registrados) + ' correos'" [subtitle]="'Registros acumulados al cierre de cada mes' + partial()" [data]="base()" categoryLabel="Mes" [format]="format" />
           </div>
         } @placeholder { <zc-skeleton variant="block" class="h-[360px]" /> }
 
-        <!-- En pantalla, cada gráfico ya tiene su vista Datos. En el PDF no se puede cambiar de vista. -->
-        <section class="hoja hidden print:block" aria-label="Detalle por mes">
-          <h2 class="mb-3 text-title-sm font-semibold">Detalle por mes</h2>
-          <table class="num w-full text-caption">
-            <thead><tr class="border-b border-border text-left"><th class="py-1.5 font-semibold">Mes</th><th class="text-right font-semibold">Registros</th><th class="text-right font-semibold">Base acumulada</th><th class="text-right font-semibold">Visitas</th><th class="text-right font-semibold">Canjes</th></tr></thead>
-            <tbody>@for (m of r.meses; track m.mes) { <tr class="border-b border-border"><td class="py-1.5">{{ fmt.month(m.mes) }}</td><td class="text-right">{{ fmt.number(m.registros) }}</td><td class="text-right">{{ fmt.number(m.acumulado) }}</td><td class="text-right">{{ fmt.number(m.visitas) }}</td><td class="text-right">{{ fmt.number(m.canjes) }}</td></tr> }</tbody>
-          </table>
-        </section>
-
-        <div class="columnas grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2">
+        <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2">
           <div class="grid min-w-0 gap-6">
-            <section class="hoja min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="categorias">
+            <section class="min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="categorias">
               <h2 id="categorias" class="text-title-sm font-semibold">{{ categoryTitle() }}</h2><p class="mb-3 text-body-sm text-muted">Visitas y canjes por categoría</p>
               <app-interest [items]="r.categorias" />
             </section>
-            <section class="hoja min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="segmentos">
+            <section class="min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="segmentos">
               <h2 id="segmentos" class="text-title-sm font-semibold">Por segmento</h2><p class="mb-3 text-body-sm text-muted">Visitas y canjes según el segmento del participante</p>
               <app-interest [items]="r.segmentos" />
             </section>
           </div>
           <div class="grid min-w-0 gap-6">
-            <section class="hoja min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="marcas">
+            <section class="min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="marcas">
               <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
-                <div><h2 id="marcas" class="text-title-sm font-semibold">{{ order() === 'canjes' ? 'Las marcas más canjeadas' : 'Las marcas más visitadas' }}</h2><p class="text-body-sm text-muted">{{ brandNote() }}</p></div>
-                <zc-segmented class="print:hidden" label="Ordenar marcas por" size="sm" [options]="orders" [(value)]="order" />
+                <div><h2 id="marcas" class="text-title-sm font-semibold">{{ brandTitle() }}</h2><p class="text-body-sm text-muted">{{ brandNote() }}</p></div>
+                <zc-segmented label="Ordenar marcas por" size="sm" [options]="orders" [(value)]="order" />
               </div>
               <app-interest [items]="brands()" />
             </section>
-            <section class="hoja min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="canjeados">
+            <section class="min-w-0 rounded-lg border border-border bg-surface p-4 md:p-6" aria-labelledby="canjeados">
               <h2 id="canjeados" class="text-title-sm font-semibold">Los beneficios más canjeados</h2><p class="mb-3 text-body-sm text-muted">Cupones canjeados desde el inicio del programa</p>
               <ol class="m-0 grid list-none gap-1 p-0">
                 @for (b of r.beneficios; track b.id) {
@@ -116,10 +109,14 @@ export const monthBefore = (iso: string) => { const [y, m, d] = iso.split('-').m
             </section>
           </div>
         </div>
+
+        <app-recommendations [month]="r.fecha.slice(0, 7)" [saved]="r.recomendaciones" [previous]="r.recomendacionesPrevias" (savedChange)="data.set({ ...r, recomendaciones: $event })" />
       } @else { <div class="grid gap-6" aria-busy="true"><zc-skeleton variant="block" class="h-[128px]" /><zc-skeleton variant="block" class="h-[260px]" /><zc-skeleton variant="block" class="h-[360px]" /></div> }
     </div>`,
 })
-export class MonthlyReportPage {
+export class MonthlyReportPage implements HasUnsavedChanges {
+  private readonly notes = viewChild(RecommendationsComponent);
+  hasUnsavedChanges() { return this.notes()?.dirty() ?? false; }
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
@@ -138,8 +135,8 @@ export class MonthlyReportPage {
   readonly beforeDraft = linkedSignal(() => this.before());
   readonly cutError = computed(() => { const v = this.cutDraft(); return !isIsoDate(v) ? 'Escribe una fecha válida.' : v > this.today ? 'No puede ser una fecha futura.' : ''; });
   readonly beforeError = computed(() => { const v = this.beforeDraft(); return !isIsoDate(v) ? 'Escribe una fecha válida.' : v >= this.cut() ? 'Debe ser anterior a la fecha de corte.' : ''; });
-  setCut(v: string | null) { this.cutDraft.set(v ?? ''); if (!this.cutError()) this.go({ corte: v! }); }
-  setBefore(v: string | null) { this.beforeDraft.set(v ?? ''); if (!this.beforeError()) this.go({ comparar: v! }); }
+  setCut(v: string | null) { this.cutDraft.set(v ?? ''); if (!this.cutError()) void this.go({ corte: v! }); }
+  setBefore(v: string | null) { this.beforeDraft.set(v ?? ''); if (!this.beforeError()) void this.go({ comparar: v! }); }
 
   readonly data = httpResource<MonthlyReport>(() => ({ url: `${this.program.api.base}${moduleById(MODULE).path}/${this.cut()}`, params: { comparar: this.before() } }));
   /** Mientras llega otro corte se conserva el anterior. */
@@ -178,9 +175,16 @@ export class MonthlyReportPage {
   readonly orders = [{ value: 'visitas' as const, label: 'Visitas' }, { value: 'canjes' as const, label: 'Canjes' }];
   readonly order = signal<'visitas' | 'canjes' | null>('visitas');
   readonly brands = computed(() => { const k = this.order() ?? 'visitas'; return [...(this.report()?.marcas ?? [])].sort((a, b) => b[k] - a[k]).slice(0, TOP); });
+  readonly brandTitle = computed(() => (this.order() === 'canjes' ? 'Las marcas más canjeadas' : 'Las marcas más visitadas'));
   readonly brandNote = computed(() => { const n = this.report()?.marcas.length ?? 0; return n > TOP ? `Las primeras ${TOP} de ${n} marcas` : 'Visitas y canjes de cada marca'; });
 
-  // El PDF lo hace el navegador: texto seleccionable y sin otra librería. Siempre en claro, aunque el panel esté en oscuro.
+  // El PDF lo hace el navegador: texto seleccionable y sin otra librería. Es otro documento, siempre en claro, que solo existe mientras se imprime.
+  private readonly printing = signal(false);
+  readonly sheet = computed<SheetView | null>(() => (this.printing() && this.report() ? {
+    period: this.period(), kpis: this.kpis(), funnel: this.funnel(), funnelTitle: this.funnelTitle(), activity: this.activity(), activityTitle: this.activityTitle(), base: this.base(), partial: this.partial(),
+    categoryTitle: this.categoryTitle(), brands: this.brands(), brandTitle: this.brandTitle(), brandNote: this.brandNote(),
+  } : null));
+  private readonly app = inject(ApplicationRef);
   private restore: (() => void) | null = null;
   constructor() {
     const win = this.doc.defaultView!; const on = () => this.prepare(); const off = () => { this.restore?.(); this.restore = null; };
@@ -188,18 +192,20 @@ export class MonthlyReportPage {
     inject(DestroyRef).onDestroy(() => { win.removeEventListener('beforeprint', on); win.removeEventListener('afterprint', off); off(); });
   }
   private prepare() {
-    if (this.restore) return;
+    const r = this.report(); if (this.restore || !r) return;
     const root = this.doc.documentElement; const dark = root.classList.contains('dark'); const title = this.doc.title;
-    root.classList.remove('dark'); root.classList.add('imprimiendo'); this.doc.title = `Reporte mensual ${this.program.nombre} ${this.report()?.fecha ?? ''}`.trim();
-    this.restore = () => { root.classList.toggle('dark', dark); root.classList.remove('imprimiendo'); this.doc.title = title; };
+    root.classList.remove('dark'); this.doc.title = `Reporte mensual ${this.program.nombre} ${r.fecha}`; root.style.setProperty('--pie', JSON.stringify(`${this.program.emisor ? `Generado por ${this.program.emisor} para ${this.program.cliente}` : this.program.nombre} · Corte al ${this.fmt.date(r.fecha)}`));
+    this.printing.set(true);
+    this.restore = () => { root.classList.toggle('dark', dark); this.doc.title = title; root.style.removeProperty('--pie'); this.printing.set(false); };
+    // El navegador toma la hoja al terminar este evento: tiene que estar dibujada ya.
+    this.app.tick();
   }
-  async print() {
-    this.prepare();
-    // Los gráficos se vuelven a dibujar en claro y al ancho de la hoja.
-    await new Promise(r => setTimeout(r, 700));
-    if (this.restore) this.doc.defaultView!.print();
-  }
+  print() { this.prepare(); this.doc.defaultView!.print(); }
 
   asError(e: unknown) { return e instanceof AppError ? e : new AppError(500, 'Algo falló de nuestro lado. Inténtalo de nuevo.', ''); }
-  private go(q: { corte?: string; comparar?: string }) { void this.router.navigate([], { relativeTo: this.route, queryParams: q, queryParamsHandling: 'merge', replaceUrl: true }); }
+  private async go(q: { corte?: string; comparar?: string }) {
+    // Otro corte puede ser de otro mes: no se pierde lo escrito sin preguntar.
+    if (this.notes() && !(await this.notes()!.leave())) { this.cutDraft.set(this.cut()); this.beforeDraft.set(this.before()); return; }
+    await this.router.navigate([], { relativeTo: this.route, queryParams: q, queryParamsHandling: 'merge', replaceUrl: true });
+  }
 }
