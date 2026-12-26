@@ -862,7 +862,7 @@ test('mapa: «Usar mi ubicación» está sobre el mapa', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/eventos/registrar'); const map = page.locator('zc-geo-map .zc-mapa'); const use = page.getByRole('button', { name: 'Usar mi ubicación' });
   for (const width of [1280, 375]) { await page.setViewportSize({ width, height: 800 }); await use.scrollIntoViewIfNeeded(); const m = (await map.boundingBox())!; const b = (await use.boundingBox())!; expect(b.y).toBeGreaterThan(m.y); expect(b.y + b.height).toBeLessThan(m.y + m.height); expect(b.x + b.width).toBeLessThan(m.x + m.width); }
   await page.context().grantPermissions(['geolocation']); await page.context().setGeolocation({ latitude: -12.05, longitude: -77.04 }); const lat = page.getByRole('textbox', { name: /^Latitud/ }); await expect(lat).toBeHidden(); await use.click(); await expect(page.locator('zc-location-picker')).toContainText(/-12[.,]05/);
-  await page.getByRole('button', { name: 'Escribir coordenadas' }).click(); await expect(lat).toBeFocused(); await expect(lat).toHaveValue(/-12[.,]05/); await expect(page.getByRole('button', { name: 'Escribir coordenadas' })).toHaveCount(0); await map.evaluate(e => e.scrollIntoView({ block: 'center' })); await expectAccessible(page);
+  const typeBtn = page.getByRole('button', { name: 'Escribir coordenadas' }); await expect(typeBtn).toHaveAttribute('aria-expanded', 'false'); await typeBtn.click(); await expect(typeBtn).toHaveAttribute('aria-expanded', 'true'); await expect(lat).toBeVisible(); await expect(lat).toHaveValue(/-12[.,]05/); await map.evaluate(e => e.scrollIntoView({ block: 'center' })); await expectAccessible(page);
 });
 test('usuario nuevo: queda invitado, se ve su correo y se puede reenviar', async ({ page }) => {
   await login(page, 'Administrador', '/seguridad/usuarios/registrar');
@@ -953,7 +953,7 @@ test('mapa: el pin y el distrito se siguen, y se puede deshacer', async ({ page 
   await expect(place).toContainText('Miraflores'); await map.getByRole('button', { name: 'Escribir coordenadas' }).click(); const lat = map.getByRole('textbox', { name: /Latitud/ }); const lng = map.getByRole('textbox', { name: /Longitud/ }); const old = await lat.inputValue();
   await lat.fill('-16.399'); await lng.fill('-71.535'); await expect(place).toContainText('Miraflores'); await lng.press('Tab');
   await expect(map.getByRole('status')).toContainText('Cambiamos el distrito a Arequipa'); await expect(place).not.toContainText('Miraflores'); await expectAccessible(page);
-  await map.getByRole('button', { name: 'Deshacer' }).click(); await expect(place).toContainText('Miraflores'); await expect(lat).toHaveValue(old); await expect(map.getByRole('status')).toHaveText('');
+  await map.getByRole('button', { name: 'Deshacer' }).click(); await expect(place).toContainText('Miraflores'); await expect(map.getByRole('status')).toHaveText(''); await map.getByRole('button', { name: 'Escribir coordenadas' }).click(); await expect(lat).toHaveValue(old);
 });
 test('cupón canjeado: la tabla y la ficha dicen quién lo canjeó', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/cupones-un-solo-uso?f.situacion=canjeado'); await expect(page.getByRole('columnheader', { name: 'Lo canjeó' })).toBeVisible();

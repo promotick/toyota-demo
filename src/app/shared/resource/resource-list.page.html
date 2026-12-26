@@ -98,7 +98,7 @@
       </ng-template>
 
       <ng-template zcTableView>
-        <zc-data-table [caption]="def().titulo" [data]="items()" [columns]="columns()" [rowId]="rowId" [rowLabel]="rowLabel" [manualSort]="true"
+        <zc-data-table [showDensity]="false" [caption]="def().titulo" [data]="items()" [columns]="columns()" [rowId]="rowId" [rowLabel]="rowLabel" [manualSort]="true"
           [selectable]="selectable()" [selection]="selection()" (selectionChange)="selection.set($event)" [loading]="res.isLoading() && !items().length" [sort]="tableSort()" (sortChange)="onTableSort($event)">
           <ng-container zcTableTools>
             <ng-container [ngTemplateOutlet]="sorting" />

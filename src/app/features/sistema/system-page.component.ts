@@ -20,7 +20,6 @@ const COPY: Record<Kind, { code: string; icon: IconName; title: string; text: st
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'grid grid-cols-[minmax(0,1fr)] place-items-center', '[class.min-h-dvh]': 'kind() === "sesion"' },
   template: `
-    <h1 class="sr-only">Página no disponible</h1>
     <zc-error-page [code]="copy().code" [icon]="copy().icon" [title]="copy().title" [text]="copy().text">
       @if (kind() === 'sesion' || !session.active()) { <a zcButton routerLink="/ingresar" [queryParams]="{ volver: back() }">Ingresar</a> }
       @else { <a zcButton routerLink="/">Ir al inicio</a> }

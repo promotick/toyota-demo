@@ -70,7 +70,7 @@ const FEW = 5;
         } @else if (!total() && filtering()) { <zc-state icon="s:magnifier" title="Sin resultados" text="Nada coincide con la búsqueda o los filtros. Prueba quitar alguno."><button zcButton variant="outline" (click)="clear()">Limpiar filtros</button></zc-state>
         } @else if (!total()) { <zc-state [icon]="d.icon" [title]="'Aún no hay ' + d.plural" [text]="months() ? 'No hubo en los últimos ' + months() + ' meses.' : 'Lo que registres aparecerá aquí.'" />
         } @else if (wide()) {
-          <zc-data-table [caption]="title()" [data]="data()!.data" [columns]="columns()" [rowId]="rowId" [rowLabel]="rowLabel" [toolbar]="false" [manualSort]="true" [sort]="sort()" (sortChange)="onSort($event)" [selectable]="selectable()" [selection]="selection()" (selectionChange)="selection.set($event)" [loading]="res.isLoading() && !data()!.data.length">
+          <zc-data-table [showDensity]="false" [caption]="title()" [data]="data()!.data" [columns]="columns()" [rowId]="rowId" [rowLabel]="rowLabel" [toolbar]="false" [manualSort]="true" [sort]="sort()" (sortChange)="onSort($event)" [selectable]="selectable()" [selection]="selection()" (selectionChange)="selection.set($event)" [loading]="res.isLoading() && !data()!.data.length">
             @for (c of shown(); track c.id; let first = $first) {
               <ng-template [zcCell]="c.id" [zcCellOf]="data()!.data" let-r>
                 <div class="min-w-0" [class.py-1]="below(c).length">

@@ -65,7 +65,7 @@ interface Follow { text: string; label?: string; act?: () => void }
     } @else if (f.type === 'ubigeo') {
       <div [id]="ownId" tabindex="-1" role="group" class="outline-none" [attr.aria-label]="f.label"><zc-ubigeo-select [required]="!!f.required" [error]="error()" [value]="$any(current())" (valueChange)="put($event)" /></div>
     } @else if (f.type === 'location') {
-      <div [id]="ownId" tabindex="-1" role="group" (focusout)="leftCoords($event)" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [class]="typing() ? '' : '[&>zc-location-picker>div:not(:has(>button))]:hidden'" [attr.aria-label]="f.label">
+      <div [id]="ownId" tabindex="-1" role="group" (focusout)="leftCoords($event)" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [attr.aria-label]="f.label">
         <!-- El mapa solo lee su centro al dibujarse: al elegir otro distrito se dibuja de nuevo. Con el pin puesto no: se perdería lo que la persona está mirando. -->
         @for (k of [mapKey()]; track k) { <zc-location-picker [label]="f.label" [center]="center()" [value]="$any(current())" (valueChange)="pinned($event)" /> }
         @if (hint() && !current()) { <p class="text-body-sm text-muted">{{ hint() }}</p> }
@@ -76,8 +76,6 @@ interface Follow { text: string; label?: string; act?: () => void }
             </div>
           }
         </div>
-        <!-- El pin ya da el dato: escribirlo queda para pegar un punto exacto o para quien no usa el mapa con el mouse. -->
-        @if (!typing()) { <button type="button" class="min-h-6 cursor-pointer justify-self-start text-body-sm font-medium text-fg underline underline-offset-2" (click)="typeCoords()">Escribir coordenadas</button> }
         @if (error()) { <p class="text-caption text-danger" role="alert">{{ error() }}</p> }
       </div>
     } @else if (f.type === 'guests') {
@@ -174,9 +172,6 @@ export class ResourceFieldComponent implements OnInit {
   putPhone(v: PhoneValue) { this.phone.set(v); this.put(phoneText(v)); }
   /** Valor del campo del que depende este: la marca de sus locales o el distrito de su mapa. */
   readonly parent = signal<unknown>(null);
-  readonly typing = signal(false);
-  /** El enlace desaparece al usarse: el foco pasa a la latitud. */
-  typeCoords() { this.typing.set(true); afterNextRender(() => document.getElementById(this.ownId)?.querySelector<HTMLElement>('zc-location-picker input')?.focus(), { injector: this.injector }); }
   private readonly tree = resource({ params: () => (this.field().type === 'location' && this.field().centerFrom ? true : undefined), loader: () => loadUbigeo() });
   private readonly geo = computed(() => (this.tree.hasValue() ? this.tree.value() : null));
   readonly center = computed<[number, number]>(() => { const d = this.geo()?.district(String(this.parent() ?? '')); return d?.lat && d.lng ? [d.lat, d.lng] : [-12.0464, -77.0428]; });

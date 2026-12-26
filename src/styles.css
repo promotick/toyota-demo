@@ -25,10 +25,11 @@ zc-calendar.mx-auto button[data-day] { width: 100%; max-width: 2.75rem; height: 
 /* Sin atajos, su franja quedaba vacía bajo una línea. */
 zc-calendar + div:not(:has(*)) { display: none; }
 /* «Usar mi ubicación» va sobre el mapa, donde se ve su efecto, y no al final de los campos. Su aviso, justo debajo del mapa. */
-zc-location-picker > div:has(> button) { grid-area: 2 / 1; place-self: start end; z-index: 1; margin: .75rem; }
-zc-location-picker > div:has(> button) > button { background: var(--color-surface); box-shadow: var(--shadow-1); }
+zc-location-picker > div:first-child { display: contents; }
+zc-location-picker > div:first-child > button { grid-area: 2 / 1; place-self: start end; z-index: 1; margin: .75rem; }
+zc-location-picker > div:first-child > button { background: var(--color-surface); box-shadow: var(--shadow-1); }
 zc-location-picker > zc-geo-map { grid-area: 2 / 1; }
-zc-location-picker > zc-geo-map ~ :is(p, div:not(:has(> button))) { order: 1; }
+zc-location-picker > zc-geo-map ~ :is(p, div) { order: 1; }
 zc-filter-bar input[type="search"]:placeholder-shown { text-overflow: ellipsis; }
 /* La X para borrar la dibuja el navegador, en su azul: aquí toma el trazo y el color de los demás íconos. */
 zc-filter-bar input[type="search"]::-webkit-search-cancel-button {
@@ -49,9 +50,6 @@ zc-data-view > zc-data-table > div:first-child { grid-area: 1 / 1; }
 zc-ubigeo-select { row-gap: 1.25rem; }
 zc-field > p:not(:has(zc-icon, span:not(:empty))) { position: absolute; }
 
-/* Las filas tienen una sola altura: se quita el selector de densidad de la tabla, que no se puede apagar. */
-zc-data-view > zc-data-table > div:first-child > [role="radiogroup"] { display: none; }
-
 /* Texto con formato ya guardado (respuestas de Ayuda): los mismos espacios que en el editor. */
 .app-prose > :first-child { margin-top: 0; }
 .app-prose > :last-child { margin-bottom: 0; }
@@ -64,11 +62,8 @@ zc-data-view > zc-data-table > div:first-child > [role="radiogroup"] { display: 
 .app-prose table { width: 100%; border-collapse: collapse; }
 .app-prose :is(th, td) { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
 
-/* Pie de un panel con tres botones o más: el primero ocupa su propia fila. En una sola se cortan los textos. */
-div:has(> [zcOverlayFooter] > :nth-child(3)) { flex-wrap: wrap; }
-[zcOverlayFooter] > :first-child:nth-last-child(n + 3) { flex-basis: 100%; }
-
-/* Pie de una ventana: el sistema de diseño le da dos márgenes inferiores y gana el de 12 px. Abajo queda el mismo que a los lados. */
+/* Pie de una ventana: el sistema de diseño le da dos márgenes inferiores y gana el de 12 px. Abajo queda el mismo que a los lados.
+   Pendiente: se borra al actualizar a la versión que arregla zc-modal (20 px abajo y 24 a los lados en 2.2.0). */
 .pb-5:has(> [zcOverlayFooter]) { padding-bottom: 1.5rem; }
 @media (width < 48rem) { .pb-5:has(> [zcOverlayFooter]) { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); } }
 
