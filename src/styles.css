@@ -62,11 +62,6 @@ zc-field > p:not(:has(zc-icon, span:not(:empty))) { position: absolute; }
 .app-prose table { width: 100%; border-collapse: collapse; }
 .app-prose :is(th, td) { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
 
-/* Pie de una ventana: el sistema de diseño le da dos márgenes inferiores y gana el de 12 px. Abajo queda el mismo que a los lados.
-   Pendiente: se borra al actualizar a la versión que arregla zc-modal (20 px abajo y 24 a los lados en 2.2.0). */
-.pb-5:has(> [zcOverlayFooter]) { padding-bottom: 1.5rem; }
-@media (width < 48rem) { .pb-5:has(> [zcOverlayFooter]) { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); } }
-
 /* Al imprimir: solo el contenido, con sus colores, sin cortar un bloque entre dos hojas. El pie lo pone cada pantalla en --pie; sin él, no sale. */
 @page {
   size: A4; margin: 14mm 14mm 18mm;
