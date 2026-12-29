@@ -199,7 +199,7 @@ test('comparar con el periodo anterior muestra la diferencia y se puede quitar',
   const compare = async () => { await period.click(); await page.getByText('Comparar con').click(); await page.getByRole('button', { name: 'Aplicar' }).click(); };
   await compare();
   await expect(line).toBeVisible();
-  const changes = page.getByRole('group', { name: 'Totales del resultado' }).locator('dd span'); await expect(changes).toHaveCount(3);
+  const changes = page.getByRole('group', { name: 'Totales del resultado' }).locator('dd span'); await expect(changes).toHaveCount(4);
   await expect(changes.nth(1)).toHaveText(/^([+-]?\d+ % )?vs\. [\d,.]+$/);
   await expect(page).toHaveURL(/comparar=si/);
   await page.reload(); await expect(line).toBeVisible();
@@ -230,7 +230,7 @@ test('Dashboard: los canjes se agrupan por categoría o segmento', async ({ page
 });
 test('Reporte: los totales siguen a los filtros y la barra ocupa una fila', async ({ page }) => {
   await login(page, 'Consulta', '/reportes/canjes');
-  const totals = page.getByRole('group', { name: 'Totales del resultado' }); await expect(totals.locator('dd')).toHaveCount(3);
+  const totals = page.getByRole('group', { name: 'Totales del resultado' }); await expect(totals.locator('dd')).toHaveCount(4);
   const before = await totals.innerText();
   await page.getByRole('searchbox').first().fill('masaje');
   await expect(page).toHaveURL(/q=masaje/); await expect(totals).not.toHaveText(before, { useInnerText: true });
@@ -507,7 +507,7 @@ test('reporte de eventos: solo consulta, y sale del menú de Reportes', async ({
 test('el menú tiene una opción por sección y las cargas se abren desde su listado', async ({ page }) => {
   await login(page, 'Administrador', '/participantes/lista'); const nav = page.getByRole('navigation', { name: /principal/i });
   for (const g of ['Beneficios', 'Cupones', 'Contenidos', 'Reportes', 'Seguridad', 'Configuración']) await nav.getByRole('button', { name: g, exact: true }).click();
-  await expect(nav.getByRole('link')).toHaveCount(28); // Dashboard y 27 opciones
+  await expect(nav.getByRole('link')).toHaveCount(29); // Dashboard y 27 opciones
   await page.getByRole('link', { name: 'Importar Excel' }).click(); await expect(h1(page)).toHaveText('Importar participantes'); await expect(nav.getByRole('link', { name: 'Participantes', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.goto('/beneficios/lista'); await page.getByRole('button', { name: 'Importar' }).click(); await page.getByRole('menuitem', { name: 'Cargar imágenes' }).click();
   await expect(h1(page)).toHaveText('Imágenes de beneficios'); await expect(page).toHaveURL(/beneficios\/lista\/imagenes$/);
@@ -535,7 +535,7 @@ test('el orden inicial se entiende y se puede invertir', async ({ page }) => {
 });
 test('permisos: cada sección se resume, y los atajos cambian todos sus módulos y se guardan', async ({ page }) => {
   await login(page, 'Administrador', '/seguridad/roles/2'); const main = page.getByRole('main');
-  const contents = main.getByRole('button', { name: /^Contenidos/ }); await expect(contents).toContainText('6 de 6 con acceso'); await expect(page.locator('[inert]').getByRole('switch', { includeHidden: true })).toHaveCount(31);
+  const contents = main.getByRole('button', { name: /^Contenidos/ }); await expect(contents).toContainText('6 de 6 con acceso'); await expect(page.locator('[inert]').getByRole('switch', { includeHidden: true })).toHaveCount(32);
   await contents.click(); const quick = page.getByRole('group', { name: 'Acceso rápido a Contenidos' }); await quick.getByRole('button', { name: 'Todo' }).click(); await expect(quick.getByRole('button', { name: 'Todo' })).toHaveAttribute('aria-pressed', 'true'); await expect(contents).toContainText('6 de 6 · Acceso completo');
   await quick.getByRole('button', { name: 'Solo ver' }).click(); await expect(contents).toContainText('6 de 6 · Solo ver'); await expectAccessible(page);
   await page.getByRole('switch', { name: /Banners del slider/ }).click(); await expect(contents).toContainText('5 de 6 con acceso'); await expect(quick.locator('[aria-pressed=true]')).toHaveCount(0);
@@ -1045,4 +1045,16 @@ test('reporte mensual: la tasa de canje se lee en pantalla y en el PDF', async (
 });
 test('programa: el límite de cupones se puede contar por cada marca', async ({ page }) => {
   await login(page, 'Administrador', '/administracion/programa'); await expect(page.getByRole('main')).toContainText('Por cada marca');
+});
+
+test('usos informados: se importa el reporte de la marca y el canje queda como usado', async ({ page }) => {
+  await login(page, 'Administrador', '/reportes/canjes?f.uso=por-confirmar'); const main = page.getByRole('main'); await expect(main.getByText('Por confirmar').first()).toBeVisible();
+  const row = main.getByRole('row').nth(1); const code = (await row.innerText()).match(/(CUP|PRE)-[\d-]+/)![0]; const date = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+  await page.goto('/beneficios/usos-de-cupones/importar'); await expect(main.getByRole('heading', { level: 1 })).toHaveText('Importar usos'); await expect(main.getByText('Para el reporte mensual de cada marca')).toBeVisible();
+  await main.locator('input[type=file]').setInputFiles({ name: 'marca.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(toXlsx([['Código *', 'Fecha de uso *'], [code, date]])) });
+  await expect(main.getByText('1 nuevo')).toBeVisible(); await main.getByRole('button', { name: 'Guardar 1 fila' }).click(); await main.getByRole('link', { name: 'Ver usos informados' }).click(); await page.goto('/beneficios/usos-de-cupones?q=' + code); await expect(main.getByText(code).first()).toBeVisible();
+  await page.goto('/reportes/canjes?q=' + code); await expect(main.getByText('Usado', { exact: true }).first()).toBeVisible();
+});
+test('beneficio: se elige quién valida el cupón y el programa define el plazo del VIN', async ({ page }) => {
+  await login(page, 'Administrador', '/administracion/programa'); const main = page.getByRole('main'); await expect(main.getByLabel(/Plazo para completar el VIN/)).toHaveValue('30'); await page.goto('/beneficios/lista/1'); await expect(main.getByRole('radio', { name: /^La marca/ })).toBeChecked(); await main.getByRole('radio', { name: /^Un validador nuestro/ }).check({ force: true }); await expect(main.getByRole('radio', { name: /^Un validador nuestro/ })).toBeChecked();
 });

@@ -4,7 +4,7 @@ import { actionGuard, moduleEnabled } from '../core/auth/guards';
 import { resourceRoutes } from '../shared/resource/resource.routes';
 import { BANNERS, BANNERS_BLOQUE, CATALOGOS, PREGUNTAS } from './administracion/administracion.def';
 import { BENEFICIOS } from './beneficios/beneficios.def';
-import { CUPONES_UNICOS, PRECARGA, REUTILIZABLES } from './beneficios/cupones.def';
+import { CUPONES_UNICOS, PRECARGA, REUTILIZABLES, USOS } from './beneficios/cupones.def';
 import { CATEGORIAS, LOCALES, MARCAS, VIN } from './beneficios/maestros.def';
 import { EVENTOS, INSCRIPCIONES, INVITADOS } from './eventos/eventos.def';
 import { PROGRAMA } from './configuracion/configuracion.def';
@@ -26,6 +26,6 @@ export const DOMAIN_ROUTES: Routes = [
     path: 'reportes/mensual', title: 'Reporte mensual', canMatch: [moduleEnabled('reporte-mensual')], canDeactivate: [unsavedChangesGuard],
     loadComponent: () => import('./reportes/reporte-mensual.page').then(m => m.MonthlyReportPage),
   },
-  ...[BANNERS, BANNERS_BLOQUE, PREGUNTAS, CATALOGOS, BENEFICIOS, REUTILIZABLES, PRECARGA, CUPONES_UNICOS, CATEGORIAS, MARCAS, LOCALES, EVENTOS, INSCRIPCIONES, INVITADOS, VIN, PARTICIPANTES, ...Object.values(REPORTES), USUARIOS, ROLES, MENUS].flatMap(resourceRoutes),
+  ...[BANNERS, BANNERS_BLOQUE, PREGUNTAS, CATALOGOS, BENEFICIOS, REUTILIZABLES, PRECARGA, CUPONES_UNICOS, USOS, CATEGORIAS, MARCAS, LOCALES, EVENTOS, INSCRIPCIONES, INVITADOS, VIN, PARTICIPANTES, ...Object.values(REPORTES), USUARIOS, ROLES, MENUS].flatMap(resourceRoutes),
   { path: '**', title: 'No encontrada', data: { kind: '404' }, loadComponent: () => import('./sistema/system-page.component').then(m => m.SystemPage) },
 ];

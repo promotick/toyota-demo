@@ -3,13 +3,14 @@ import ubigeo from '@zonacards/tokens/assets/geo/ubigeo-pe.json';
 import { moduleById } from '../core/access/modules';
 import type { Cut, Interest, MonthlyReport } from '../features/reportes/reporte-mensual.model';
 import { offerLabel, priceOff, savings, suggestedPrice } from '../features/beneficios/oferta';
-import { BENEFICIOS, TIPOS_BENEFICIO, TIPOS_CANJE } from '../features/beneficios/beneficios.def';
+import { BENEFICIOS, TIPOS_BENEFICIO, TIPOS_CANJE, VALIDADORES } from '../features/beneficios/beneficios.def';
 import { matchPin } from '../shared/resource/district-match';
 import { ActivitySummary } from '../shared/resource/resource.model';
 import { missingFields } from '../shared/resource/resource.util';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables, SeedBrand } from './seed';
 
-const KEY = 'demo-db-v37';
+const strip = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const KEY = 'demo-db-v38';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 /** Distritos del Perú con su provincia y su departamento, por código INEI. */
 const DISTRITOS = (() => {
@@ -93,6 +94,7 @@ export class DemoDb {
     const rows = this.joined(module); return ['beneficios', 'categorias', 'banners', 'banners-bloque', 'eventos'].includes(module) ? rows.map(r => ({ ...r, conImagen: !!r['imagen'] })) : rows;
   }
   private joined(module: string): Rec[] {
+    this.usesBy = undefined;
     const t = this.tables; const count = (k: string, id: number) => t.beneficios.filter(b => b[k] === id).length;
     switch (module) {
       case 'catalogos': return t.catalogos.map(c => ({ ...c, beneficios: count('catalogoId', c.id) }));
@@ -112,9 +114,10 @@ export class DemoDb {
       case 'beneficios': { const used = this.recentlyRedeemed(); return t.beneficios.map(b => ({ ...this.benefit(b), campania: this.campaign(b), situacion: this.benefitStatus(b, used) })); }
       case 'reutilizables': return t.reutilizables.map(c => ({ ...c, lote: this.loteName(c['loteId']), disponibilidad: this.couponStatus(c), beneficio: this.name('beneficios', c['beneficioId'], 'titulo'), imagen: this.find('beneficios', Number(c['beneficioId']))?.['imagen'] ?? null }));
       case 'precarga': return this.reserves();
+      case 'usos': { const by = new Map(this.events.canjes.map(c => [c.cupon, c])); return t.usos.flatMap(u => { const c = by.get(String(u['codigo'])); if (!c) return []; const x = this.promo(c.b); const w = this.who(c); return [{ ...u, beneficioId: c.b, beneficio: x.promocion, imagen: x.imagen, marcaId: x.marcaId, marca: x.marca, participanteId: w.participanteId, participante: w.participante, documento: w.documento, fechaCanje: `${c.fecha}T${c.hora}` }]; }); }
       case 'cupones-unicos': {
         const used = new Map(this.events.canjes.map(c => [c.cupon, c]));
-        return t.precarga.map(c => { const x = c['situacion'] === 'canjeado' ? used.get(String(c['codigo'])) : undefined; const p = x && this.find('participantes', x.p); return { ...c, lote: this.loteName(c['loteId']), beneficio: this.name('beneficios', c['beneficioId'], 'titulo'), imagen: this.find('beneficios', Number(c['beneficioId']))?.['imagen'] ?? null, participanteId: p?.id ?? null, participante: p ? this.fullName(p) : null, documento: p?.['nroDocumento'] ?? null, fechaCanje: x ? `${x.fecha}T${x.hora}` : null }; });
+        return t.precarga.map(c => { const x = c['situacion'] === 'canjeado' ? used.get(String(c['codigo'])) : undefined; const p = x && this.find('participantes', x.p); return { ...c, lote: this.loteName(c['loteId']), beneficio: this.name('beneficios', c['beneficioId'], 'titulo'), imagen: this.find('beneficios', Number(c['beneficioId']))?.['imagen'] ?? null, participanteId: p?.id ?? null, participante: p ? this.fullName(p) : null, documento: p?.['nroDocumento'] ?? null, fechaCanje: x ? `${x.fecha}T${x.hora}` : null, ...(x ? this.usage(x) : { uso: null, fechaUso: null }) }; });
       }
       case 'participantes': case 'reporte-participantes': return this.participants();
       case 'usuarios': return t.usuarios.map(u => ({ id: u.id, nombre: u['nombre'], correo: u['correo'], rolId: u['rolId'], rol: this.name('roles', u['rolId']), estado: u['estado'], ultimoIngreso: u['ultimoIngreso'], invitacion: u['ultimoIngreso'] ? 'aceptada' : 'pendiente' }));
@@ -224,7 +227,7 @@ export class DemoDb {
     return {
       ...b, faltantes, informacion: faltantes.length ? 'incompleta' : 'completa', marcaInactiva: this.brandOff(b), catalogo: this.name('catalogos', b['catalogoId']), categoria: this.name('categorias', b['categoriaId']), marca: this.name('marcas', b['marcaId']),
       origenCupon: b['precargado'] ? 'precargados' : b['reutilizable'] ? 'reutilizables' : 'generados', departamentoIds: places, departamentos: this.placeNames(places), canales: b['dondeSeUsa'] === 'ambos' ? ['locales', 'linea'] : [b['dondeSeUsa']], sinLocales: b['dondeSeUsa'] !== 'linea' && !this.hasStore(b), tipoBeneficioTexto: TIPOS_BENEFICIO.find(x => x.value === b['tipoBeneficio'])?.label,
-      tipoCanjeTexto: TIPOS_CANJE.find(x => x.value === b['tipoCanje'])?.label ?? null, alcance: this.scope(b).map(l => l.id), locales: b['dondeSeUsa'] === 'linea' ? null : this.scopeText(b), webMarca: this.find('marcas', b['marcaId'])?.['web'] ?? null, precio: this.price(b),
+      tipoCanjeTexto: TIPOS_CANJE.find(x => x.value === b['tipoCanje'])?.label ?? null, validadorTexto: b['canjeable'] ? VALIDADORES.find(x => x.value === b['validador'])?.label ?? null : null, alcance: this.scope(b).map(l => l.id), locales: b['dondeSeUsa'] === 'linea' ? null : this.scopeText(b), webMarca: this.find('marcas', b['marcaId'])?.['web'] ?? null, precio: this.price(b),
       vigenciaTexto: b['vigenciaCupon'] ? this.span(b['vigenciaCupon'], b['vigenciaUnidad']) : null, valor: b['tipoBeneficio'] === 'porcentaje' ? `${v} %` : b['tipoBeneficio'] === 'monto' ? `S/ ${Number(v).toFixed(2)}` : b['tipoBeneficio'] === '2x1' || b['tipoBeneficio'] === '3x2' ? b['tipoBeneficio'] : null,
       sinStock: this.outOfStock(b), stockTexto: this.stockText(b), etiqueta: offerLabel(b, this.tables.programa[0]['etiquetaDescuento'], soles), ahorro: savings(b), precioSugerido: priceOff(b) ? soles(suggestedPrice(b)!) : null, precioDescuento: b['tipoBeneficio'] === 'regalo' && b['precioRegular'] ? 0 : b['precioDescuento'],
     };
@@ -238,7 +241,26 @@ export class DemoDb {
   private who(v: Visit) { const p = this.find('participantes', v.p); return { prueba: this.isTest(p?.['email']), participanteId: v.p, participante: p ? `${p['nombres']} ${p['apellidoPaterno']}` : null, documento: p?.['nroDocumento'], vin: p?.['vin'] ?? null, usuario: p?.['usuario'], nombres: p?.['nombres'], apellidos: p?.['apellidoPaterno'], email: p?.['email'], segmento: this.name('catalogos', p?.['catalogoId']), estadoTexto: p?.['estado'] ? 'Activo' : 'Inactivo' }; }
   private promo(id: number) { const b = this.find('beneficios', id); return { promocionId: id, promocion: b?.['titulo'], imagen: b?.['imagen'] ?? null, categoria: this.name('categorias', b?.['categoriaId']), marca: this.name('marcas', b?.['marcaId']), marcaId: b?.['marcaId'], subvencionado: !!b?.['subvencionado'], tipoBeneficio: b?.['tipoBeneficio'], tipoBeneficioTexto: TIPOS_BENEFICIO.find(x => x.value === b?.['tipoBeneficio'])?.label }; }
   private redemption(c: Redemption, i: number): Rec {
-    return { id: i + 1, ...this.who(c), ...this.promo(c.b), cupon: c.cupon, dispositivo: c.dispositivo, fecha: c.fecha, hora: c.hora, anio: year(c.fecha), mes: month(c.fecha), operador: 'Web' };
+    return { id: i + 1, ...this.who(c), ...this.promo(c.b), cupon: c.cupon, dispositivo: c.dispositivo, fecha: c.fecha, hora: c.hora, anio: year(c.fecha), mes: month(c.fecha), operador: 'Web', ...this.usage(c) };
+  }
+  /** Los usos informados, por código. Se arma de nuevo en cada consulta. */
+  private usesBy?: Map<string, string>;
+  /** Un validador nuestro lo sabe al momento; de los que valida la marca, solo lo que ella informó. */
+  private usage(c: Redemption) {
+    this.usesBy ??= new Map(this.tables.usos.map(u => [String(u['codigo']), String(u['fechaUso'])]));
+    const b = this.find('beneficios', c.b); const fechaUso = c.usado ?? this.usesBy.get(c.cupon) ?? null;
+    const uso = fechaUso ? 'usado' : this.expires(c, b) > this.now() ? 'por-usar' : b?.['validador'] === 'nuestro' ? 'vencido' : 'por-confirmar';
+    return { uso, fechaUso, usado: fechaUso ? 1 : 0 };
+  }
+  private expires(c: Redemption, b: Rec | undefined) { return new Date(Date.parse(`${c.fecha}T${c.hora}:00Z`) + Number(b?.['vigenciaCupon'] ?? 0) * (b?.['vigenciaUnidad'] === 'dias' ? 24 : 1) * 36e5).toISOString().slice(0, 16); }
+  /** El código como se emitió, aunque llegue en minúsculas. */
+  couponCode(codigo: string) { const k = strip(codigo); return this.events.canjes.find(c => strip(c.cupon) === k)?.cupon ?? codigo; }
+  /** Por qué un uso que informó la marca no se puede registrar. */
+  useProblem(codigo: string, fechaUso: string): { key: string; mensaje: string } | null {
+    const at = (key: string, mensaje: string) => ({ key, mensaje }); const k = strip(codigo); const c = this.events.canjes.find(x => strip(x.cupon) === k);
+    if (!c) return at('codigo', this.tables.reutilizables.some(x => strip(x['codigo']) === k) ? 'Es un código reutilizable: lo comparten varias personas y no dice quién lo usó.' : this.tables.precarga.some(x => strip(x['codigo']) === k) ? 'Nadie ha generado este cupón.' : 'No existe un cupón con ese código.');
+    if (this.find('beneficios', c.b)?.['validador'] === 'nuestro') return at('codigo', 'Lo valida un validador nuestro: su uso se marca solo.');
+    return fechaUso > this.today ? at('fechaUso', 'No puede ser una fecha futura.') : fechaUso < c.fecha ? at('fechaUso', `El cupón se generó después, el ${c.fecha.split('-').reverse().join('/')}.`) : null;
   }
   private visited(): Rec[] {
     const m = new Map<string, Visit & { n: number }>();
@@ -283,10 +305,11 @@ export class DemoDb {
   }
   /** Los cupones de un solo uso, contados por beneficio. */
   private reserves(): Rec[] {
+    const used = new Set(this.events.canjes.filter(c => this.usage(c).usado).map(c => c.cupon));
     const by = new Map<unknown, Rec[]>(); for (const c of this.tables.precarga) by.set(c['beneficioId'], [...(by.get(c['beneficioId']) ?? []), c]);
     return this.tables.beneficios.filter(b => b['precargado'] || by.has(b.id)).map(b => {
       const all = by.get(b.id) ?? []; const of = (s: string) => all.filter(c => c['situacion'] === s).length; const disponibles = of('disponible');
-      return { id: b.id, beneficioId: b.id, beneficio: b['titulo'], ficha: 'Ver ficha', imagen: b['imagen'], marca: this.name('marcas', b['marcaId']), marcaId: b['marcaId'], total: all.length, disponibles, canjeados: of('canjeado'), anulados: of('anulado'), situacion: !disponibles ? 'agotado' : disponibles / all.length <= 0.2 ? 'por-agotarse' : 'disponible' };
+      return { id: b.id, beneficioId: b.id, beneficio: b['titulo'], ficha: 'Ver ficha', imagen: b['imagen'], marca: this.name('marcas', b['marcaId']), marcaId: b['marcaId'], total: all.length, disponibles, canjeados: of('canjeado'), usados: all.filter(c => c['situacion'] === 'canjeado' && used.has(String(c['codigo']))).length, anulados: of('anulado'), situacion: !disponibles ? 'agotado' : disponibles / all.length <= 0.2 ? 'por-agotarse' : 'disponible' };
     });
   }
   /** Cupones que un beneficio todavía puede entregar; `null` si no se le cargan cupones. */

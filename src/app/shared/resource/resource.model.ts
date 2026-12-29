@@ -33,6 +33,7 @@ export interface ColumnDef {
   empty?: string;
   /** Módulo del que depende el dato: si el programa no lo usa, la columna desaparece. */
   module?: string;
+  /** Regla del programa de la que depende. */ rule?: keyof ProgramConfig['reglas'];
   cell?: CellDef;
   /** Texto largo: en tablas y tarjetas ocupa hasta dos líneas en vez de cortarse en una. */
   wide?: boolean;
@@ -155,6 +156,7 @@ export interface FieldDef {
   /** Solo lectura al editar (identificadores). */
   lockedOnEdit?: boolean;
   module?: string;
+  /** Regla del programa de la que depende. */ rule?: keyof ProgramConfig['reglas'];
 }
 
 /** `step`: al registrar, las secciones con el mismo paso se muestran juntas y se avanza paso a paso. Al editar se ve todo en una página. */

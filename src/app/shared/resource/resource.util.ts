@@ -20,7 +20,7 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
   const o = program.recursos[def.module] ?? {};
   const off = new Set(program.modulos.desactivados);
   const hidden = new Set(o.ocultar ?? []);
-  const keep = (x: { id: string; module?: string; count?: ColumnDef['count'] }) => !hidden.has(x.id) && !(x.module && off.has(x.module)) && !(x.count && off.has(x.count.module));
+  const keep = (x: { id: string; module?: string; rule?: keyof ProgramConfig['reglas']; count?: ColumnDef['count'] }) => !hidden.has(x.id) && !(x.rule && !program.reglas[x.rule]) && !(x.module && off.has(x.module)) && !(x.count && off.has(x.count.module));
   const tag = (id: string, label: string) => o.etiquetas?.[id] ?? label;
   const singular = o.singular ?? def.singular;
   return {

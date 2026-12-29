@@ -39,6 +39,7 @@ const CUPONES: readonly FieldDef[] = [
 const ACCESO: readonly FieldDef[] = [
   { id: 'ingreso', label: 'Cómo se ingresa', type: 'choice', options: INGRESO, required: true, wide: true }, { id: 'sesionMinutos', label: 'Duración de la sesión, en minutos', type: 'integer', min: 5, max: 1440, required: true },
   { id: 'intentosMax', label: 'Intentos antes de bloquear', type: 'integer', min: 3, max: 10, required: true, initial: 5, showIf: conDocumento }, { id: 'bloqueoMinutos', label: 'Duración del bloqueo, en minutos', type: 'integer', min: 1, max: 1440, required: true, initial: 15, showIf: conDocumento },
+  { id: 'vinPlazoDias', label: 'Plazo para completar el VIN, en días', type: 'integer', min: 0, max: 365, required: true, initial: 30, module: 'vin', rule: 'vinObligatorio', hint: 'Se cuenta desde el próximo ingreso de quien no lo tiene. Después no entra hasta completarlo. Con 0 se le pide de inmediato.' },
 ];
 
 const LISTAS: readonly FieldDef[] = [{ id: 'diasSinIngreso', label: 'Días sin ingresar', type: 'integer', min: 7, max: 365, required: true, initial: 60, hint: 'Desde cuántos días sin entrar aparece un participante en la lista.' }];
@@ -60,14 +61,14 @@ export const PROGRAMA: ResourceDef = {
     { id: 'otrosSegmentos', header: 'Beneficios de otros segmentos', type: 'state', states: names(OTROS), module: 'catalogos' },
     { id: 'cuponVigenciaTexto', header: 'Vigencia inicial del cupón' }, { id: 'cuponesActivos', header: 'Cupones activos por persona', type: 'number' }, { id: 'cuponesAlcance', header: 'El límite se cuenta', type: 'state', states: names(ALCANCE) },
     { id: 'cuponPrefijo', header: 'Prefijo del código' }, { id: 'stockBajo', header: 'Avisar pocas unidades desde', type: 'number' },
-    { id: 'ingreso', header: 'Cómo se ingresa', type: 'state', states: names(INGRESO) }, { id: 'sesionMinutos', header: 'Duración de la sesión, en minutos', type: 'number' }, { id: 'intentosMax', header: 'Intentos antes de bloquear', type: 'number' }, { id: 'bloqueoMinutos', header: 'Duración del bloqueo, en minutos', type: 'number' }, { id: 'diasSinIngreso', header: 'Días sin ingresar', type: 'number' }, { id: 'dominiosPrueba', header: 'Dominios de cuentas de prueba' },
+    { id: 'ingreso', header: 'Cómo se ingresa', type: 'state', states: names(INGRESO) }, { id: 'sesionMinutos', header: 'Duración de la sesión, en minutos', type: 'number' }, { id: 'intentosMax', header: 'Intentos antes de bloquear', type: 'number' }, { id: 'bloqueoMinutos', header: 'Duración del bloqueo, en minutos', type: 'number' }, { id: 'vinPlazoDias', header: 'Plazo para completar el VIN, en días', type: 'number', module: 'vin', rule: 'vinObligatorio' }, { id: 'diasSinIngreso', header: 'Días sin ingresar', type: 'number' }, { id: 'dominiosPrueba', header: 'Dominios de cuentas de prueba' },
   ],
   detail: { groups: [
     { title: 'Identidad', icon: 's:gallery', fields: ['nombre', 'color'] },
     { title: 'Portada y secciones', icon: 's:layers', fields: ['bienvenida', 'etiquetaDescuento', ...PORTADA.filter(f => f.type === 'switch').map(f => f.id), 'especialesTitulo', 'especialesTexto'] },
     { title: 'Segmentos', icon: 's:users-group-rounded', fields: ['otrosSegmentos'] },
     { title: 'Cupones', icon: 's:ticket', fields: ['cuponVigenciaTexto', 'cuponesActivos', 'cuponesAlcance', 'cuponPrefijo', 'stockBajo'] },
-    { title: 'Acceso', icon: 's:shield-keyhole', fields: ['ingreso', 'sesionMinutos', 'intentosMax', 'bloqueoMinutos'] },
+    { title: 'Acceso', icon: 's:shield-keyhole', fields: ['ingreso', 'sesionMinutos', 'intentosMax', 'bloqueoMinutos', 'vinPlazoDias'] },
     { title: 'Listas para comunicar', icon: 's:plain', fields: ['diasSinIngreso'] },
     { title: 'Cuentas de prueba', icon: 's:users-group-rounded', fields: ['dominiosPrueba'] },
   ] },

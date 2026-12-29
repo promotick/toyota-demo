@@ -23,6 +23,11 @@ export const ORIGEN_CUPON = [
   { value: 'precargados', label: 'Precargados', hint: 'Tú cargas los códigos de la marca y cada uno se usa una vez. Se cargan después, en Precarga de cupones.' },
   { value: 'reutilizables', label: 'Reutilizables', hint: 'Un mismo código para muchas personas, hasta su límite. Se carga después, en Cupones reutilizables.' },
 ] as const;
+/** De quién lo valida depende cuándo la persona puede generar otro cupón de la marca. El backend lo aplica. */
+export const VALIDADORES = [
+  { value: 'marca', label: 'La marca', hint: 'Lo marca en su sistema y nos informa después. La persona puede generar otro cupón de la marca cuando venza.' },
+  { value: 'nuestro', label: 'Un validador nuestro', hint: 'Sabemos al momento que se usó. La persona puede generar otro cupón de la marca enseguida.' },
+] as const;
 const seCanjea = (v: Record<string, unknown>) => v['canjeable'] === true;
 const SIN_CANJE = 'No está disponible para canje.';
 export const VIGENCIAS = [{ value: 'horas', label: 'Horas' }, { value: 'dias', label: 'Días' }] as const;
@@ -63,6 +68,7 @@ export const BENEFICIOS: ResourceDef = {
     { id: 'precargado', header: 'Cupones precargados', type: 'boolean', hidden: true },
     { id: 'reutilizable', header: 'Cupones reutilizables', type: 'boolean', hidden: true },
     { id: 'tipoCanjeTexto', header: 'Tipo de canje', hidden: true },
+    { id: 'validadorTexto', header: 'Quién valida el cupón', hidden: true, optional: true }, { id: 'vigenciaTexto', header: 'Vigencia del cupón', hidden: true, optional: true },
     { id: 'especial', header: '¿Especial?', type: 'boolean', hidden: true }, { id: 'precioRegular', header: 'Precio regular', type: 'money', hidden: true }, { id: 'precioDescuento', header: 'Precio con descuento', type: 'money', hidden: true },
     { id: 'locales', header: 'Locales que participan', type: 'list', hidden: true, optional: true },
     { id: 'faltantes', header: 'Datos por completar', type: 'list', hidden: true },
@@ -81,13 +87,13 @@ export const BENEFICIOS: ResourceDef = {
     activity: true,
     groups: [
       { title: 'La oferta', icon: 's:gift', fields: ['etiqueta', 'precio', 'ahorro', 'marca', 'webMarca', 'categoria', 'catalogo', 'especial', 'dondeSeUsa', 'locales', 'departamentos', 'stockTexto', 'tope'] },
-      { title: 'Vigencia y canje', icon: 's:calendar', fields: ['campania', 'inicioCampania', 'finCampania', 'canjeable', 'tipoCanjeTexto', 'vigenciaTexto', 'precargado', 'reutilizable'] },
+      { title: 'Vigencia y canje', icon: 's:calendar', fields: ['campania', 'inicioCampania', 'finCampania', 'canjeable', 'tipoCanjeTexto', 'validadorTexto', 'vigenciaTexto', 'precargado', 'reutilizable'] },
       { title: 'Textos', icon: 's:document', fields: ['subtitulo', 'condiciones', 'indicaciones'] },
       { title: 'Galería', icon: 's:gallery', fields: ['fotos'] },
       { title: 'Datos internos', icon: 's:info-circle', fields: ['id', 'tipoBeneficioTexto', 'valor', 'subvencionado'] },
     ],
     extra: [
-      { id: 'ahorro', header: 'Ahorro, en %', type: 'number', optional: true }, { id: 'stockTexto', header: 'Stock' }, { id: 'tope', header: 'Tope del beneficio', type: 'money', empty: 'Sin tope' }, { id: 'vigenciaTexto', header: 'Vigencia del cupón' }, { id: 'webMarca', header: 'Página web de la marca', type: 'link' },
+      { id: 'ahorro', header: 'Ahorro, en %', type: 'number', optional: true }, { id: 'stockTexto', header: 'Stock' }, { id: 'tope', header: 'Tope del beneficio', type: 'money', empty: 'Sin tope' }, { id: 'webMarca', header: 'Página web de la marca', type: 'link' },
       { id: 'condiciones', header: 'Condiciones', type: 'note' }, { id: 'indicaciones', header: 'Cómo usar mi beneficio', type: 'steps' }, { id: 'fotos', header: 'Fotos adicionales', type: 'photos', optional: true },
     ],
   },
@@ -153,6 +159,7 @@ export const BENEFICIOS: ResourceDef = {
       ] },
       { title: 'Cupones', step: 'Valor y canje', fields: [
         { id: 'origenCupon', label: '¿De dónde salen los cupones?', type: 'choice', options: ORIGEN_CUPON, required: true, initial: 'generados', showIf: seCanjea, idle: SIN_CANJE, wide: true, hint: 'Un beneficio usa un solo tipo de cupón.' },
+        { id: 'validador', label: '¿Quién valida el cupón?', type: 'choice', options: VALIDADORES, required: true, initial: 'marca', showIf: seCanjea, idle: SIN_CANJE, wide: true, hint: 'De esto depende cuándo sabemos que se usó.' },
         { id: 'vigenciaCupon', label: 'Vigencia del cupón', type: 'integer', min: 1, max: 720, required: true, initial: 3, initialFrom: 'cuponVigencia', showIf: seCanjea, idle: SIN_CANJE, hint: 'Desde que la persona lo genera.' },
         { id: 'vigenciaUnidad', label: 'Vigencia, unidad', type: 'select', options: VIGENCIAS, required: true, initial: 'horas', initialFrom: 'cuponVigenciaUnidad', showIf: seCanjea, idle: SIN_CANJE, hint: 'Horas o días.' },
       ] },
@@ -202,6 +209,9 @@ export const BENEFICIOS: ResourceDef = {
       { key: 'etiquetaTexto', title: 'Texto de la etiqueta', type: 'text', maxLength: 14, help: 'Vacío: se arma sola, ej. 20% OFF.', example: '' },
       { key: 'especial', title: 'Especial', type: 'option', options: ['si', 'no'], help: 'si o no. Vacío: no.', example: 'no' },
       { key: 'stock', title: 'Stock', type: 'integer', min: 1, help: 'Vacío: ilimitado.', example: 500 },
+      { key: 'validador', title: 'Quién valida el cupón', type: 'option', options: VALIDADORES.map(x => x.value), help: 'marca (lo valida en su sistema) o nuestro (un validador nuestro). Vacío: marca.', example: 'marca' },
+      { key: 'vigenciaCupon', title: 'Vigencia del cupón', type: 'integer', min: 1, max: 720, help: 'Cuántas horas o días dura desde que se genera, ej. 2, 3, 12, 24, 48 o 72. Vacío: la inicial del programa.', example: 24 },
+      { key: 'vigenciaUnidad', title: 'Unidad de la vigencia', type: 'option', options: VIGENCIAS.map(x => x.value), help: 'horas o dias. Vacío: horas.', example: 'horas' },
       { key: 'inicioCampania', title: 'Inicio campaña', type: 'date', required: true, help: 'AAAA-MM-DD o dd/mm/aaaa.', example: '2027-01-01' },
       { key: 'finCampania', title: 'Fin campaña', type: 'date', help: 'AAAA-MM-DD o dd/mm/aaaa. Vacío: sin fecha de fin, sigue hasta que lo desactives.', example: '2027-03-31' },
       { key: 'condiciones', title: 'Condiciones', type: 'text', maxLength: 2000, later: true, help: 'Vacío: queda por completar.', example: 'Un cupón por persona. No acumulable.' },

@@ -580,6 +580,27 @@ describe('segmentos, VIN, banners e invitados', () => {
     expect(used.filter(c => !c.participante || !c.documento || !c.fechaCanje)).toEqual([]); expect(all.filter(c => c.situacion !== 'canjeado' && c.participante)).toEqual([]);
     const x = used[0]; const hit = (await call('POST', '/reportes/canjes/listar', { start: 0, length: 5, busqueda: x.codigo })).data.data; expect(hit).toHaveLength(1); expect(hit[0]).toMatchObject({ participanteId: x.participanteId, promocionId: x.beneficioId });
   });
+  it('uso de cupones: lo que valida la marca se confirma con su Excel, y lo nuestro se marca solo', async () => {
+    const rows = (await Promise.all(['usado', 'por-confirmar', 'vencido', 'por-usar'].flatMap(uso => ['1', '6', '3', '5'].map(beneficioId => list('/reportes/canjes', { uso, beneficioId }))))).flatMap(x => x.data) as any[]; const by = new Map(((await list('/beneficios')).data as any[]).map(b => [b.id, b]));
+    expect(new Set(rows.map(r => r.uso))).toEqual(new Set(['usado', 'por-confirmar', 'vencido', ...(rows.some(r => r.uso === 'por-usar') ? ['por-usar'] : [])]));
+    for (const r of rows) { expect(!!r.fechaUso).toBe(r.uso === 'usado'); if (r.uso === 'por-confirmar') expect(by.get(r.promocionId).validador).toBe('marca'); if (r.uso === 'vencido') expect(by.get(r.promocionId).validador).toBe('nuestro'); }
+    const libre = rows.find(r => r.uso === 'por-confirmar' && r.fecha < new Date(Date.now() - 864e5 * 2).toISOString().slice(0, 10))!; const nuestro = rows.find(r => r.uso === 'vencido')!; const usado = rows.find(r => r.uso === 'usado' && by.get(r.promocionId).validador === 'marca')!;
+    const reut = ((await list('/beneficios/beneficios-reutilizables')).data as any[])[0]; const nadie = ((await list('/beneficios/cupones-un-solo-uso')).data as any[]).find(c => c.situacion === 'disponible');
+    const up = async (filas: unknown[][], validar = false) => { const f = new FormData(); f.append('excelfile', new File([toXlsx([['Código *', 'Fecha de uso *'], ...filas] as any)], 'marca.xlsx')); if (validar) f.append('validar', '1'); return (await call('POST', '/beneficios/usos-de-cupones/subir-excel', f)).data; };
+    const r = await up([[libre.cupon.toLowerCase(), libre.fecha], [nuestro.cupon, nuestro.fecha], [usado.cupon, usado.fechaUso], [reut.codigo, libre.fecha], [nadie.codigo, libre.fecha], ['NO-EXISTE', libre.fecha]]);
+    expect(r).toMatchObject({ creados: 1, conError: 5 }); expect(r.errores.map((e: any) => e.mensaje).join(' ')).toMatch(/marca solo.*Ya está registrado.*reutilizable.*Nadie ha generado.*No existe/);
+    const otro = ((await list('/reportes/canjes')).data as any[]).find(x => x.uso === 'por-confirmar' && x.fecha < new Date(Date.now() - 864e5 * 2).toISOString().slice(0, 10)); expect((await up([[otro.cupon, '2020-01-01']], true)).errores[0].mensaje).toContain('se generó después'); expect((await up([[otro.cupon, '2099-01-01']], true)).errores[0].mensaje).toContain('futura');
+    expect((await call('POST', '/reportes/canjes/listar', { start: 0, length: 5, busqueda: libre.cupon })).data.data[0]).toMatchObject({ uso: 'usado', fechaUso: libre.fecha });
+    const u = (await call('POST', '/beneficios/usos-de-cupones/listar', { start: 0, length: 5, busqueda: libre.cupon })).data.data; expect(u).toHaveLength(1); expect(u[0]).toMatchObject({ codigo: libre.cupon, beneficioId: libre.promocionId });
+    for (const g of (await call('POST', '/beneficios/precarga-cupones/listar', { length: 100 })).data.data as any[]) expect(g.usados).toBeLessThanOrEqual(g.canjeados);
+  });
+  it('el Excel de beneficios indica la vigencia de cada cupón y quién lo valida', async () => {
+    const up = async (...filas: unknown[][]) => { const f = new FormData(); f.append('excelfile', new File([toXlsx([['Título *', 'ID segmento *', 'ID categoría *', 'ID marca *', 'Tipo beneficio *', 'Inicio campaña *', 'Vigencia del cupón', 'Unidad de la vigencia', 'Quién valida el cupón'], ...filas.map((x, i) => ['Vigencia ' + i, 1, 1, 1, '2x1', '2027-01-01', ...x])] as any)], 'b.xlsx')); return (await call('POST', '/beneficios/subir-excel', f)).data; };
+    expect(await up([72, '', ''], [2, 'dias', 'nuestro'], ['', '', ''])).toMatchObject({ creados: 3, conError: 0 });
+    const all = ((await list('/beneficios')).data as any[]).filter(b => /^Vigencia \d/.test(b.titulo)).sort((a, b) => a.id - b.id); expect(all.map(b => [b.vigenciaTexto, b.validador])).toEqual([['72 horas', 'marca'], ['2 días', 'nuestro'], ['3 horas', 'marca']]);
+    const bad = await up([400, 'dias', ''], ['', 'dias', ''], [0, 'horas', '']); expect(bad.conError).toBe(3); expect(bad.errores.map((e: any) => e.columna)).toEqual(['Vigencia del cupón', 'Vigencia del cupón', 'Vigencia del cupón']);
+    const f = new FormData(); f.append('excelfile', new File([toXlsx([['ID', 'Vigencia del cupón'], [all[0].id, 48]] as any)], 'b.xlsx')); expect((await call('POST', '/beneficios/subir-excel', f)).data).toMatchObject({ actualizados: 1 }); expect((await call('GET', '/beneficios/' + all[0].id)).data.vigenciaTexto).toBe('48 horas');
+  });
   it('ningún módulo habla de montos descontados ni del código identificador', async () => {
     for (const d of RESOURCES.filter(x => x.module.startsWith('reporte-'))) expect(JSON.stringify([d.columns, d.totals, d.card])).not.toMatch(/monto|identificador/i);
     expect(Object.keys((await call('GET', '/reportes/canjes/1')).data).filter(k => /monto|identificador|consumo/i.test(k))).toEqual([]);

@@ -52,6 +52,7 @@ export const MODULES: readonly AppModule[] = [
   { id: 'reutilizables', path: '/beneficios/beneficios-reutilizables', grupo: G.cup, nombre: 'Cupones reutilizables', icon: 's:refresh', acciones: ['ver', 'editar', 'importar', 'exportar', 'anular'] },
   { id: 'precarga', path: '/beneficios/precarga-cupones', grupo: G.cup, nombre: 'Cupones de un solo uso', icon: 's:ticket', acciones: ['ver', 'importar', 'exportar'] },
   { id: 'cupones-unicos', path: '/beneficios/cupones-un-solo-uso', dentroDe: 'precarga', grupo: G.cup, nombre: 'Códigos de un solo uso', icon: 's:ticket', acciones: ['ver', 'exportar', 'anular'] },
+  { id: 'usos', path: '/beneficios/usos-de-cupones', grupo: G.cup, nombre: 'Usos informados', icon: 's:ticket-sale', acciones: ['ver', 'importar', 'exportar'] },
 
   { id: 'banners', path: '/administracion/banners', grupo: G.con, nombre: 'Banners del slider', alta: 'Nuevo banner del slider', icon: 's:gallery', acciones: CRUD },
   { id: 'banners-bloque', path: '/administracion/banners-bloque', grupo: G.con, nombre: 'Banners en bloque', alta: 'Nuevo banner en bloque', icon: 'l:rows-3', acciones: CRUD },

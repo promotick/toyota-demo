@@ -134,7 +134,7 @@ describe('totales de los reportes', () => {
       expect(new Set(d.columns.map(c => c.id)).size).toBe(d.columns.length); expect(d.columns.every(Boolean)).toBe(true);
     }
     const off = applyProgram(canjes, { ...(toyota as unknown as ProgramConfig), recursos: { 'reporte-canjes': { ocultar: ['promocionId'], etiquetas: { 'total.registros': 'Compras' } } } } as unknown as ProgramConfig);
-    expect(off.totals!.map(t => t.label)).toEqual(['Compras', 'Participantes que canjearon']);
+    expect(off.totals!.map(t => t.label)).toEqual(['Compras', 'Cupones usados', 'Participantes que canjearon']);
   });
 });
 
@@ -189,6 +189,7 @@ describe('configuración del programa', () => {
     expect(programConfigErrors(ejemplo)).toEqual([]);
     expect(programConfigErrors({ ...ejemplo, reglas: { vinObligatorio: true } })).toEqual(['reglas.vinObligatorio: no puede ser true con el módulo vin desactivado']);
     const load = (p: unknown) => applyProgram(RESOURCES.find(d => d.module === 'participantes-carga')!, p as ProgramConfig).importer!.columns.find(c => c.key === 'vin');
+    const plazo = (p: unknown) => formFields(applyProgram(RESOURCES.find(d => d.module === 'programa')!, p as ProgramConfig)).some(f => f.id === 'vinPlazoDias'); expect([plazo(toyota), plazo({ ...toyota, reglas: { vinObligatorio: false } })]).toEqual([true, false]);
     expect(load(toyota)?.required).toBe(true); expect(load({ ...toyota, reglas: { vinObligatorio: false } })?.required).toBe(false); expect(load(ejemplo)).toBeUndefined();
   });
   it('explica qué falta', () => expect(programConfigErrors({}).length).toBeGreaterThan(0));

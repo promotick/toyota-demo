@@ -28,7 +28,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 const fail = (status: number, mensaje: string, campos?: Record<string, string>) => json({ mensaje, campos }, status);
 const strip = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** Módulo → campos que no se pueden repetir. */
-const UNIQUE: Record<string, string> = { catalogos: 'nombre', categorias: 'nombre', marcas: 'nombre', preguntas: 'pregunta', vin: 'vin', usuarios: 'correo', roles: 'nombre', reutilizables: 'codigo', precarga: 'codigo', 'participantes-carga': 'nroDocumento' };
+const UNIQUE: Record<string, string> = { catalogos: 'nombre', categorias: 'nombre', marcas: 'nombre', preguntas: 'pregunta', vin: 'vin', usuarios: 'correo', roles: 'nombre', reutilizables: 'codigo', precarga: 'codigo', usos: 'codigo', 'participantes-carga': 'nroDocumento' };
 
 /** Entero al azar menor que n, sin favorecer a ninguno: se descartan los valores que no reparten parejo. */
 function randomInt(n: number): number { const max = Math.floor(2 ** 32 / n) * n; const b = new Uint32Array(1); do crypto.getRandomValues(b); while (b[0] >= max); return b[0] % n; }
@@ -257,7 +257,7 @@ export class DemoServer {
     if (this.permissions(user)['participantes']?.includes('ver')) return rows;
     if (module === 'vin') return rows.map(r => ({ ...r, participante: null, participanteId: null }));
     if (module === 'invitados' || module === 'reporte-reutilizables') return rows.map(r => ({ ...r, participante: `Participante ${r['participanteId']}`, documento: null }));
-    if (module === 'cupones-unicos') return rows.map(r => ({ ...r, participante: null, participanteId: null, documento: null }));
+    if (module === 'cupones-unicos' || module === 'usos') return rows.map(r => ({ ...r, participante: null, participanteId: null, documento: null }));
     if (module === 'reporte-canjes') return rows.map(r => ({ ...r, participante: null, documento: null, usuario: null, nombres: null, apellidos: null, email: null }));
     if (module === 'inscripciones' || module === 'reporte-eventos') return rows.map(r => ({ ...r, participante: null, documento: null, email: null }));
     if (module === 'reporte-intentos') return rows.map(r => ({ ...r, participante: r['participanteId'] ? r['usuario'] : null, participanteId: null, documento: null }));
@@ -724,6 +724,8 @@ export class DemoServer {
       const mensaje = !x ? 'No existe en el módulo VIN. Regístralo primero.' : !x['estado'] ? 'Está inactivo.' : this.db.tables.participantes.some(p => p !== self && p['vin'] === x['vin']) ? 'Ya es de otro participante.' : '';
       if (mensaje) return { columna: 'VIN', mensaje };
     }
+    if (module === 'usos') { const x = this.db.useProblem(String(v['codigo']), String(v['fechaUso'])); if (x) return { columna: cols.find(c => c.key === x.key)?.title ?? '', mensaje: x.mensaje }; }
+    if (module === 'beneficios' && !self && v['vigenciaUnidad'] !== undefined && v['vigenciaCupon'] === undefined) return { columna: cols.find(c => c.key === 'vigenciaCupon')?.title ?? '', mensaje: 'Escribe cuántas horas o días.' };
     if (module === 'locales' && touches('nombre', 'marcaId') && this.sameStore(v, self)) return { columna: cols.find(c => c.key === 'nombre')?.title ?? '', mensaje: SAME_STORE };
     if (v['latitud'] !== undefined && v['longitud'] !== undefined && touches('distritoId', 'latitud', 'longitud')) {
       const other = this.db.pinElsewhere(String(v['distritoId']).padStart(6, '0'), { lat: Number(v['latitud']), lng: Number(v['longitud']) });
@@ -774,11 +776,12 @@ export class DemoServer {
       }
       case 'reutilizables': return { ...v, usos: 0 };
       case 'precarga': return { ...v, situacion: 'disponible' };
+      case 'usos': return { ...v, codigo: this.db.couponCode(String(v['codigo'])) };
       case 'participantes-carga': { const own = v['vin'] ? this.db.tables.vin.find(x => strip(x['vin']) === strip(v['vin'])) : undefined; return { movil: null, ...v, ...(own ? { catalogoId: own['catalogoId'] } : {}), vin: v['vin'] ? String(v['vin']).toUpperCase() : null, usuario: String(v['email']).split('@')[0], aceptaTyc: false, aceptaDatos: false, fechaRegistro: this.db.today, estado: true }; }
       // Queda activo desde la importación. Lo que falta va vacío, no con un texto de relleno que vería el participante.
       case 'beneficios': return {
         subtitulo: null, valorBeneficio: null, condiciones: null, ...v, finCampania: v['finCampania'] ?? null, sinFin: !v['finCampania'], dondeSeUsa: v['dondeSeUsa'] ?? 'locales', ...onlineReach(v), indicaciones: toSteps(v['indicaciones']), fotos: [], localIds: [], especial: v['especial'] === 'si', precioRegular: v['precioRegular'] ?? null, precioDescuento: v['tipoBeneficio'] === 'regalo' ? null : v['precioDescuento'] ?? null, etiquetaTexto: v['etiquetaTexto'] ?? null, ilimitado: v['stock'] === undefined, stock: v['stock'] ?? null, tope: null, subvencionado: false, canjeable: true, tipoCanje: v['dondeSeUsa'] === 'linea' ? 'web' : 'codigo', frecuencia: 'unica', frecuenciaValor: null,
-        vigenciaCupon: this.couponDefaults().cuponVigencia, vigenciaUnidad: this.couponDefaults().cuponVigenciaUnidad, precargado: false, reutilizable: false, imagen: null, imagenDetalle: null, estado: true,
+        vigenciaCupon: v['vigenciaCupon'] ?? this.couponDefaults().cuponVigencia, vigenciaUnidad: v['vigenciaCupon'] === undefined ? this.couponDefaults().cuponVigenciaUnidad : v['vigenciaUnidad'] ?? 'horas', validador: v['validador'] ?? 'marca', precargado: false, reutilizable: false, imagen: null, imagenDetalle: null, estado: true,
       };
       default: return v;
     }

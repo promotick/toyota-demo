@@ -61,7 +61,7 @@ import { ValueComponent, textOf } from './value.component';
         @for (n of notices(); track n.title) { <app-notice [notice]="n" [row]="r" (fixed)="refresh()" /> }
         @if (figures().length) {
           <dl class="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-flow-col md:auto-cols-fr md:grid-cols-none">
-            @for (f of figures(); track f.label) { <div class="bg-surface p-4 md:px-6"><dt class="text-body-sm text-muted">{{ f.label }}</dt><dd class="num m-0 text-title font-semibold">{{ f.value }}</dd></div> }
+            @for (f of figures(); track f.label) { <div class="bg-surface p-4 max-md:last:odd:col-span-2 md:px-6"><dt class="text-body-sm text-muted">{{ f.label }}</dt><dd class="num m-0 text-title font-semibold">{{ f.value }}</dd></div> }
           </dl>
         }
         @if (hub().flat) { <ng-container [ngTemplateOutlet]="content" /> } @else {

@@ -1,6 +1,7 @@
 import { IconName } from '@zonacards/ui/icon';
 import { ColumnDef, DetailDef, FilterDef, ResourceDef, TotalDef } from '../../shared/resource/resource.model';
 import { TIPOS_BENEFICIO } from '../beneficios/beneficios.def';
+import { USO } from '../beneficios/cupones.def';
 import { EVENTOS, INSCRIPCION } from '../eventos/eventos.def';
 import { COLUMNAS_PARTICIPANTE, CON_VIN, PARTICIPANTES } from '../participantes/participantes.def';
 
@@ -53,9 +54,9 @@ export const REPORTES: Record<string, ResourceDef> = {
   }),
   'reporte-canjes': report({
     module: 'reporte-canjes', titulo: 'Canjes', icon: 's:ticket-sale', sort: { id: 'fecha', desc: true }, search: { placeholder: 'Promoción, marca, cupón o participante', fields: ['promocion', 'marca', 'cupon', 'documento', 'participante'], global: ['cupon'] },
-    filters: [periodo(3), ...DE_QUIEN, TIPO, SUBVENCION, PARTICIPANTE], card: { title: 'promocion', subtitle: 'marca', photo: 'imagen', fields: ['participante', 'cupon'], footer: { field: 'fecha', label: 'Fecha', empty: 'Sin fecha' } },
-    totals: [count('Canjes'), distinct('beneficios', 'Beneficios canjeados', 'promocionId'), distinct('participantes', 'Participantes que canjearon', 'participanteId')],
-    columns: lead(['promocion', 'fecha', 'marca', 'participante', 'cupon', 'subvencionado', 'tipoBeneficioTexto'], [nombre('documento'), { id: 'documento', header: 'Nro. documento' }, { id: 'id', header: 'Ítem', type: 'number' }, { id: 'promocion', header: 'Promoción', ref: OFERTA, cell: { image: 'imagen', below: ['marca'] } }, IMAGEN, ...PROMO, { id: 'promocionId', header: 'Código promoción', type: 'number', hidden: true }, { id: 'dispositivo', header: 'Dispositivo', hidden: true }, { id: 'cupon', header: 'Código cupón' },
+    filters: [periodo(3), ...DE_QUIEN, { id: 'uso', label: 'Uso', type: 'select', options: opciones(USO) }, TIPO, SUBVENCION, PARTICIPANTE], card: { title: 'promocion', subtitle: 'marca', photo: 'imagen', fields: ['participante', 'cupon', 'uso', 'tipoBeneficioTexto'], footer: { field: 'fecha', label: 'Fecha', empty: 'Sin fecha' } },
+    totals: [count('Canjes'), sum('usado', 'Cupones usados'), distinct('beneficios', 'Beneficios canjeados', 'promocionId'), distinct('participantes', 'Participantes que canjearon', 'participanteId')],
+    columns: lead(['promocion', 'fecha', 'marca', 'participante', 'cupon', 'uso', 'subvencionado', 'tipoBeneficioTexto'], [nombre('documento'), { id: 'documento', header: 'Nro. documento' }, { id: 'id', header: 'Ítem', type: 'number' }, { id: 'promocion', header: 'Promoción', ref: OFERTA, cell: { image: 'imagen', below: ['marca'] } }, IMAGEN, ...PROMO, { id: 'promocionId', header: 'Código promoción', type: 'number', hidden: true }, { id: 'dispositivo', header: 'Dispositivo', hidden: true }, { id: 'cupon', header: 'Código cupón' }, { id: 'uso', header: 'Uso', type: 'state', states: USO }, { id: 'fechaUso', header: 'Fecha de uso', type: 'date', hidden: true, optional: true },
       { id: 'subvencionado', header: '¿Subvencionado?', type: 'boolean' }, { id: 'tipoBeneficioTexto', header: 'Tipo de beneficio' }, { id: 'operador', header: 'Operador', hidden: true }, ...FECHA, { id: 'anio', header: 'Año canje', hidden: true }, { id: 'mes', header: 'Mes canje', hidden: true }, { id: 'vin', header: 'VIN', module: 'vin' }, { id: 'usuario', header: 'Usuario', hidden: true }]),
   }, ['Canje', 's:ticket-sale']),
   // Una fila por cupón generado, se haya canjeado o no: es lo que baja del límite.

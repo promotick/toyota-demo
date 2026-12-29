@@ -6,10 +6,11 @@ import { DEMO_INVITED, DEMO_USERS } from './demo-users';
 export type Rec = Record<string, unknown> & { id: number };
 export interface Tables {
   catalogos: Rec[]; categorias: Rec[]; marcas: Rec[]; locales: Rec[]; eventos: Rec[]; vin: Rec[]; banners: Rec[]; 'banners-bloque': Rec[]; preguntas: Rec[]; programa: Rec[]; beneficios: Rec[]; inscripciones: Rec[];
-  reutilizables: Rec[]; precarga: Rec[]; lotes: Rec[]; participantes: Rec[]; registros: Rec[]; usuarios: Rec[]; roles: Rec[]; menus: Rec[]; /** Texto del reporte mensual, uno por mes. */ recomendaciones: Rec[];
+  reutilizables: Rec[]; precarga: Rec[]; /** Los cupones usados que informó cada marca. */ usos: Rec[]; lotes: Rec[]; participantes: Rec[]; registros: Rec[]; usuarios: Rec[]; roles: Rec[]; menus: Rec[]; /** Texto del reporte mensual, uno por mes. */ recomendaciones: Rec[];
 }
 export interface Visit { p: number; b: number; fecha: string; hora: string; dispositivo: string }
-export interface Redemption extends Visit { cupon: string }
+/** `usado`: el día en que lo marcó un validador nuestro. */
+export interface Redemption extends Visit { cupon: string; usado?: string }
 /** Un cupón reutilizable que un participante generó, lo haya canjeado o no. */
 export interface Generated extends Visit { cuponId: number; codigo: string }
 export interface Events { visitas: Visit[]; canjes: Redemption[]; generados: Generated[]; intentos: Rec[] }
@@ -135,7 +136,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
       tipoBeneficio, valorBeneficio, ilimitado, stock: ilimitado ? null : int(2, 40) * 25, subvencionado: i % 4 === 1, tope: tipoBeneficio === 'porcentaje' ? Math.max(int(4, 16) * 10, Math.ceil(((PRICES.find(p => p[0] === i + 1)?.[1] ?? 0) * valorBeneficio!) / 1000) * 10) : null, etiquetaTexto: i === 20 ? 'ENVÍO GRATIS' : null,
       canjeable: i !== 15, tipoCanje: canal(pick(['codigo', 'qr', 'web'] as const)), frecuencia: i % 3 === 1 ? 'meses' : 'unica', frecuenciaValor: i % 3 === 1 ? 1 : null, vigenciaCupon: i % 6 === 5 ? 7 : 3, vigenciaUnidad: i % 6 === 5 ? 'dias' : 'horas',
       precioRegular: PRICES.find(p => p[0] === i + 1)?.[1] ?? null, precioDescuento: PRICES.find(p => p[0] === i + 1)?.[2] ?? null, especial: [1, 5, 8, 11, 16].includes(i), localIds: i === 9 ? [store(7), store(7, 1)] : [],
-      precargado: i % 5 === 0, reutilizable: i % 5 === 2, inicioCampania: addDays(today, -int(120, 260)), finCampania: addDays(today, i % 9 === 8 ? -int(5, 30) : int(20, 200)),
+      validador: i % 5 === 2 || i % 5 === 4 ? 'nuestro' : 'marca', precargado: i % 5 === 0, reutilizable: i % 5 === 2, inicioCampania: addDays(today, -int(120, 260)), finCampania: addDays(today, i % 9 === 8 ? -int(5, 30) : int(20, 200)),
       sinFin: false, condiciones: 'Válido presentando el cupón antes de pagar. No se acumula con otras promociones. Un cupón por persona y por compra.', indicaciones: ['Presiona «Usar beneficio» para generar tu cupón.', 'Muéstralo desde tu celular antes de pagar.', 'Espera a que el comercio lo valide.', 'Disfruta tu beneficio.'],
       imagen: img(foto), imagenDetalle: img(foto), fotos: (PHOTOS[i + 1] ?? []).map(([foto, alt]) => ({ src: img(foto), alt })), estado: i % 9 !== 8,
     };
@@ -160,7 +161,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   const programa: Rec[] = [{
     id: 1, nombre, color: '#EB0A1E', imagenLogo: null, bienvenida: `Beneficios exclusivos para clientes ${cliente}`, etiquetaDescuento: 'off', verBanners: true, verBannersBloque: true, verMarcas: true, verEspeciales: true, verEventos: true, verAyuda: true,
     especialesTitulo: 'Beneficios especiales para ti', especialesTexto: 'Seleccionados exclusivamente para ti', otrosSegmentos: 'ocultar', cuponVigencia: 3, cuponVigenciaUnidad: 'horas', cuponesActivos: 1, cuponesAlcance: 'marca',
-    cuponPrefijo: nombre.replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase() + (nombre.startsWith('Toyota') ? 'Y' : 'B'), stockBajo: 20, ingreso: 'app', sesionMinutos: 120, intentosMax: null, bloqueoMinutos: null, diasSinIngreso: 60, dominiosPrueba: 'promotick.com, plazapoints.com',
+    cuponPrefijo: nombre.replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase() + (nombre.startsWith('Toyota') ? 'Y' : 'B'), stockBajo: 20, ingreso: 'app', sesionMinutos: 120, intentosMax: null, bloqueoMinutos: null, vinPlazoDias: 30, diasSinIngreso: 60, dominiosPrueba: 'promotick.com, plazapoints.com',
   }];
   const VCH = 'ABCDEFGHJKLMNPRSTUVWXYZ0123456789';
   const vin: Rec[] = Array.from({ length: 160 }, (_, i) => ({ id: i + 1, vin: 'DEMO' + Array.from({ length: 8 }, () => pick([...VCH])).join('').replace(/O/g, '0') + pad(i + 1, 5), catalogoId: 1 + (i % 3), estado: i % 23 !== 0 }))
@@ -215,7 +216,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   usuarios.push({ id: 4, nombre: 'Jael Montes', correo: 'jael.montes@example.com', rolId: 2, estado: false, ultimoIngreso: `${addDays(today, -96)}T16:42` });
   usuarios.push({ id: 5, ...DEMO_INVITED, rolId: 3, estado: true, ultimoIngreso: null, invitadoEn: `${addDays(today, -2)}T11:20`, invitadoPor: DEMO_USERS[0].nombre });
   const menus: Rec[] = MODULES.map((m, i) => ({ id: i + 1, modulo: m.id, nombre: m.nombre, grupo: m.grupo, orden: (i + 1) * 10, url: m.path, estado: true }));
-  return { catalogos, categorias, marcas, locales, eventos, vin, banners, 'banners-bloque': bloques, preguntas, programa, beneficios, inscripciones, reutilizables, precarga, lotes, participantes, registros, usuarios, roles, menus, recomendaciones: [addMonths(`${today.slice(0, 7)}-01`, -1), today].map((d, i) => ({ id: i + 1, mes: d.slice(0, 7), texto: RECOMENDACIONES, version: 1, actualizadoEn: `${i ? today : addDays(`${today.slice(0, 7)}-01`, -1)}T09:20`, actualizadoPor: DEMO_USERS[1].nombre })) };
+  return { catalogos, categorias, marcas, locales, eventos, vin, banners, 'banners-bloque': bloques, preguntas, programa, beneficios, inscripciones, reutilizables, precarga, usos: [], lotes, participantes, registros, usuarios, roles, menus, recomendaciones: [addMonths(`${today.slice(0, 7)}-01`, -1), today].map((d, i) => ({ id: i + 1, mes: d.slice(0, 7), texto: RECOMENDACIONES, version: 1, actualizadoEn: `${i ? today : addDays(`${today.slice(0, 7)}-01`, -1)}T09:20`, actualizadoPor: DEMO_USERS[1].nombre })) };
 }
 
 /** Participantes que dejaron de ingresar hace más de dos meses. */
@@ -252,10 +253,18 @@ export function seedEvents(t: Tables, today: string, now = '24:00'): Events {
   // Un código cargado por Excel y ya canjeado es el de un canje: los últimos de su beneficio hasta ayer, para que no cambien durante el día. Así se sabe quién lo usó.
   const codes = new Map<number, string[]>(); for (const c of t.precarga) if (c['situacion'] === 'canjeado') { const b = Number(c['beneficioId']); codes.set(b, [...(codes.get(b) ?? []), String(c['codigo'])]); }
   for (const [b, list] of codes) canjes.filter(c => c.b === b && c.fecha < today).slice(-list.length).forEach((c, i) => { c.cupon = list[i]; });
+  seedUses(t, canjes, today);
   const intentos = t.participantes.slice(0, 60).map((p, i) => ({ id: i + 1, usuario: p['usuario'], fallidos: Math.floor(r() ** 3 * 9), exitosos: 1 + Math.floor(r() * 30) }));
   // Usuarios que no son de nadie: mal escritos o alguien probando cuentas.
   for (const [usuario, fallidos] of [['admin', 7], ['participante06o', 3], ['partcipante012', 2]] as const) intentos.push({ id: intentos.length + 1, usuario, fallidos, exitosos: 0 });
   return { visitas, canjes, generados: seedGenerated(t, recent, from, today, now), intentos };
+}
+
+/** Cuatro de cada cinco cupones se usaron. Las marcas ya informaron hasta el mes pasado; lo de este mes sigue por confirmar. */
+function seedUses(t: Tables, canjes: Redemption[], today: string) {
+  const r = rng(5150); const month = startOfMonth(today); const own = new Set(t.beneficios.filter(b => b['validador'] === 'nuestro').map(b => b.id)); const usos: Rec[] = [];
+  for (const c of canjes) { if (r() >= 0.8 || c.fecha >= today) continue; if (own.has(c.b)) c.usado = c.fecha; else if (c.fecha < month) usos.push({ id: usos.length + 1, codigo: c.cupon, fechaUso: c.fecha }); }
+  if (!t.usos.length) t.usos.push(...usos);
 }
 
 /** Los primeros meses del programa, antes de `until`. Tiene su propia semilla: así lo reciente no cambia. */
