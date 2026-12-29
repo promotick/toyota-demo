@@ -9,7 +9,7 @@ import { ActivitySummary } from '../shared/resource/resource.model';
 import { missingFields } from '../shared/resource/resource.util';
 import { Events, LOCALIZACIONES, Rec, Redemption, Tables, Visit, seedEvents, seedTables, SeedBrand } from './seed';
 
-const KEY = 'demo-db-v36';
+const KEY = 'demo-db-v37';
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 /** Distritos del Perú con su provincia y su departamento, por código INEI. */
 const DISTRITOS = (() => {
@@ -39,7 +39,9 @@ export class DemoDb {
   private load(): Tables | null {
     try { const v = JSON.parse(this.storage?.getItem(KEY) ?? 'null') as { today: string; tables: Tables } | null; return v?.today === this.today ? v.tables : null; } catch { return null; }
   }
-  save() { try { this.storage?.setItem(KEY, JSON.stringify({ today: this.today, tables: this.tables })); } catch { /* sin espacio: los cambios duran hasta recargar */ } }
+  /** El segmento lo define el VIN: su participante siempre lleva el mismo. */
+  private followVin() { const by = new Map(this.tables.vin.map(x => [x['vin'], x['catalogoId']])); for (const p of this.tables.participantes) if (p['vin'] && by.has(p['vin'])) p['catalogoId'] = by.get(p['vin']); }
+  save() { this.followVin(); try { this.storage?.setItem(KEY, JSON.stringify({ today: this.today, tables: this.tables })); } catch { /* sin espacio: los cambios duran hasta recargar */ } }
 
   /** Fecha y hora en la zona del programa, sin importar la del equipo. */
   now() { return `${this.today}T${new Intl.DateTimeFormat('en-GB', { timeZone: this.zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())}`; }
@@ -150,8 +152,11 @@ export class DemoDb {
   hasStore(b: Record<string, unknown>) { return this.scope(b as Rec).some(l => l['estado']); }
   /** Entradas que ya tienen dueño: la de cada persona y las de sus acompañantes. */
   taken(eventoId: number) { return this.tables.inscripciones.filter(x => x['eventoId'] === eventoId && (x['situacion'] === 'confirmada' || x['situacion'] === 'ganador')).reduce((a, x) => a + 1 + Number(x['acompanantes']), 0); }
-  /** Quienes entran al sorteo o, si ya se hizo, a los reemplazos. Una cuenta inactiva no participa. */
-  candidates(e: Rec) { const from = e['sorteadoEn'] ? 'no-seleccionado' : 'en-sorteo'; return this.tables.inscripciones.filter(x => x['eventoId'] === e.id && x['situacion'] === from && this.find('participantes', x['participanteId'])?.['estado']); }
+  /** Quienes entran al sorteo o, si ya se hizo, a los reemplazos. Las cuentas inactivas y las de prueba no participan. */
+  candidates(e: Rec) {
+    const from = e['sorteadoEn'] ? 'no-seleccionado' : 'en-sorteo';
+    return this.tables.inscripciones.filter(x => { if (x['eventoId'] !== e.id || x['situacion'] !== from) return false; const p = this.find('participantes', x['participanteId']); return !!p?.['estado'] && !this.isTest(p['email']); });
+  }
   event(e: Rec): Rec {
     const now = this.now(); const mine = this.tables.inscripciones.filter(x => x['eventoId'] === e.id); const raffle = e['modalidad'] === 'sorteo'; const free = Math.max(0, Number(e['aforo']) - this.taken(e.id));
     const winners = mine.filter(x => x['situacion'] === 'ganador').length;
@@ -246,14 +251,14 @@ export class DemoDb {
     for (const v of this.events.visitas) { const k = `${v.p}|${v.fecha}|${v.dispositivo}`; const x = m.get(k); if (x) x.n++; else m.set(k, { ...v, n: 1 }); }
     return [...m.values()].map((v, i) => ({ id: i + 1, ...this.who(v), dispositivo: v.dispositivo, accesos: v.n, fecha: v.fecha }));
   }
-  /** Quienes dejaron su correo sin completar el VIN, y participantes activos que no ingresan hace `diasSinIngreso` días o más. */
+  /** A quienes les falta el VIN (solo dejaron su correo, o participan desde antes de pedirlo), y participantes activos que no ingresan hace `diasSinIngreso` días o más. */
   private toContact(): Rec[] {
     const ago = (d: string) => Math.round((Date.parse(this.today) - Date.parse(d)) / 864e5); const last = new Map(this.events.visitas.map(v => [v.p, v.fecha])); const limit = Number(this.tables.programa[0]['diasSinIngreso'] ?? 60);
     const sinVin = this.tables.registros.map((x): Rec => ({ id: x.id * 2, participanteId: null, email: x['email'], participante: null, nombres: null, apellidoPaterno: null, movil: null, segmento: null, motivo: 'sin-vin', dias: ago(x['fechaRegistro'] as string), ultimoIngreso: null, fechaRegistro: x['fechaRegistro'], consentimiento: 'sin-dato' }));
     const sinIngresar = this.tables.participantes.filter(p => p['estado']).map((p): Rec => {
       const ultimoIngreso = last.get(p.id) ?? null;
-      return { id: p.id * 2 + 1, participanteId: p.id, email: p['email'], participante: `${p['nombres']} ${p['apellidoPaterno']}`, nombres: p['nombres'], apellidoPaterno: p['apellidoPaterno'], movil: p['movil'], segmento: this.name('catalogos', p['catalogoId']), motivo: 'sin-ingresar', dias: ago(ultimoIngreso ?? (p['fechaRegistro'] as string)), ultimoIngreso, fechaRegistro: p['fechaRegistro'], consentimiento: p['aceptaDatos'] ? 'si' : 'no' };
-    }).filter(x => Number(x['dias']) >= limit);
+      return { id: p.id * 2 + 1, participanteId: p.id, email: p['email'], participante: `${p['nombres']} ${p['apellidoPaterno']}`, nombres: p['nombres'], apellidoPaterno: p['apellidoPaterno'], movil: p['movil'], segmento: this.name('catalogos', p['catalogoId']), motivo: 'sin-ingresar', dias: ago(ultimoIngreso ?? (p['fechaRegistro'] as string)), ultimoIngreso, fechaRegistro: p['fechaRegistro'], consentimiento: p['aceptaDatos'] ? 'si' : 'no', ...(p['vin'] ? {} : { motivo: 'sin-vin', dias: ago(p['fechaRegistro'] as string) }) };
+    }).filter(x => x['motivo'] === 'sin-vin' || Number(x['dias']) >= limit);
     return [...sinVin, ...sinIngresar].map(x => ({ ...x, prueba: this.isTest(x['email']), sinVin: Number(x['motivo'] === 'sin-vin'), sinIngresar: Number(x['motivo'] === 'sin-ingresar'), noAcepta: Number(x['consentimiento'] === 'no') }));
   }
   private participants(): Rec[] {
@@ -263,7 +268,7 @@ export class DemoDb {
     return this.tables.participantes.map(p => {
       const v = vis.get(p.id); const c = red.get(p.id); const pv = v && this.promo(v.v.b); const pc = c && this.promo(c.v.b); const f = p['fechaRegistro'] as string;
       return {
-        ...p, prueba: this.isTest(p['email']), catalogo: this.name('catalogos', p['catalogoId']), vinId: vins.get(p['vin']) ?? null, estadoTexto: p['estado'] ? 'Activo' : 'Inactivo', anioCrea: year(f), mesCrea: month(f), visitas: v?.n ?? 0, anioVisita: year(v?.v.fecha), mesVisita: month(v?.v.fecha), categoriaVisita: pv?.categoria ?? null, marcaVisita: pv?.marca ?? null,
+        ...p, prueba: this.isTest(p['email']), catalogo: this.name('catalogos', p['catalogoId']), vinId: vins.get(p['vin']) ?? null, conVin: !!p['vin'], estadoTexto: p['estado'] ? 'Activo' : 'Inactivo', anioCrea: year(f), mesCrea: month(f), visitas: v?.n ?? 0, anioVisita: year(v?.v.fecha), mesVisita: month(v?.v.fecha), categoriaVisita: pv?.categoria ?? null, marcaVisita: pv?.marca ?? null,
         canjes: c?.n ?? 0, anioCanje: year(c?.v.fecha), mesCanje: month(c?.v.fecha), categoriaCanje: pc?.categoria ?? null, marcaCanje: pc?.marca ?? null,
       };
     });
@@ -353,7 +358,7 @@ export class DemoDb {
   /** Todo desde el inicio del programa hasta la fecha de corte, comparado con otro corte. */
   monthlyReport(corte: string, comparar: string): MonthlyReport {
     const desde = this.launch(); const until = <X extends Visit>(l: X[], d: string) => l.filter(x => x.fecha <= d);
-    const cut = (d: string): Cut => { const c = until(this.real.canjes, d); return { fecha: d, ...this.signups(d), visitaron: new Set(until(this.real.visitas, d).map(x => x.p)).size, canjearon: new Set(c.map(x => x.p)).size, cupones: c.length }; };
+    const cut = (d: string): Cut => { const c = until(this.real.canjes, d); return { fecha: d, ...this.signups(d), visitaron: new Set(until(this.real.visitas, d).map(x => x.p)).size, canjearon: new Set(c.map(x => x.p)).size, cupones: c.length, visitas: until(this.real.visitas, d).length }; };
     const v = until(this.real.visitas, corte); const c = until(this.real.canjes, corte);
     const group = (key: (x: Visit) => string): Interest[] => {
       const m = new Map<string, Interest>(); const at = (x: Visit) => { const nombre = key(x); if (!m.has(nombre)) m.set(nombre, { nombre, visitas: 0, canjes: 0 }); return m.get(nombre)!; };

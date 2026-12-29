@@ -42,7 +42,7 @@ export function applyProgram(def: ResourceDef, program: ProgramConfig): Resource
     },
     totals: def.totals?.filter(t => (!t.field || !hidden.has(t.field)) && !(t.module && off.has(t.module))).map(t => ({ ...t, label: tag('total.' + t.id, t.label) })),
     filters: def.filters?.filter(keep).map(f => ({ ...f, label: tag(f.id, f.label), ...(f.options ? { options: f.options.filter(x => !x.module || !off.has(x.module)) } : {}) })),
-    importer: def.importer && { ...def.importer, columns: def.importer.columns.filter(c => !hidden.has(c.key) && !(c.module && off.has(c.module))).map(c => (c.rule ? { ...c, required: program.reglas[c.rule] } : c)) },
+    importer: def.importer && { ...def.importer, guides: def.importer.guides?.filter(g => def.importer!.columns.some(c => c.lookup === g.lookup && !(c.unless && program.reglas[c.unless])) || !def.importer!.columns.some(c => c.lookup === g.lookup)), columns: def.importer.columns.filter(c => !hidden.has(c.key) && !(c.module && off.has(c.module)) && !(c.unless && program.reglas[c.unless])).map(c => (c.rule ? { ...c, required: program.reglas[c.rule] } : c)) },
     form: def.form && {
       ...def.form,
       sections: def.form.sections

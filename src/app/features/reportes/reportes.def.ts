@@ -2,7 +2,7 @@ import { IconName } from '@zonacards/ui/icon';
 import { ColumnDef, DetailDef, FilterDef, ResourceDef, TotalDef } from '../../shared/resource/resource.model';
 import { TIPOS_BENEFICIO } from '../beneficios/beneficios.def';
 import { EVENTOS, INSCRIPCION } from '../eventos/eventos.def';
-import { COLUMNAS_PARTICIPANTE, PARTICIPANTES } from '../participantes/participantes.def';
+import { COLUMNAS_PARTICIPANTE, CON_VIN, PARTICIPANTES } from '../participantes/participantes.def';
 
 const periodo = (defaultMonths: number, label = 'Periodo', field = 'fecha'): FilterDef => ({ id: 'periodo', label, field, type: 'daterange', defaultMonths });
 const SUBVENCION: FilterDef = { id: 'subvencionado', label: 'Subvención', type: 'select', options: [{ value: '1', label: 'Sí' }, { value: '0', label: 'No' }] };
@@ -37,8 +37,8 @@ const ficha = (title: string, icon: IconName, columns: readonly ColumnDef[]): De
 };
 
 type States = NonNullable<ColumnDef['states']>;
-/** Por qué conviene escribirle. Sin VIN no pudo entrar; sin ingresar, dejó de hacerlo o nunca entró. */
-const MOTIVO: States = { 'sin-vin': { label: 'Registro sin VIN', tone: 'warning', icon: 's:hourglass' }, 'sin-ingresar': { label: 'Sin ingresar', tone: 'info', icon: 's:clock-circle' } };
+/** Por qué conviene escribirle. Sin VIN le falta completar su registro; sin ingresar, dejó de hacerlo o nunca entró. */
+const MOTIVO: States = { 'sin-vin': { label: 'Sin VIN', tone: 'warning', icon: 's:hourglass' }, 'sin-ingresar': { label: 'Sin ingresar', tone: 'info', icon: 's:clock-circle' } };
 const CONSENTIMIENTO: States = { si: { label: 'Sí', tone: 'success', icon: 's:check-circle' }, no: { label: 'No', tone: 'danger', icon: 's:close-circle' }, 'sin-dato': { label: 'Sin dato', tone: 'neutral', icon: 's:info-circle' } };
 const opciones = (s: States) => Object.entries(s).map(([value, x]) => ({ value, label: x.label }));
 
@@ -47,7 +47,7 @@ const DE_EVENTO = (ids: readonly string[]) => EVENTOS.filters!.filter(f => ids.i
 export const REPORTES: Record<string, ResourceDef> = {
   'reporte-participantes': report({
     module: 'reporte-participantes', titulo: 'Registros de participantes', icon: 's:user-check', sort: { id: 'fechaRegistro', desc: true }, search: { placeholder: 'Nombre, documento o email', fields: ['nombres', 'apellidoPaterno', 'nroDocumento', 'usuario', 'email'] },
-    filters: [periodo(3, 'Fecha de registro', 'fechaRegistro')], card: { title: 'nombres', titleExtra: 'apellidoPaterno', subtitle: 'email', fields: ['nroDocumento', 'fechaRegistro', 'visitas', 'canjes'] },
+    filters: [periodo(3, 'Fecha de registro', 'fechaRegistro'), CON_VIN], card: { title: 'nombres', titleExtra: 'apellidoPaterno', subtitle: 'email', fields: ['nroDocumento', 'fechaRegistro', 'visitas', 'canjes'] },
     totals: [count('Participantes registrados'), sum('visitas', 'Visitas acumuladas'), sum('canjes', 'Canjes acumulados')],
     columns: lead(['nombres', 'apellidoPaterno', 'tipoDocumento', 'nroDocumento', 'fechaRegistro', 'visitas', 'canjes'], [...COLUMNAS_PARTICIPANTE, { id: 'estadoTexto', header: 'Estado' }]), detail: { groups: PARTICIPANTES.detail!.groups },
   }),
@@ -76,7 +76,7 @@ export const REPORTES: Record<string, ResourceDef> = {
     module: 'reporte-comunicar', titulo: 'Listas para comunicar', singular: 'persona', plural: 'personas', icon: 's:plain', sort: { id: 'dias', desc: false }, search: { placeholder: 'Correo o nombre', fields: ['email', 'participante'], global: [] },
     filters: [{ id: 'motivo', label: 'Motivo', type: 'select', options: opciones(MOTIVO).map(o => (o.value === 'sin-vin' ? { ...o, module: 'vin' } : o)) }, { id: 'consentimiento', label: 'Acepta uso de datos', type: 'select', options: opciones(CONSENTIMIENTO) }, { id: 'periodo', label: 'Fecha de registro', field: 'fechaRegistro', type: 'daterange' }],
     card: { title: 'email', subtitle: 'participante', fields: ['ultimoIngreso', 'dias'], footer: { field: 'fechaRegistro', state: 'motivo', label: 'Registro', empty: '—' } },
-    totals: [count('Personas'), { ...sum('sinVin', 'Registros sin VIN'), module: 'vin' }, sum('sinIngresar', 'Sin ingresar'), sum('noAcepta', 'No aceptan uso de datos')],
+    totals: [count('Personas'), { ...sum('sinVin', 'Sin VIN'), module: 'vin' }, sum('sinIngresar', 'Sin ingresar'), sum('noAcepta', 'No aceptan uso de datos')],
     columns: [{ id: 'email', header: 'Correo', sortable: true, cell: { below: ['participante'] } }, { id: 'participante', header: 'Participante', ref: QUIEN, screenOnly: true }, { id: 'nombres', header: 'Nombres', hidden: true }, { id: 'apellidoPaterno', header: 'Apellido paterno', hidden: true }, { id: 'motivo', header: 'Motivo', type: 'state', states: MOTIVO }, { id: 'dias', header: 'Días transcurridos', type: 'number', sortable: true }, { id: 'ultimoIngreso', header: 'Último ingreso', type: 'date', sortable: true, empty: 'Nunca' }, { id: 'fechaRegistro', header: 'Fecha registro', type: 'date', sortable: true }, { id: 'consentimiento', header: 'Acepta uso de datos', type: 'state', states: CONSENTIMIENTO }, { id: 'segmento', header: 'Segmento' }, { id: 'movil', header: 'Móvil', hidden: true }],
     detail: { groups: [{ title: 'Contacto', icon: 's:user-rounded', fields: ['email', 'participante', 'movil', 'segmento', 'consentimiento'] }, { title: 'Motivo', icon: 's:plain', fields: ['motivo', 'dias', 'ultimoIngreso', 'fechaRegistro'] }] },
   }),

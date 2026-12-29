@@ -180,7 +180,7 @@ export interface FormDef {
 }
 
 /** `decimal` se valida como texto en el motor de Excel y como número en la API. */
-export type ImportColumn = BulkColumn & { decimal?: boolean; lookup?: LookupName; /** Fecha que no puede haber pasado. */ future?: boolean; /** Obligatorio en el formulario, pero en el Excel puede quedar para después. */ later?: boolean; /** Varios IDs en la celda, separados por punto y coma. */ list?: boolean; /** Solo al crear: en un registro que ya existe no cambia. */ fixed?: boolean; /** Módulo del que depende: sin él, la columna no va. */ module?: string; /** Regla del programa que la vuelve obligatoria. */ rule?: keyof ProgramConfig['reglas'] };
+export type ImportColumn = BulkColumn & { decimal?: boolean; lookup?: LookupName; /** Fecha que no puede haber pasado. */ future?: boolean; /** Obligatorio en el formulario, pero en el Excel puede quedar para después. */ later?: boolean; /** Varios IDs en la celda, separados por punto y coma. */ list?: boolean; /** Solo al crear: en un registro que ya existe no cambia. */ fixed?: boolean; /** Módulo del que depende: sin él, la columna no va. */ module?: string; /** Regla del programa que la vuelve obligatoria. */ rule?: keyof ProgramConfig['reglas']; /** Regla del programa con la que esta columna sobra. */ unless?: keyof ProgramConfig['reglas'] };
 
 export interface ImportDef {
   /** Qué pasa con lo importado, si no es evidente. */

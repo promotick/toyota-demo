@@ -2,7 +2,7 @@ import { FieldDef, ResourceDef } from '../../shared/resource/resource.model';
 import { VIGENCIAS } from '../beneficios/beneficios.def';
 import { ESTILOS_ETIQUETA } from '../beneficios/oferta';
 
-const ALCANCE = [{ value: 'total', label: 'En todo el programa', hint: 'Suma sus cupones de todos los beneficios.' }, { value: 'beneficio', label: 'Por cada beneficio', hint: 'Cada beneficio lleva su propia cuenta.' }] as const;
+const ALCANCE = [{ value: 'total', label: 'En todo el programa', hint: 'Suma sus cupones de todos los beneficios.' }, { value: 'marca', label: 'Por cada marca', hint: 'Puede tener cupones de varias marcas a la vez.' }, { value: 'beneficio', label: 'Por cada beneficio', hint: 'Cada beneficio lleva su propia cuenta.' }] as const;
 const INGRESO = [{ value: 'app', label: 'Desde la app, sin formulario' }, { value: 'documento', label: 'Con documento de identidad' }] as const;
 const conDocumento = (v: Record<string, unknown>) => v['ingreso'] === 'documento';
 const names = (o: readonly { value: string; label: string }[]) => Object.fromEntries(o.map(x => [x.value, { label: x.label, tone: 'neutral' as const, icon: 's:info-circle' as const }]));
@@ -81,7 +81,7 @@ export const PROGRAMA: ResourceDef = {
       { title: 'Cupones', fields: CUPONES },
       { title: 'Acceso', description: 'Cómo entran los participantes a la plataforma, no a este panel.', fields: ACCESO },
       { title: 'Listas para comunicar', description: 'A quién conviene escribirle para que vuelva.', fields: LISTAS },
-      { title: 'Cuentas de prueba', description: 'Los participantes con estos correos no se cuentan en el Dashboard ni en los reportes. Siguen en Participantes y pueden usar la plataforma.', fields: PRUEBAS },
+      { title: 'Cuentas de prueba', description: 'Los participantes con estos correos no se cuentan en el Dashboard ni en los reportes y no entran en los sorteos. Siguen en Participantes y pueden usar la plataforma.', fields: PRUEBAS },
     ],
     rules: [{ field: 'cuponVigencia', message: 'En días, como máximo 365.', valid: v => v['cuponVigenciaUnidad'] !== 'dias' || Number(v['cuponVigencia']) <= 365 }],
   },

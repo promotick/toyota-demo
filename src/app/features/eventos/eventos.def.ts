@@ -45,7 +45,8 @@ export const EVENTOS: ResourceDef = {
   notices: [
     { tone: 'info', title: 'Todavía no se publica', when: r => r['situacion'] === 'programado', text: r => `Los participantes lo verán desde el ${String(r['fechaPublicacion']).split('-').reverse().join('/')}.` },
     { tone: 'info', title: 'Listo para sortear', when: r => r['situacion'] === 'por-sortear' && Number(r['candidatos']) > 0, text: r => `La inscripción cerró con ${Number(r['candidatos']) === 1 ? '1 persona' : `${r['candidatos']} personas`} en el sorteo.` },
-    { tone: 'warning', title: 'Nadie se inscribió', when: r => r['situacion'] === 'por-sortear' && !Number(r['candidatos']), text: () => 'La inscripción cerró sin participantes. Para reabrirla, cambia la fecha del sorteo.' },
+    { tone: 'warning', title: 'Nadie se inscribió', when: r => r['situacion'] === 'por-sortear' && !Number(r['inscripciones']), text: () => 'La inscripción cerró sin participantes. Para reabrirla, cambia la fecha del sorteo.' },
+    { tone: 'warning', title: 'No hay a quién sortear', when: r => r['situacion'] === 'por-sortear' && !Number(r['candidatos']) && Number(r['inscripciones']) > 0, text: () => 'Las cuentas de prueba y las inactivas no entran en el sorteo. Para reabrir la inscripción, cambia la fecha del sorteo.' },
     { tone: 'warning', title: 'Faltan ganadores', when: r => r['situacion'] === 'sorteado' && Number(r['vacantes']) > 0, text: r => `${Number(r['vacantes']) === 1 ? 'Queda 1 lugar libre' : `Quedan ${r['vacantes']} lugares libres`}. ${Number(r['candidatos']) ? 'Puedes sortearlo entre quienes no salieron elegidos.' : 'Ya no hay inscritos para reemplazar.'}` },
   ],
   columns: [

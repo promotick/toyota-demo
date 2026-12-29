@@ -613,9 +613,11 @@ test('«Imagen» en Columnas oculta la foto de la primera columna, y no hay otra
 });
 test('Columnas: cada casilla controla el dato donde se ve; si su celda se oculta, pasa a su columna', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/locales?vista=tabla'); const main = page.getByRole('main'); const first = main.getByRole('row').nth(1).getByRole('cell').nth(1); await expect(first.locator('app-image')).toBeVisible(); await expect(first.getByRole('link')).toBeVisible();
-  const set = async (...names: string[]) => { await page.getByRole('button', { name: 'Columnas' }).click(); for (const n of names) await page.getByRole('checkbox', { name: n, exact: true }).click(); await page.keyboard.press('Escape'); };
+  // El panel tarda un instante en irse: abrirlo de nuevo antes deja dos a la vez.
+  const close = async () => { await page.keyboard.press('Escape'); await expect(page.getByRole('checkbox', { name: 'Zona', exact: true })).toHaveCount(0); };
+  const set = async (...names: string[]) => { await page.getByRole('button', { name: 'Columnas' }).click(); for (const n of names) await page.getByRole('checkbox', { name: n, exact: true }).click(); await close(); };
   const header = (name: string) => page.getByRole('columnheader', { name: new RegExp('^' + name) });
-  await page.getByRole('button', { name: 'Columnas' }).click(); await expect(page.getByRole('checkbox', { name: 'Marca', exact: true })).toBeChecked(); await expect(page.getByRole('checkbox', { name: 'Zona', exact: true })).toBeChecked(); await expectAccessible(page); await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Columnas' }).click(); await expect(page.getByRole('checkbox', { name: 'Marca', exact: true })).toBeChecked(); await expect(page.getByRole('checkbox', { name: 'Zona', exact: true })).toBeChecked(); await expectAccessible(page); await close();
   await set('Marca'); await expect(first.getByRole('link')).toHaveCount(0); await expect(header('Marca')).toHaveCount(0);
   await expect(header('Zona')).toHaveCount(0); await set('Dirección'); await expect(header('Dirección')).toHaveCount(0); await expect(header('Zona')).toBeVisible();
   await page.reload(); await expect(header('Zona')).toBeVisible(); await expect(first.getByRole('link')).toHaveCount(0);
@@ -949,11 +951,12 @@ test('banners: cada tipo tiene su módulo, con su medida', async ({ page }) => {
   await page.goto('/administracion/banners-bloque/registrar'); await expect(page.getByRole('dialog', { name: 'Nuevo banner' })).toContainText('Proporción 7:5. Ideal: 1400 × 1000 px.'); await expect(page.getByText('Dónde se muestra')).toHaveCount(0); await expectAccessible(page);
 });
 test('mapa: el pin y el distrito se siguen, y se puede deshacer', async ({ page }) => {
-  await login(page, 'Marketing', '/beneficios/locales/1'); const map = page.getByRole('group', { name: 'Ubicación en el mapa' }); const place = page.getByRole('group', { name: 'Departamento, provincia y distrito' });
+  await login(page, 'Marketing', '/beneficios/locales/1'); const map = page.getByRole('group', { name: 'Ubicación en el mapa' }); const note = map.locator('div[role="status"]'); const place = page.getByRole('group', { name: 'Departamento, provincia y distrito' });
+  await expect(page.getByRole('group', { name: 'Ubicación en el mapa', exact: true })).toHaveCount(1); const link = await map.getByRole('button', { name: 'Escribir coordenadas' }).evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(e.closest('zc-location-picker')!.getBoundingClientRect().right - r.getBoundingClientRect().right); }); expect(link).toBe(0);
   await expect(place).toContainText('Miraflores'); await map.getByRole('button', { name: 'Escribir coordenadas' }).click(); const lat = map.getByRole('textbox', { name: /Latitud/ }); const lng = map.getByRole('textbox', { name: /Longitud/ }); const old = await lat.inputValue();
   await lat.fill('-16.399'); await lng.fill('-71.535'); await expect(place).toContainText('Miraflores'); await lng.press('Tab');
-  await expect(map.getByRole('status')).toContainText('Cambiamos el distrito a Arequipa'); await expect(place).not.toContainText('Miraflores'); await expectAccessible(page);
-  await map.getByRole('button', { name: 'Deshacer' }).click(); await expect(place).toContainText('Miraflores'); await expect(map.getByRole('status')).toHaveText(''); await map.getByRole('button', { name: 'Escribir coordenadas' }).click(); await expect(lat).toHaveValue(old);
+  await expect(note).toContainText('Cambiamos el distrito a Arequipa'); await expect(place).not.toContainText('Miraflores'); await expectAccessible(page);
+  await map.getByRole('button', { name: 'Deshacer' }).click(); await expect(place).toContainText('Miraflores'); await expect(note).toHaveText(''); await map.getByRole('button', { name: 'Escribir coordenadas' }).click(); await expect(lat).toHaveValue(old);
 });
 test('cupón canjeado: la tabla y la ficha dicen quién lo canjeó', async ({ page }) => {
   await login(page, 'Administrador', '/beneficios/cupones-un-solo-uso?f.situacion=canjeado'); await expect(page.getByRole('columnheader', { name: 'Lo canjeó' })).toBeVisible();
@@ -1003,7 +1006,7 @@ test('listas para comunicar: se filtran por motivo, se descargan y llevan al par
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar Excel' }).first().click()]); expect(file.suggestedFilename()).toContain('.xlsx');
   await row.getByRole('button', { name: /^Acciones/ }).click(); await page.getByRole('menuitem', { name: 'Ver detalle' }).click(); const panel = page.getByRole('dialog'); await expect(panel).toContainText('Días transcurridos'); await expectAccessible(page);
   await panel.getByRole('link').first().click(); await expect(page.getByRole('dialog').last()).toContainText('Visitas');
-  await page.goto('/participantes/comunicar?f.motivo=sin-vin'); await expect(page.getByRole('row').nth(1)).toContainText('Registro sin VIN'); await expect(page.getByRole('row').nth(1)).toContainText('Nunca');
+  await page.goto('/participantes/comunicar?f.motivo=sin-vin'); await expect(page.getByRole('row').nth(1)).toContainText('Sin VIN'); await expect(page.getByRole('row').nth(1)).toContainText('Nunca');
 });
 test('resumen por evento: lleva a sus inscripciones y descarga a sus asistentes', async ({ page }) => {
   await login(page, 'Consulta', '/reportes/por-evento'); await expect(h1(page)).toHaveText('Resumen por evento'); const row = page.getByRole('row', { name: /Encuentro de participantes/ }); await expectAccessible(page);
@@ -1031,4 +1034,15 @@ test('el PDF del reporte es un documento aparte que solo existe al imprimir', as
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); await page.emulateMedia({ media: 'print' }); await expect(sheet).toBeVisible(); await expect(sheet).toContainText('Recordar el registro pendiente'); await expect(sheet).not.toContainText('Sin guardar');
   await expect(page.locator('h1:visible')).toHaveCount(1); await expect(sheet.locator('svg polyline')).toHaveCount(4); await expect(page.getByRole('button', { name: 'Guardar recomendaciones' })).toBeHidden(); expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--pie'))).toContain('Generado por Promotick para Toyota · Corte al');
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint'))); await page.emulateMedia({ media: 'screen' }); await expect(sheet).toHaveCount(0); await expect(page.getByRole('region', { name: 'Recomendaciones' }).getByRole('textbox')).toContainText('Sin guardar');
+});
+test('sin VIN: se filtran en Participantes y se descargan desde su reporte', async ({ page }) => {
+  await login(page, 'Administrador', '/participantes/lista?f.conVin=0'); const rows = page.getByRole('main').getByRole('row'); await expect(rows).toHaveCount(4); await expect(rows.nth(1)).toContainText('Sin VIN'); await expectAccessible(page);
+  await page.goto('/reportes/participantes?f.conVin=0&f.periodo=2020-01-01~2099-12-31'); await expect(rows).toHaveCount(4); await expect(page.getByRole('button', { name: /Excel/ }).first()).toBeEnabled();
+});
+test('reporte mensual: la tasa de canje se lee en pantalla y en el PDF', async ({ page }) => {
+  await login(page, 'Consulta', '/reportes/mensual'); const line = page.getByText(/canjes en .* visitas a beneficios/); await expect(line).toBeVisible(); await expect(page.getByText('Tasa de canje', { exact: true })).toBeVisible();
+  const text = await line.locator('xpath=ancestor::p').innerText(); expect(text).toMatch(/^Tasa de canje \d/); const [canjes, visitas] = text.match(/([\d,]+) canjes en ([\d,]+)/)!.slice(1).map(x => Number(x.replace(/,/g, ''))); expect(text).toContain(`${Math.round((canjes / visitas) * 1000) / 10} %`);
+});
+test('programa: el límite de cupones se puede contar por cada marca', async ({ page }) => {
+  await login(page, 'Administrador', '/administracion/programa'); await expect(page.getByRole('main')).toContainText('Por cada marca');
 });

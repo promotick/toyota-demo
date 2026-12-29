@@ -159,6 +159,7 @@ describe('datos', () => {
     const canjes = await list('canjes'); const visitas = await list('beneficios-visitados');
     expect([r.cupones, r.canjearon]).toEqual([canjes.registros, canjes.participantes]); expect(r.visitaron).toBe(visitas.participantes);
     for (const k of ['categorias', 'segmentos', 'marcas']) { expect(sum(r[k], 'canjes')).toBe(r.cupones); expect(sum(r[k], 'visitas')).toBe(sum(r.meses, 'visitas')); }
+    expect(r.visitas).toBe(sum(r.meses, 'visitas')); expect(r.anterior.visitas).toBeLessThan(r.visitas);
     expect(sum(r.meses, 'registros')).toBe(r.registrados); expect(r.meses.at(-1).acumulado).toBe(r.registrados); expect(r.meses.slice(-6).every((m: any) => m.visitas > 0)).toBe(true);
     expect(r.registrados).toBeGreaterThan(r.completos); expect(r.completos).toBeGreaterThanOrEqual(r.visitaron); expect(r.visitaron).toBeGreaterThanOrEqual(r.canjearon); expect(r.anterior.registrados).toBeLessThan(r.registrados);
     const e = (await call('GET', `/obtenerDetalleDashboard/${today.slice(0, 7)}`)).data.embudo; expect([e.registrados, e.completos]).toEqual([r.registrados, r.completos]);
@@ -207,7 +208,8 @@ describe('datos', () => {
   });
   it('listas para comunicar: registros sin VIN y participantes que dejaron de ingresar', async () => {
     const list = async (filtros: object = {}) => (await call('POST', '/participantes/comunicar/listar', { start: 0, length: 100, filtros })).data; const db = new DemoDb('America/Lima', store); const all = await list();
-    const vin = await list({ motivo: 'sin-vin' }); expect(vin.recordsFiltered).toBe(169); expect(vin.data.every((x: any) => x.participante === null && x.consentimiento === 'sin-dato')).toBe(true); // 170 menos la cuenta de prueba
+    const vin = await list({ motivo: 'sin-vin' }); expect(vin.recordsFiltered).toBe(172); // 170 registros menos la cuenta de prueba, y 3 participantes de antes de pedir el VIN
+    expect(vin.data.every((x: any) => x.participanteId ? x.consentimiento !== 'sin-dato' : x.consentimiento === 'sin-dato')).toBe(true); const cut = (await call('GET', `/reportes/mensual/${db.today}?comparar=${addDays(db.today, -30)}`)).data; expect(cut.registrados - cut.completos).toBe(172);
     const away = await list({ motivo: 'sin-ingresar' }); expect(away.recordsFiltered).toBeGreaterThan(3); expect(all.totales).toMatchObject({ registros: vin.recordsFiltered + away.recordsFiltered, sinVin: vin.recordsFiltered, sinIngresar: away.recordsFiltered });
     for (const x of away.data) { const p = db.tables.participantes.find(y => y.id === x.participanteId)!; const last = db.events.visitas.filter(v => v.p === p.id).at(-1)?.fecha ?? p['fechaRegistro']; expect(x.dias).toBeGreaterThanOrEqual(60); expect(x.dias).toBe(Math.round((Date.parse(db.today) - Date.parse(last as string)) / 864e5)); expect(p['estado']).toBe(true); }
     const p = (await call('GET', '/administracion/programa/1')).data; expect((await call('POST', '/administracion/programa/guardar', { ...p, diasSinIngreso: 3 })).status).toBe(422);
@@ -537,8 +539,24 @@ describe('segmentos, VIN, banners e invitados', () => {
     expect((await send('/participantes/importar/subir-excel', [HEAD, [7, '', '', 'Nuevo nombre', '', '', '', used]])).data).toMatchObject({ actualizados: 1, conError: 0 });
     expect((await send('/participantes/importar/subir-excel', [['ID', 'VIN'], [8, used]])).data.errores[0].mensaje).toBe('Ya es de otro participante.');
   });
-  it('todos los participantes tienen su VIN, y ninguno se repite', async () => {
-    const vins = server.db.tables.participantes.map(p => p['vin']); expect(vins.every(Boolean)).toBe(true); expect(new Set(vins).size).toBe(vins.length);
+  it('ningún VIN se repite, y quienes no lo tienen se encuentran con un filtro', async () => {
+    const vins = server.db.tables.participantes.map(p => p['vin']).filter(Boolean); expect(new Set(vins).size).toBe(vins.length);
+    const none = await list('/participantes', { conVin: '0' }); expect(none.recordsFiltered).toBe(240 - vins.length); expect(none.data.length && none.data.every((x: any) => !x.vin)).toBe(true); expect((await list('/participantes', { conVin: '1' })).recordsFiltered).toBe(vins.length);
+    expect((await list('/reportes/participantes', { conVin: '0' })).recordsFiltered).toBe(none.recordsFiltered); expect((await call('GET', '/reportes/participantes/descargar-excel?f.conVin=0')).status).toBe(200);
+    // Al recibir su VIN toma su segmento, aunque el archivo diga otro.
+    const free = (await list('/administracion/vin', { asignacion: 'disponible', catalogoId: '3' })).data[0]; const id = none.data[0].id;
+    expect((await send('/participantes/importar/subir-excel', [['ID', 'VIN', 'ID segmento'], [id, free.vin, 1]])).data).toMatchObject({ actualizados: 1, conError: 0 }); expect((await call('GET', '/participantes/' + id)).data).toMatchObject({ vin: free.vin, catalogoId: 3 });
+  });
+  it('el segmento del participante es el de su VIN: al crear, y cuando el VIN cambia', async () => {
+    const free = (await list('/administracion/vin', { asignacion: 'disponible', catalogoId: '2' })).data[0]; const doc = '90000077';
+    expect((await send('/participantes/importar/subir-excel', [['Tipo documento', 'Nro documento', 'Nombres', 'Apellido paterno', 'Email', 'VIN'], ['DNI', doc, 'Ana', 'Ruiz', 'p77@example.com', free.vin]])).data).toMatchObject({ creados: 1, conError: 0 });
+    const mine = () => server.db.tables.participantes.find(p => p['nroDocumento'] === doc)!; expect(mine()['catalogoId']).toBe(2);
+    expect((await send('/administracion/vin/subir-excel', [['ID', 'ID segmento'], [free.id, 3]])).data).toMatchObject({ actualizados: 1, conError: 0 }); expect(mine()['catalogoId']).toBe(3);
+  });
+  it('las cuentas de prueba se inscriben, pero no entran en el sorteo', async () => {
+    const tests = new Set(server.db.tables.participantes.filter(p => /@(promotick|plazapoints)\.com$/.test(String(p['email']))).map(p => p.id)); const e = server.db.tables.eventos.find(x => x.id === 3)!;
+    const waiting = server.db.tables.inscripciones.filter(x => x['eventoId'] === 3 && x['situacion'] === 'en-sorteo'); const inside = waiting.filter(x => tests.has(Number(x['participanteId']))); expect(inside.length).toBeGreaterThan(0);
+    const pool = server.db.candidates(e); expect(pool.some(x => tests.has(Number(x['participanteId'])))).toBe(false); expect(pool.length).toBeLessThan(waiting.length);
   });
   it('el encabezado anterior «ID catálogo» se sigue leyendo', async () => {
     expect((await send('/administracion/vin/subir-excel', [['VIN', 'ID catálogo'], ['JTDBR32E720123456', 2]])).data).toMatchObject({ creados: 1, conError: 0 });

@@ -68,6 +68,7 @@ export const monthBefore = (iso: string) => { const [y, m, d] = iso.split('-').m
           <h2 id="recorrido" class="text-title-sm font-semibold">{{ funnelTitle() }}</h2>
           <p class="mb-4 text-body-sm text-muted">Del correo al canje, en personas. Entre paréntesis, el porcentaje al {{ fmt.date(r.anterior.fecha) }}</p>
           <app-funnel [steps]="funnel()" />
+          <p class="mt-4 flex items-baseline justify-between gap-4 border-t border-border pt-4 text-body-sm"><span class="min-w-0"><span class="font-medium">Tasa de canje</span>&ngsp;<span class="text-muted">{{ conversion().note }}</span></span><strong class="num shrink-0 font-semibold">{{ conversion().value }}</strong></p>
         </section>
 
         @defer (on immediate) {
@@ -155,6 +156,9 @@ export class MonthlyReportPage implements HasUnsavedChanges {
       { label: 'Canjearon un cupón', value: r.canjearon, note: `${this.pct(r.canjearon, r.visitaron)} de quienes visitaron (${this.pct(p.canjearon, p.visitaron)})` },
     ];
   });
+  /** Se cuenta en visitas y cupones, no en personas: por eso no es un paso del recorrido. Sin visitas no hay tasa que decir. */
+  private ratio(c: { cupones: number; visitas: number }) { return c.visitas ? this.pct(c.cupones, c.visitas) : '—'; }
+  readonly conversion = computed(() => { const r = this.report(); return r ? { value: this.ratio(r), note: `${this.fmt.number(r.cupones)} canjes en ${this.fmt.number(r.visitas)} visitas a beneficios (${this.ratio(r.anterior)})` } : { value: '', note: '' }; });
   readonly funnelTitle = computed(() => {
     const r = this.report(); const n = r ? r.registrados - r.completos : 0;
     return n ? `${this.fmt.number(n)} ${n === 1 ? 'persona no completó' : 'personas no completaron'} el VIN` : 'Del registro al canje';
@@ -181,7 +185,7 @@ export class MonthlyReportPage implements HasUnsavedChanges {
   // El PDF lo hace el navegador: texto seleccionable y sin otra librería. Es otro documento, siempre en claro, que solo existe mientras se imprime.
   private readonly printing = signal(false);
   readonly sheet = computed<SheetView | null>(() => (this.printing() && this.report() ? {
-    period: this.period(), kpis: this.kpis(), funnel: this.funnel(), funnelTitle: this.funnelTitle(), activity: this.activity(), activityTitle: this.activityTitle(), base: this.base(), partial: this.partial(),
+    period: this.period(), kpis: this.kpis(), funnel: this.funnel(), funnelTitle: this.funnelTitle(), conversion: this.conversion(), activity: this.activity(), activityTitle: this.activityTitle(), base: this.base(), partial: this.partial(),
     categoryTitle: this.categoryTitle(), brands: this.brands(), brandTitle: this.brandTitle(), brandNote: this.brandNote(),
   } : null));
   private readonly app = inject(ApplicationRef);

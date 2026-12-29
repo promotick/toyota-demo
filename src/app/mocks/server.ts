@@ -774,7 +774,7 @@ export class DemoServer {
       }
       case 'reutilizables': return { ...v, usos: 0 };
       case 'precarga': return { ...v, situacion: 'disponible' };
-      case 'participantes-carga': return { movil: null, ...v, vin: v['vin'] ? String(v['vin']).toUpperCase() : null, usuario: String(v['email']).split('@')[0], aceptaTyc: false, aceptaDatos: false, fechaRegistro: this.db.today, estado: true };
+      case 'participantes-carga': { const own = v['vin'] ? this.db.tables.vin.find(x => strip(x['vin']) === strip(v['vin'])) : undefined; return { movil: null, ...v, ...(own ? { catalogoId: own['catalogoId'] } : {}), vin: v['vin'] ? String(v['vin']).toUpperCase() : null, usuario: String(v['email']).split('@')[0], aceptaTyc: false, aceptaDatos: false, fechaRegistro: this.db.today, estado: true }; }
       // Queda activo desde la importación. Lo que falta va vacío, no con un texto de relleno que vería el participante.
       case 'beneficios': return {
         subtitulo: null, valorBeneficio: null, condiciones: null, ...v, finCampania: v['finCampania'] ?? null, sinFin: !v['finCampania'], dondeSeUsa: v['dondeSeUsa'] ?? 'locales', ...onlineReach(v), indicaciones: toSteps(v['indicaciones']), fotos: [], localIds: [], especial: v['especial'] === 'si', precioRegular: v['precioRegular'] ?? null, precioDescuento: v['tipoBeneficio'] === 'regalo' ? null : v['precioDescuento'] ?? null, etiquetaTexto: v['etiquetaTexto'] ?? null, ilimitado: v['stock'] === undefined, stock: v['stock'] ?? null, tope: null, subvencionado: false, canjeable: true, tipoCanje: v['dondeSeUsa'] === 'linea' ? 'web' : 'codigo', frecuencia: 'unica', frecuenciaValor: null,

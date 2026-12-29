@@ -139,7 +139,7 @@ export const VIN: ResourceDef = {
   endpoints: { save: '/administracion/vin/actualizar' },
   form: { sections: [{ title: 'Datos del vehículo', fields: [
     { id: 'vin', label: 'VIN', type: 'text', required: true, maxLength: 17, lockedOnEdit: true, hint: '17 caracteres, sin I, O ni Q.', pattern: { regex: /^[A-HJ-NPR-Z0-9]{17}$/, message: 'Escribe los 17 caracteres en mayúsculas, sin I, O ni Q.' } },
-    { id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos', required: true },
+    { id: 'catalogoId', label: 'Segmento', type: 'select', lookup: 'catalogos', required: true, hint: 'Su participante lleva este mismo segmento.' },
   ] }] },
   importer: { template: 'formato-carga-vin', keyOf: v => String(v['vin']), guides: CATALOGO_GUIA, columns: [
     { key: 'vin', title: 'VIN', type: 'code', required: true, fixed: true, maxLength: 17, help: '17 caracteres, sin I, O ni Q.', example: 'JTDBR32E720123456' },

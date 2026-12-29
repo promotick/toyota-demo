@@ -1,7 +1,7 @@
 import { TopBenefit } from '../dashboard/dashboard.model';
 
-/** Cifras acumuladas desde el inicio del programa hasta una fecha. Todo en personas, menos los cupones. */
-export interface Cut { fecha: string; registrados: number; completos: number; visitaron: number; canjearon: number; cupones: number }
+/** Cifras acumuladas desde el inicio del programa hasta una fecha. Todo en personas, menos los cupones y las visitas a beneficios. */
+export interface Cut { fecha: string; registrados: number; completos: number; visitaron: number; canjearon: number; cupones: number; visitas: number }
 export interface Interest { nombre: string; visitas: number; canjes: number }
 export interface MonthRow { mes: string; registros: number; visitas: number; canjes: number; acumulado: number }
 /** `texto` es HTML con formato. `version` evita pisar lo que otra persona guardó mientras tanto. */
@@ -14,4 +14,4 @@ export interface MonthlyReport extends Cut {
   categorias: Interest[]; segmentos: Interest[]; marcas: Interest[]; beneficios: TopBenefit[];
 }
 
-export type CutMetric = Exclude<keyof Cut, 'fecha'>;
+export type CutMetric = Exclude<keyof Cut, 'fecha' | 'visitas'>;

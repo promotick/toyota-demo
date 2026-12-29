@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, Signal, afterNextRender, computed, effect, inject, input, resource, runInInjectionContext, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, Signal, computed, effect, inject, input, resource, runInInjectionContext, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormControl, ReactiveFormsModule } from '@angular/forms';
 import { PhoneValue, fieldError, isIsoDate } from '@zonacards/ui/core';
@@ -65,7 +65,8 @@ interface Follow { text: string; label?: string; act?: () => void }
     } @else if (f.type === 'ubigeo') {
       <div [id]="ownId" tabindex="-1" role="group" class="outline-none" [attr.aria-label]="f.label"><zc-ubigeo-select [required]="!!f.required" [error]="error()" [value]="$any(current())" (valueChange)="put($event)" /></div>
     } @else if (f.type === 'location') {
-      <div [id]="ownId" tabindex="-1" role="group" (focusout)="leftCoords($event)" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [attr.aria-label]="f.label">
+      <div [id]="ownId" tabindex="-1" role="group" (focusout)="leftCoords($event)" class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 outline-none" [attr.aria-label]="f.label + ' y coordenadas'">
+        <!-- El mapa ya se anuncia con la etiqueta del campo: el grupo lleva otro nombre para no repetirla. -->
         <!-- El mapa solo lee su centro al dibujarse: al elegir otro distrito se dibuja de nuevo. Con el pin puesto no: se perdería lo que la persona está mirando. -->
         @for (k of [mapKey()]; track k) { <zc-location-picker [label]="f.label" [center]="center()" [value]="$any(current())" (valueChange)="pinned($event)" /> }
         @if (hint() && !current()) { <p class="text-body-sm text-muted">{{ hint() }}</p> }
@@ -100,7 +101,7 @@ interface Follow { text: string; label?: string; act?: () => void }
           @case ('integer') { <zc-number-field [min]="f.min ?? 0" [max]="f.max ?? maxInt" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('decimal') { <zc-number-field [min]="0" [max]="f.max ?? maxInt" [decimals]="2" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('percent') { <zc-number-field [min]="0" [max]="100" [decimals]="2" suffix="%" [invalid]="!!error()" [formControl]="$any(c)" /> }
-          @case ('money') { <zc-money-field (focusin)="selectAll($event)" [country]="region.pais" [invalid]="!!error()" [formControl]="$any(c)" /> }
+          @case ('money') { <zc-money-field (focusin)="keepFocus($event)" [country]="region.pais" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('date') { <zc-date-field [min]="min()" [max]="max()" [timeZone]="region.zonaHoraria" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('datetime') { <zc-datetime-field #dt class="max-sm:[&>[role=group]]:grid-cols-[minmax(0,1fr)]" [min]="min()" [max]="max()" [timeZone]="region.zonaHoraria" [invalid]="!!error()" [value]="$any(current())" (valueChange)="put($event)" (focusout)="left()" /> }
           @default { <input zcInput [type]="f.type" [formControl]="$any(c)" [attr.maxlength]="f.maxLength ?? null" autocomplete="off" /> }
@@ -129,8 +130,11 @@ interface Follow { text: string; label?: string; act?: () => void }
 export class ResourceFieldComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly destroy = inject(DestroyRef);
-  /** zc-money-field reescribe su texto al recibir el foco y pierde la selección: sin esto, 39 más «90» quedaba en 3990. */
-  selectAll(e: FocusEvent) { const input = e.target as HTMLInputElement; afterNextRender(() => { if (document.activeElement === input) input.select(); }, { injector: this.injector }); }
+  /**
+   * zc-money-field (2.3.0) selecciona su monto en el siguiente dibujo aunque la persona ya haya pasado a otro campo, y seleccionar devuelve el foco:
+   * con Tab rápido, dos montos se lo quitaban sin parar y «90» quedaba en «0». Aquí solo selecciona el que tiene el foco.
+   */
+  keepFocus(e: FocusEvent) { const input = e.target as HTMLInputElement; input.select = () => { if (document.activeElement === input) HTMLInputElement.prototype.select.call(input); }; }
   readonly ownId = `campo-${++seq}`;
   readonly region = inject(PROGRAM).region;
   readonly maxInt = Number.MAX_SAFE_INTEGER;

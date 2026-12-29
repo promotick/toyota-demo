@@ -86,6 +86,8 @@ const NAMES = ['Ariel', 'Noa', 'Cruz', 'Sol', 'Alexis', 'Yael', 'Robin', 'Dani',
 const SURNAMES = ['Aguilar', 'Benites', 'Campos', 'Duarte', 'Espino', 'Farfán', 'Garrido', 'Huerta', 'Ibarra', 'Jara', 'Luna', 'Mejía', 'Navarro', 'Olaya', 'Palacios', 'Quiroz', 'Rosales', 'Sotelo', 'Tapia', 'Urrutia'];
 /** Cuentas de prueba, por participante: ningún buzón es real. */
 const TEST_EMAILS: Record<number, string> = { 12: 'prueba1@promotick.com', 118: 'prueba2@promotick.com', 205: 'prueba3@plazapoints.com' };
+/** Participantes de antes de pedir el VIN: les falta completarlo. */
+const SIN_VIN = new Set([45, 139, 222]);
 const RECOMENDACIONES = '<p>La base crece, pero muchas personas no pasan del registro. Lo que más ayuda es <strong>comunicar de forma constante</strong> con los canales que la marca ya tiene.</p><h3>1. Recordar el registro pendiente</h3><ul><li>Escribir a quienes dejaron su correo y no completaron el VIN, con la indicación de dónde encontrarlo.</li><li>Repetir el mensaje a quienes no lo abran, con otro asunto.</li></ul><h3>2. Dar a conocer los beneficios</h3><ul><li>Enviar un correo al mes con las novedades y las marcas más visitadas.</li><li>Publicar en redes descuentos concretos.</li></ul><h3>3. Reactivar a quienes dejaron de entrar</h3><ul><li>Enviar una campaña cada tres meses con beneficios nuevos.</li></ul>';
 const DEVICES = ['Android', 'Android', 'iOS', 'Web', 'Web'];
 
@@ -157,7 +159,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
   const preguntas: Rec[] = faq(nombre, cliente).map(([pregunta, respuesta], i) => ({ id: i + 1, pregunta, respuesta, orden: i + 1, estado: true }));
   const programa: Rec[] = [{
     id: 1, nombre, color: '#EB0A1E', imagenLogo: null, bienvenida: `Beneficios exclusivos para clientes ${cliente}`, etiquetaDescuento: 'off', verBanners: true, verBannersBloque: true, verMarcas: true, verEspeciales: true, verEventos: true, verAyuda: true,
-    especialesTitulo: 'Beneficios especiales para ti', especialesTexto: 'Seleccionados exclusivamente para ti', otrosSegmentos: 'ocultar', cuponVigencia: 3, cuponVigenciaUnidad: 'horas', cuponesActivos: 1, cuponesAlcance: 'total',
+    especialesTitulo: 'Beneficios especiales para ti', especialesTexto: 'Seleccionados exclusivamente para ti', otrosSegmentos: 'ocultar', cuponVigencia: 3, cuponVigenciaUnidad: 'horas', cuponesActivos: 1, cuponesAlcance: 'marca',
     cuponPrefijo: nombre.replace(/[^A-Za-z]/g, '').slice(0, 1).toUpperCase() + (nombre.startsWith('Toyota') ? 'Y' : 'B'), stockBajo: 20, ingreso: 'app', sesionMinutos: 120, intentosMax: null, bloqueoMinutos: null, diasSinIngreso: 60, dominiosPrueba: 'promotick.com, plazapoints.com',
   }];
   const VCH = 'ABCDEFGHJKLMNPRSTUVWXYZ0123456789';
@@ -171,7 +173,7 @@ export function seedTables(today: string, { programa: nombre, cliente }: SeedBra
     const fechaRegistro = addDays(today, -Math.floor(r() ** 1.5 * 300));
     return {
       id: i + 1, nroDocumento: pad(i + 1, 8), tipoDocumento: i % 17 === 0 ? 'CE' : 'DNI', nombres, apellidoPaterno, usuario, email: TEST_EMAILS[i + 1] ?? `${usuario}@example.com`, movil: `900${pad(i + 1, 6)}`,
-      vin: vin[i]['vin'], aceptaTyc: true, aceptaDatos: i % 6 !== 0, fechaRegistro, catalogoId: 1 + (i % 3), estado: i % 19 !== 0,
+      vin: SIN_VIN.has(i + 1) ? null : vin[i]['vin'], aceptaTyc: true, aceptaDatos: i % 6 !== 0, fechaRegistro, catalogoId: 1 + (i % 3), estado: i % 19 !== 0,
     };
   });
   // Dejaron su correo y no completaron el VIN: todavía no son participantes. Salen de otra semilla.
