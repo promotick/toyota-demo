@@ -101,7 +101,7 @@ interface Follow { text: string; label?: string; act?: () => void }
           @case ('integer') { <zc-number-field [min]="f.min ?? 0" [max]="f.max ?? maxInt" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('decimal') { <zc-number-field [min]="0" [max]="f.max ?? maxInt" [decimals]="2" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('percent') { <zc-number-field [min]="0" [max]="100" [decimals]="2" suffix="%" [invalid]="!!error()" [formControl]="$any(c)" /> }
-          @case ('money') { <zc-money-field (focusin)="keepFocus($event)" [country]="region.pais" [invalid]="!!error()" [formControl]="$any(c)" /> }
+          @case ('money') { <zc-money-field [country]="region.pais" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('date') { <zc-date-field [min]="min()" [max]="max()" [timeZone]="region.zonaHoraria" [invalid]="!!error()" [formControl]="$any(c)" /> }
           @case ('datetime') { <zc-datetime-field #dt class="max-sm:[&>[role=group]]:grid-cols-[minmax(0,1fr)]" [min]="min()" [max]="max()" [timeZone]="region.zonaHoraria" [invalid]="!!error()" [value]="$any(current())" (valueChange)="put($event)" (focusout)="left()" /> }
           @default { <input zcInput [type]="f.type" [formControl]="$any(c)" [attr.maxlength]="f.maxLength ?? null" autocomplete="off" /> }
@@ -130,11 +130,6 @@ interface Follow { text: string; label?: string; act?: () => void }
 export class ResourceFieldComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly destroy = inject(DestroyRef);
-  /**
-   * zc-money-field (2.3.0) selecciona su monto en el siguiente dibujo aunque la persona ya haya pasado a otro campo, y seleccionar devuelve el foco:
-   * con Tab rápido, dos montos se lo quitaban sin parar y «90» quedaba en «0». Aquí solo selecciona el que tiene el foco.
-   */
-  keepFocus(e: FocusEvent) { const input = e.target as HTMLInputElement; input.select = () => { if (document.activeElement === input) HTMLInputElement.prototype.select.call(input); }; }
   readonly ownId = `campo-${++seq}`;
   readonly region = inject(PROGRAM).region;
   readonly maxInt = Number.MAX_SAFE_INTEGER;

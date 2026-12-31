@@ -30,8 +30,6 @@ zc-location-picker > div:first-child > button { grid-area: 2 / 1; place-self: st
 zc-location-picker > div:first-child > button { background: var(--color-surface); box-shadow: var(--shadow-1); }
 zc-location-picker > zc-geo-map { grid-area: 2 / 1; }
 zc-location-picker > zc-geo-map ~ :is(p, div) { order: 1; }
-/* «Escribir coordenadas» es un enlace: sin el margen interno ni el borde de un botón queda alineado con el texto y con el borde del mapa. */
-zc-location-picker > p > button { padding-inline: 0; border-inline-width: 0; }
 zc-filter-bar input[type="search"]:placeholder-shown { text-overflow: ellipsis; }
 /* La X para borrar la dibuja el navegador, en su azul: aquí toma el trazo y el color de los demás íconos. */
 zc-filter-bar input[type="search"]::-webkit-search-cancel-button {
